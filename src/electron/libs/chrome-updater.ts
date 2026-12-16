@@ -208,8 +208,19 @@ export async function chromeUpdater() {
     extractArchive(chromeData.filename);
     rmSync(chromeData.filename, { force: true, recursive: true });
 
-    extractArchive(chromeArchive);
-    rmSync(chromeArchive, { force: true, recursive: true });
+    if (existsSync(chromeArchive)) {
+      extractArchive(chromeArchive);
+      rmSync(chromeArchive, { force: true, recursive: true });
+    }
+
+    if (
+      !existsSync(join(__app.resources, "Chrome-bin", "chrome.exe")) ||
+      !existsSync(
+        join(__app.resources, "Chrome-bin", chromeData.version, "chrome.dll"),
+      )
+    ) {
+      throw new Error("Chrome installer did not contain a complete browser");
+    }
 
     renameSync(join(__app.resources, "Chrome-bin"), chromePath);
 
