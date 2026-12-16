@@ -12,7 +12,8 @@
   },
   "scripts": {
     "_up": "bun rm.ts ./node_modules && bun update",
-    "dev": "cross-env-file -p .env.dev.json concurrently --kill-others -n=svelte,electron -c='#ff3e00',blue \"vite dev\" \"bun electron.esbuild.config.ts && electron resources/app/electron.mjs\"",
+    "dev": "bun --env-file=.env.dev run dev:app",
+    "dev:app": "concurrently --kill-others -n=svelte,electron -c='#ff3e00',blue \"vite dev\" \"bun electron.esbuild.config.ts && electron resources/app/electron.mjs\"",
     "clear-dist": "bun rm.ts ./dist",
     "pack:electron": "bun electron.esbuild.config.ts",
     "pack:electron:beta": "bun electron.esbuild.config.ts",
@@ -26,8 +27,10 @@
     "release-it:release:beta": "release-it --config preRelease.release-it.json",
     "build": "bun run pack:electron && bun run pack:vite && bun run build:electron",
     "build:beta": "bun run pack:electron:beta && bun run pack:vite:beta && bun run build:electron:beta",
-    "release": "bun run release-it:release && bun run pack:electron && bun run pack:vite && bun run build:electron:release",
-    "release:beta": "bun run release-it:release:beta && bun run pack:electron:beta && bun run pack:vite:beta && bun run build:electron:release:beta"
+    "release": "bun --env-file=.env.prod run release:run",
+    "release:run": "bun run release-it:release && bun run pack:electron && bun run pack:vite && bun run build:electron:release",
+    "release:beta": "bun --env-file=.env.prod.beta run release:beta:run",
+    "release:beta:run": "bun run release-it:release:beta && bun run pack:electron:beta && bun run pack:vite:beta && bun run build:electron:release:beta"
   },
   "dependencies": {
     "@energypatrikhu/keysender": "2.3.4",

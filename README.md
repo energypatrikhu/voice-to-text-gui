@@ -34,6 +34,11 @@ The app is not complete, and it sure will have bugs, but i'll try my best to fix
 # Contributing
 If you have any issues or have ideas for new features, feel free to write an *issue* or make a *pull request*.
 
+# Environment
+`bun run dev` loads `.env.dev`, `bun run release` loads `.env.prod`, and `bun run release:beta` loads `.env.prod.beta`. Use dotenv syntax (`KEY=value`), not JSON.
+
+Release files need `GH_TOKEN`, as shown in `.env.example`, with permission to create GitHub releases. Keep these files private; they are ignored by Git. GitHub Actions supplies `GH_TOKEN` separately. Variables already set in the environment take precedence over values in the files.
+
 <p align="right">
 ~ EnergyPatrikHU
 </p>
