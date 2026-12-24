@@ -233,23 +233,3 @@ try {
 finally {
     Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue
 }
-
-    if ([regex]::Matches($notice, $revisionPattern).Count -ne 1) {
-        throw "Could not uniquely locate the pinned Interception source revision in Interception-NOTICE.txt."
-    }
-    $notice = [regex]::Replace($notice, $revisionPattern, ("Pinned release: " + $tag + "`nPinned revision: " + $commit))
-
-    # Stage all generated files before changing the working tree.
-    Update-RequiredText (Join-Path $sourceRoot "interception.c") ([System.IO.File]::ReadAllText($cPath))
-    Update-RequiredText (Join-Path $sourceRoot "interception.h") ([System.IO.File]::ReadAllText($hPath))
-    Update-RequiredText $runtimeScriptPath $runtimeScript
-    Update-RequiredText $noticePath $notice
-
-    Write-Host "[UPDATED] Vendored Interception C API: $tag ($commit)"
-    Write-Host "[UPDATED] Runtime version pin: $tag"
-    Write-Host "[UPDATED] Verified release archive SHA-256 pin: $archiveHash"
-    Write-Host "Review the resulting source, version, checksum, and notice changes before committing them."
-}
-finally {
-    Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue
-}
