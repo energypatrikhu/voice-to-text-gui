@@ -33,6 +33,18 @@ go build -tags production -trimpath -buildvcs=false -ldflags="-w -s -H windowsgu
 
 Or run `task build` on Windows.
 
+## Interception keyboard output
+
+The optional Interception backend requires the Interception driver to be installed in Windows and its matching `interception.dll` beside the application executable. Download the pinned x64 runtime after building the frontend and before building the executable:
+
+```powershell
+bun run build:frontend
+./scripts/download-interception-runtime.ps1 -Destination bin
+go build -tags production -trimpath -buildvcs=false -ldflags="-w -s -H windowsgui" -o bin/voice-to-text.exe .
+```
+
+The settings page enables the Interception option only when `keyboard.sys` and `mouse.sys` are present in `%SystemRoot%\\System32\\drivers`. The application initializes the DLL only when the setting is enabled; otherwise it uses `SendInput`. `VOICE_TO_TEXT_INTERCEPTION_DLL` can override the DLL path.
+
 ## Speech engine files
 
 The application expects local speech engines under `%APPDATA%\voice-to-text\speech\`. Models are not downloaded automatically.
@@ -84,7 +96,8 @@ Keep all files from each archive's `espeak-ng-data` folder. Override the paths w
 - WASAPI capture and playback.
 - Local Hungarian/English whisper.cpp transcription.
 - Sherpa-ONNX offline speech synthesis.
-- Unicode text injection using Windows `SendInput`.
+- Unicode text injection using Windows `SendInput` or the native Interception driver.
+- Runtime switching between `SendInput` and Interception, with driver availability detection and a native DLL lookup.
 - Activation/deactivation sounds, including user-selected audio.
 - Windows CI for frontend validation, Go tests, and executable packaging.
 
