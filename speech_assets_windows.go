@@ -373,3 +373,30 @@ func copyFile(source, destination string) error {
 	}
 	return closeErr
 }
+
+
+func (p *windowsPlatform) prepareSpeechAssets() {
+	config := p.service.configSnapshot()
+	recognitionLanguage := stringValue(nestedMap(config, "speechRecognition")["language"])
+	if recognitionLanguage == "" {
+		recognitionLanguage = "hu-HU"
+	}
+	ttsLanguage := stringValue(nestedMap(config, "feedback")["language"])
+	if ttsLanguage == "" {
+		ttsLanguage = "hu"
+	}
+	progress := func(message string) {
+		p.service.log("Speech assets: "+message, "Info", true)
+	}
+
+	if _, _, err := ensureWhisperAssets(p.service.dataDir, recognitionLanguage, progress); err != nil {
+		p.service.log("Automatic speech recognition setup failed: "+err.Error(), "Error", false)
+	} else {
+		p.service.log("Speech recognition is ready ("+recognitionLanguage+")", "Info", false)
+	}
+	if _, _, _, _, err := ensureSherpaAssets(p.service.dataDir, ttsLanguage, progress); err != nil {
+		p.service.log("Automatic speech synthesis setup failed: "+err.Error(), "Error", false)
+	} else {
+		p.service.log("Speech synthesis is ready ("+ttsLanguage+")", "Info", false)
+	}
+}
