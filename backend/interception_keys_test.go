@@ -30,12 +30,12 @@ func TestInterceptionRuneMappingsUseScanCodesAndStateFlags(t *testing.T) {
 		want []interceptionKeyboardStroke
 	}{
 		{name: "plain letter", char: 'a', want: []interceptionKeyboardStroke{{Code: 0x1E, State: interceptionKeyDown}, {Code: 0x1E, State: interceptionKeyUp}}},
-		{name: "uppercase letter", char: 'A', want: []interceptionKeyboardStroke{{Code: 0x2A, State: 0}, {Code: 0x1E, State: 0}, {Code: 0x1E, State: 1}, {Code: 0x2A, State: 1}}},
+		{name: "uppercase letter", char: 'A', want: []interceptionKeyboardStroke{{Code: 0x2A, State: 0}, {Code: 0x1E, State: 0}, {Code: 0x2A, State: 1}, {Code: 0x1E, State: 1}}},
 		{name: "Hungarian accented letter", char: 'ő', want: []interceptionKeyboardStroke{{Code: 0x1A, State: 0}, {Code: 0x1A, State: 1}}},
-		{name: "uppercase Hungarian accented letter", char: 'Ő', want: []interceptionKeyboardStroke{{Code: 0x2A, State: 0}, {Code: 0x1A, State: 0}, {Code: 0x1A, State: 1}, {Code: 0x2A, State: 1}}},
-		{name: "exclamation uses Shift plus physical 4", char: '!', want: []interceptionKeyboardStroke{{Code: 0x2A, State: 0}, {Code: 0x05, State: 0}, {Code: 0x05, State: 1}, {Code: 0x2A, State: 1}}},
-		{name: "AltGr at sign uses E0 state", char: '@', want: []interceptionKeyboardStroke{{Code: 0x38, State: 2}, {Code: 0x2F, State: 0}, {Code: 0x2F, State: 1}, {Code: 0x38, State: 3}}},
-		{name: "AltGr euro uses E0 state", char: '€', want: []interceptionKeyboardStroke{{Code: 0x38, State: 2}, {Code: 0x16, State: 0}, {Code: 0x16, State: 1}, {Code: 0x38, State: 3}}},
+		{name: "uppercase Hungarian accented letter", char: 'Ő', want: []interceptionKeyboardStroke{{Code: 0x2A, State: 0}, {Code: 0x1A, State: 0}, {Code: 0x2A, State: 1}, {Code: 0x1A, State: 1}}},
+		{name: "exclamation uses Shift plus physical 4", char: '!', want: []interceptionKeyboardStroke{{Code: 0x2A, State: 0}, {Code: 0x05, State: 0}, {Code: 0x2A, State: 1}, {Code: 0x05, State: 1}}},
+		{name: "AltGr at sign uses E0 state", char: '@', want: []interceptionKeyboardStroke{{Code: 0x38, State: 2}, {Code: 0x2F, State: 0}, {Code: 0x38, State: 3}, {Code: 0x2F, State: 1}}},
+		{name: "AltGr euro uses E0 state", char: '€', want: []interceptionKeyboardStroke{{Code: 0x38, State: 2}, {Code: 0x16, State: 0}, {Code: 0x38, State: 3}, {Code: 0x16, State: 1}}},
 		{name: "space", char: ' ', want: []interceptionKeyboardStroke{{Code: 0x39, State: 0}, {Code: 0x39, State: 1}}},
 	}
 	for _, test := range tests {
@@ -124,10 +124,10 @@ func TestInterceptionPartialBatchReleasesOnlyOutstandingKeys(t *testing.T) {
 		t.Fatalf("partial batch releases = %#v, want %#v", got, want)
 	}
 
-	// If A-up was also written, only Shift remains pressed.
+	// If Shift-up was also written, only A remains pressed.
 	got = interceptionKeyUpsForSentPrefix(strokes, 3)
 	want = []interceptionKeyboardStroke{
-		{Code: 0x2A, State: interceptionKeyUp, Information: interceptionSyntheticInputTag},
+		{Code: 0x1E, State: interceptionKeyUp, Information: interceptionSyntheticInputTag},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("modifier cleanup = %#v, want %#v", got, want)
@@ -163,31 +163,27 @@ func TestApplicationSyntheticInputTag(t *testing.T) {
 	}
 }
 
-func TestInterceptionTextSendsEachCharacterSeparately(t *testing.T) {
+func TestInterceptionTextSendsSeparatePressAndReleasePhases(t *testing.T) {
 	sender := &recordingInterceptionStrokeSender{}
 	if err := sendInterceptionText(sender, "aA!@", 0); err != nil {
 		t.Fatal(err)
 	}
-	if sender.calls != 4 || len(sender.batches) != 4 {
-		t.Fatalf("native send calls = %d, want one call per character (4)", sender.calls)
+	if sender.calls != 8 || len(sender.batches) != 8 {
+		t.Fatalf("native send calls = %d, want two phases per character (8)", sender.calls)
 	}
 
 	for i, character := range []rune("aA!@") {
-		want, err := interceptionStrokesForRune(character)
+		strokes, err := interceptionStrokesForRune(character)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !reflect.DeepEqual(sender.batches[i], want) {
-			t.Errorf("character %q batch = %#v, want %#v", character, sender.batches[i], want)
+		phaseLength := len(strokes) / 2
+		if !reflect.DeepEqual(sender.batches[i*2], strokes[:phaseLength]) {
+			t.Errorf("character %q key-down phase = %#v, want %#v", character, sender.batches[i*2], strokes[:phaseLength])
 		}
-	}
-
-	// Modifier presses and releases must stay in the same character send.
-	if got := sender.batches[1]; len(got) != 4 || got[0].Code != 0x2A || got[3].State&interceptionKeyUp == 0 {
-		t.Fatalf("uppercase character modifier sequence = %#v", got)
-	}
-	if got := sender.batches[3]; len(got) != 4 || got[0].Code != 0x38 || got[3].State&interceptionKeyUp == 0 {
-		t.Fatalf("AltGr character modifier sequence = %#v", got)
+		if !reflect.DeepEqual(sender.batches[i*2+1], strokes[phaseLength:]) {
+			t.Errorf("character %q key-up phase = %#v, want %#v", character, sender.batches[i*2+1], strokes[phaseLength:])
+		}
 	}
 }
 

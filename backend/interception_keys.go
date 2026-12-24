@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -52,10 +53,12 @@ func interceptionStrokesForMapping(key interceptionKeyMapping, modifiers ...inte
 		strokes = append(strokes, interceptionStrokeForKey(modifier, true))
 	}
 	strokes = append(strokes, interceptionStrokeForKey(key, true))
-	strokes = append(strokes, interceptionStrokeForKey(key, false))
-	for i := len(modifiers)-1; i >= 0; i-- {
+	// Match node-hardware's two-phase sequence: release modifiers first,
+	// then release the character key.
+	for i := len(modifiers) - 1; i >= 0; i-- {
 		strokes = append(strokes, interceptionStrokeForKey(modifiers[i], false))
 	}
+	strokes = append(strokes, interceptionStrokeForKey(key, false))
 	return strokes
 }
 
@@ -220,19 +223,48 @@ func sendInterceptionText(sender interceptionStrokeSender, text string, delay ti
 		if err != nil {
 			return fmt.Errorf("Interception cannot emulate %q on the Hungarian keyboard layout: %w", character, err)
 		}
-		if err := sender.SendStrokes(strokes); err != nil {
-			return fmt.Errorf("send Interception character %q: %w", character, err)
+
+		// Each character has an equal number of key-down and key-up strokes.
+		// Send the two phases separately so the target can observe the key as
+		// pressed before it receives the release.
+		phaseLength := len(strokes) / 2
+		keyDown, keyUp := strokes[:phaseLength], strokes[phaseLength:]
+		if err := sender.SendStrokes(keyDown); err != nil {
+			cleanupErr := sender.SendStrokes(keyUp)
+			if cleanupErr != nil {
+				return errors.Join(
+					fmt.Errorf("send Interception key-down for %q: %w", character, err),
+					fmt.Errorf("release Interception keys after key-down failure: %w", cleanupErr),
+				)
+			}
+			return fmt.Errorf("send Interception key-down for %q: %w", character, err)
 		}
 
-		if i+1 < len(runes) {
-			pause := delay
-			if pause <= 0 {
-				pause = time.Millisecond
+		// Even with animated typing disabled, keep a real press interval.
+		// Without it, applications that poll key state can miss the press or
+		// release, especially for Shift and AltGr.
+		time.Sleep(time.Millisecond)
+		if err := sender.SendStrokes(keyUp); err != nil {
+			// Retry the full release sequence: this sender call does not know
+			// about keys pressed by the preceding key-down call.
+			cleanupErr := sender.SendStrokes(keyUp)
+			if cleanupErr != nil {
+				return errors.Join(
+					fmt.Errorf("send Interception key-up for %q: %w", character, err),
+					fmt.Errorf("retry Interception key release: %w", cleanupErr),
+				)
 			}
+			return fmt.Errorf("send Interception key-up for %q: %w", character, err)
+		}
+
+		pause := delay
+		if pause <= 0 {
+			pause = time.Millisecond
+		}
+		if i+1 < len(runes) {
 			time.Sleep(pause)
 		} else if delay <= 0 {
-			// Let the final key-up reach the target before another input action
-			// (for example, another macro token) is sent.
+			// Let the final key-up reach the target before another input action.
 			time.Sleep(time.Millisecond)
 		}
 	}
