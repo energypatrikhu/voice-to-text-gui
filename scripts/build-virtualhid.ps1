@@ -37,7 +37,8 @@ function Find-CMake {
     }
 
     # Visual Studio can ship CMake without adding it to PATH.
-    $vswhere = Join-Path \${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
+    $programFilesX86 = [Environment]::GetFolderPath("ProgramFilesX86")
+    $vswhere = Join-Path $programFilesX86 "Microsoft Visual Studio\Installer\vswhere.exe"
     if (Test-Path -LiteralPath $vswhere -PathType Leaf) {
         $installations = @(& $vswhere -all -property installationPath 2>$null)
         foreach ($installation in $installations) {
