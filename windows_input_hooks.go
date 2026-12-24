@@ -29,7 +29,7 @@ type lowLevelKeyboardEvent struct {
 }
 
 type lowLevelMouseEvent struct {
-	X, Y     int32
+	X, Y      int32
 	MouseData uint32
 	Flags     uint32
 	Time      uint32
@@ -64,17 +64,17 @@ type windowsInputHooks struct {
 }
 
 var (
-	hookUser32   = syscall.NewLazyDLL("user32.dll")
-	setWindowsHookExW = hookUser32.NewProc("SetWindowsHookExW")
+	hookUser32          = syscall.NewLazyDLL("user32.dll")
+	setWindowsHookExW   = hookUser32.NewProc("SetWindowsHookExW")
 	unhookWindowsHookEx = hookUser32.NewProc("UnhookWindowsHookEx")
-	callNextHookEx = hookUser32.NewProc("CallNextHookEx")
-	getMessageW = hookUser32.NewProc("GetMessageW")
-	translateMessage = hookUser32.NewProc("TranslateMessage")
-	dispatchMessageW = hookUser32.NewProc("DispatchMessageW")
-	peekMessageW = hookUser32.NewProc("PeekMessageW")
-	postThreadMessageW = hookUser32.NewProc("PostThreadMessageW")
-	hookKernel32 = syscall.NewLazyDLL("kernel32.dll")
-	getCurrentThreadID = hookKernel32.NewProc("GetCurrentThreadId")
+	callNextHookEx     = hookUser32.NewProc("CallNextHookEx")
+	getMessageW         = hookUser32.NewProc("GetMessageW")
+	translateMessage     = hookUser32.NewProc("TranslateMessage")
+	dispatchMessageW     = hookUser32.NewProc("DispatchMessageW")
+	peekMessageW         = hookUser32.NewProc("PeekMessageW")
+	postThreadMessageW   = hookUser32.NewProc("PostThreadMessageW")
+	hookKernel32         = syscall.NewLazyDLL("kernel32.dll")
+	getCurrentThreadID   = hookKernel32.NewProc("GetCurrentThreadId")
 )
 
 func startWindowsInputHooks(keys chan<- keyboardHookEvent, mice chan<- mouseHookEvent) (*windowsInputHooks, error) {
