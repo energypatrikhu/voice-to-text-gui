@@ -54,6 +54,50 @@ func TestDefaultConfigUsesTypedTextMode(t *testing.T) {
 	}
 }
 
+func TestKeyboardTimingDefaultsAndClamps(t *testing.T) {
+	config := defaultConfig()
+	input := nestedMap(config, "input")
+	output := nestedMap(config, "output")
+
+	if got := numberValue(input["delay"], -1); got != 30 {
+		t.Fatalf("default input delay = %v, want 30 ms", got)
+	}
+	if got := numberValue(output["typingDelay"], -1); got != 0 {
+		t.Fatalf("default typing delay = %v, want 0 ms", got)
+	}
+
+	input["delay"] = float64(-10)
+	output["typingDelay"] = float64(5000)
+	config["input"] = input
+	config["output"] = output
+	normalizeKeyboardTimingConfig(config)
+
+	if got := numberValue(input["delay"], -1); got != 0 {
+		t.Fatalf("negative input delay normalized to %v, want 0 ms", got)
+	}
+	if got := numberValue(output["typingDelay"], -1); got != maximumKeyboardDelayMS {
+		t.Fatalf("oversized typing delay normalized to %v, want %d ms", got, maximumKeyboardDelayMS)
+	}
+}
+
+func TestLegacyOutputCleanupPreservesTypingDelay(t *testing.T) {
+	config := defaultConfig()
+	output := nestedMap(config, "output")
+	output["animated"] = true
+	output["typingDelay"] = 42
+	config["output"] = output
+
+	deleteRemovedOutputOptions(config)
+
+	output = nestedMap(config, "output")
+	if got := numberValue(output["typingDelay"], -1); got != 42 {
+		t.Fatalf("typing delay was removed or changed: %v", got)
+	}
+	if _, exists := output["animated"]; exists {
+		t.Fatal("obsolete animated option was not removed")
+	}
+}
+
 func TestMergeDefaults(t *testing.T) {
 	defaults := map[string]any{
 		"logs": map[string]any{"debug": true, "saveToFile": true},
