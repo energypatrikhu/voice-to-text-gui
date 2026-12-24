@@ -103,7 +103,9 @@ and its machine license activated. The upstream Windows driver, broker, and
 generated installer are covered by LizardByte's source-available license and
 are **not bundled or redistributed** by this project. The upstream package's
 license and activation terms therefore apply to users who enable this mode.
-The client library and its MIT notices are included with the application.
+The client library and its MIT notices are embedded in the application and
+written to `%APPDATA%\voice-to-text\licenses\libvirtualhid` when Virtual HID
+is enabled.
 
 Run `task virtualhid` to build the bridge on Windows. The Wails dev and release
 build tasks invoke it automatically. The CI workflow builds and embeds the

@@ -152,6 +152,9 @@ func (p *windowsPlatform) SetVirtualHID(enabled bool) error {
 	}
 
 	p.virtualHIDEnabled = true
+	if err := extractVirtualHIDLicenseNotices(p.service.dataDir); err != nil {
+		return err
+	}
 	if p.virtualHIDBackend != nil {
 		return nil
 	}
@@ -190,6 +193,51 @@ func (p *windowsPlatform) findVirtualHIDBridgeDLL() (string, error) {
 		}
 	}
 	return filepath.Abs(dllPath)
+}
+
+
+// extractVirtualHIDLicenseNotices writes the MIT notices for the embedded
+// libvirtualhid client and its MIT-licensed dependencies next to the user's
+// application data. This keeps the notices available with public app builds.
+func extractVirtualHIDLicenseNotices(dataDir string) error {
+	const embeddedDirectory = "resources/licenses"
+	const outputDirectory = "licenses/libvirtualhid"
+	files := []string{
+		"libvirtualhid-MIT.txt",
+		"HIDMaestro-MIT.txt",
+		"lizardbyte-common-MIT.txt",
+	}
+
+	destinationDir := filepath.Join(dataDir, outputDirectory)
+	if err := os.MkdirAll(destinationDir, 0o700); err != nil {
+		return fmt.Errorf("create Virtual HID license directory: %w", err)
+	}
+
+	for _, name := range files {
+		source := filepath.ToSlash(filepath.Join(embeddedDirectory, name))
+		content, err := virtualHIDLicenseNotices.ReadFile(source)
+		if err != nil {
+			return fmt.Errorf("read embedded license notice %s: %w", name, err)
+		}
+
+		destination := filepath.Join(destinationDir, name)
+		if existing, readErr := os.ReadFile(destination); readErr == nil && bytes.Equal(existing, content) {
+			continue
+		}
+
+		temporary := destination + ".tmp"
+		if err := os.WriteFile(temporary, content, 0o600); err != nil {
+			return fmt.Errorf("write Virtual HID license notice %s: %w", name, err)
+		}
+		if err := os.Rename(temporary, destination); err != nil {
+			_ = os.Remove(destination)
+			if retryErr := os.Rename(temporary, destination); retryErr != nil {
+				_ = os.Remove(temporary)
+				return fmt.Errorf("install Virtual HID license notice %s: %w", name, errors.Join(err, retryErr))
+			}
+		}
+	}
+	return nil
 }
 
 // virtualHIDSupportsScanCode mirrors the supported scan-code set in the
