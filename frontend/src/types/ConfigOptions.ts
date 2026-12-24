@@ -36,7 +36,7 @@ export interface ConfigOptions {
     language: "hu" | "en";
   };
   speechRecognition: {
-    language: "hu-HU" | "en-US" | "en-GB";
+    language: "hu-HU";
     customWordsAndPhrases: Array<string>;
   };
   replacers: {

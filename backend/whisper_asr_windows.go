@@ -30,13 +30,9 @@ type whisperASREngine struct {
 	destroy func(uintptr)
 }
 
-func whisperASRLanguageCode(locale string) string {
-	switch strings.ToLower(strings.TrimSpace(locale)) {
-	case "en", "en-us", "en-gb", "english":
-		return "en"
-	default:
-		return "hu"
-	}
+func whisperASRLanguageCode(string) string {
+	// This fine-tune is trained for Hungarian; always use its native language.
+	return "hu"
 }
 
 func whisperCString(value string) []byte {

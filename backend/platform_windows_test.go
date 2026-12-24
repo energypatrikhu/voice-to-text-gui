@@ -40,6 +40,14 @@ func TestMissingSherpaCUDADependenciesAreReported(t *testing.T) {
 	}
 }
 
+func TestWhisperASRLanguageCodeIsHungarian(t *testing.T) {
+	for _, locale := range []string{"hu-HU", "hu", "Hungarian", "en-US", "en-GB", "", "de-DE"} {
+		if got := whisperASRLanguageCode(locale); got != "hu" {
+			t.Errorf("whisperASRLanguageCode(%q) = %q, want hu", locale, got)
+		}
+	}
+}
+
 func TestSHA256DigestPrefix(t *testing.T) {
 	digest := sha256.Sum256([]byte("voice-to-text model"))
 	full := hex.EncodeToString(digest[:])

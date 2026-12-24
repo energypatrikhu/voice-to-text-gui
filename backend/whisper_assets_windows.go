@@ -132,14 +132,27 @@ func ensureBundledWhisperRuntime(runtimeDir string) error {
 func completeWhisperRuntime(runtimeDir string) bool {
 	for _, name := range []string{
 		"voice-whisper.dll", "whisper.dll", "ggml.dll",
-		"ggml-base.dll", "ggml-cpu.dll", "ggml-vulkan.dll",
+		"ggml-base.dll", "ggml-vulkan.dll",
 	} {
 		info, err := os.Stat(filepath.Join(runtimeDir, name))
 		if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
 			return false
 		}
 	}
-	return true
+
+	// GGML_CPU_ALL_VARIANTS emits suffixed, runtime-dispatched backends such
+	// as ggml-cpu-x64.dll and ggml-cpu-haswell.dll (not ggml-cpu.dll).
+	cpuBackends, err := filepath.Glob(filepath.Join(runtimeDir, "ggml-cpu-*.dll"))
+	if err != nil {
+		return false
+	}
+	for _, path := range cpuBackends {
+		info, err := os.Stat(path)
+		if err == nil && info.Mode().IsRegular() && info.Size() > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 func firstError(errs ...error) error {

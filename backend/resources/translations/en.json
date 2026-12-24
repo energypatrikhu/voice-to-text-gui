@@ -403,7 +403,7 @@
       },
       "language": {
         "name": "Language",
-        "description": "Language of voice recognition"
+        "description": "This fine-tuned offline model recognizes Hungarian speech."
       },
       "customWordsAndPhrases": {
         "name": "Custom words/phrases",

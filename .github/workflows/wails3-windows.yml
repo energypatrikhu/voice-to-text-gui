@@ -77,10 +77,12 @@ jobs:
             if (Test-Path $target) { throw "Duplicate runtime DLL name: $($dll.Name)" }
             Copy-Item $dll.FullName $target
           }
-          $required = @("voice-whisper.dll", "whisper.dll", "ggml.dll", "ggml-base.dll", "ggml-cpu.dll", "ggml-vulkan.dll")
+          $required = @("voice-whisper.dll", "whisper.dll", "ggml.dll", "ggml-base.dll", "ggml-vulkan.dll")
           foreach ($name in $required) {
             if (-not (Test-Path (Join-Path $package $name))) { throw "Required Whisper runtime DLL is missing: $name" }
           }
+          $cpuBackends = Get-ChildItem -Path $package -Filter "ggml-cpu-*.dll" -File
+          if (-not $cpuBackends) { throw "No runtime-dispatched CPU backend DLLs were produced" }
           if (Test-Path $destination) { Remove-Item $destination -Force }
           Compress-Archive -Path (Join-Path $package "*") -DestinationPath $destination -CompressionLevel Optimal
           Get-ChildItem $package | Select-Object Name, Length

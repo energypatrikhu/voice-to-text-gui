@@ -168,6 +168,11 @@ func (s *DesktopService) loadState() {
 	if savedConfig != nil {
 		s.config = mergeDefaults(defaultConfig(), savedConfig)
 	}
+	// Whisper ASR is a Hungarian-specific fine-tune. Migrate older saved
+	// English recognition selections so the UI and decoder stay consistent.
+	speechRecognition := nestedMap(s.config, "speechRecognition")
+	speechRecognition["language"] = "hu-HU"
+	s.config["speechRecognition"] = speechRecognition
 	_ = writeJSON(filepath.Join(s.dataDir, "config.json"), s.config)
 
 	if savedMacros := readJSONSlice(filepath.Join(s.dataDir, "macros.json")); savedMacros != nil {

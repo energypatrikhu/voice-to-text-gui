@@ -403,7 +403,7 @@
       },
       "language": {
         "name": "Nyelv",
-        "description": "A hangfelismerés nyelve"
+        "description": "Ez a magyarra finomhangolt offline modell magyar beszédet ismer fel."
       },
       "customWordsAndPhrases": {
         "name": "Egyedi szavak/mondatok",

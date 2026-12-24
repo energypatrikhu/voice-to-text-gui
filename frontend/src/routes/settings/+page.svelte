@@ -519,8 +519,6 @@
             bind:value="{$config.speechRecognition.language}"
           >
             <Option value="hu-HU">Hungarian</Option>
-            <Option value="en-US">English (USA)</Option>
-            <Option value="en-GB">English (UK)</Option>
           </Select>
         </SubSection>
 
