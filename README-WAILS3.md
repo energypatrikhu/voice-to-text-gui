@@ -19,7 +19,6 @@ The frontend build is emitted to `backend/frontend/dist`, where the Wails entry 
 - Wails 3.1.0 CLI
 - Bun
 - Microsoft WebView2 Runtime
-- Microsoft Visual C++ Redistributable for the Sherpa-ONNX shared runtime
 
 ## Development
 
@@ -77,7 +76,7 @@ The Interception driver itself is a separate Windows kernel driver and must alre
 Speech recognition and synthesis are provisioned automatically. On first launch, the application downloads only the configured recognition model and configured speech voice into `%APPDATA%\voice-to-text\speech\`. The selected Whisper model is kept loaded by a local, loopback-only `whisper-server.exe`; the selected Piper voice is kept loaded in-process through the Sherpa-ONNX C API. Neither engine is restarted for each utterance. When a language setting changes, the active model is replaced with the newly selected one. Other language models are not loaded in the background. The user does not need to install Whisper, Sherpa-ONNX, or model files manually.
 
 - **Recognition:** whisper.cpp b5907 CPU runtime (`whisper-server.exe`) plus the selected language model. Hungarian uses [Pusmogo HU 001](https://huggingface.co/vatsonai/pusmogo-hu-001); English uses Whisper large-v3-turbo Q5_0.
-- **Speech synthesis:** Sherpa-ONNX v1.13.8 shared Windows runtime (C API) plus the selected Piper voice. Hungarian uses Berta medium; English uses LibriTTS-R medium. The shared runtime requires the Microsoft Visual C++ Redistributable.
+- **Speech synthesis:** Sherpa-ONNX v1.13.8 shared Windows runtime (C API) plus the selected Piper voice. Hungarian uses Berta medium; English uses LibriTTS-R medium. The shared-MT runtime avoids requiring a separately installed Microsoft Visual C++ Redistributable.
 - Recognition language and feedback speech language are provisioned independently according to their respective settings.
 - Downloads run in the background. Progress and failures are reported in the application log. Assets are cached and reused on later launches.
 - Downloads are written to temporary files and promoted only after verification. The Whisper runtime and recognition models are SHA-256 verified. TTS runtime archive is SHA-256 verified; TTS voice archives are checked for the required model, token, and espeak-ng data files after extraction.

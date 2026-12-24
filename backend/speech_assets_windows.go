@@ -28,8 +28,8 @@ const (
 	whisperEnglishURL   = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin"
 	whisperEnglishSHA   = "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2"
 
-	sherpaRuntimeURL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8/sherpa-onnx-v1.13.8-win-x64-shared-MD-Release.tar.bz2"
-	sherpaRuntimeSHA = "3e971a04b2e0ba4dfa53d381a006367ce8c9f5f09b4ae00043e9845c2baded22"
+	sherpaRuntimeURL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8/sherpa-onnx-v1.13.8-win-x64-shared-MT-Release.tar.bz2"
+	sherpaRuntimeSHA = "6dffdc715a4465b989446a6105265d2cb345e7101591a17d35534b6758f6e8df"
 )
 
 var speechProvisionMu sync.Mutex
@@ -103,28 +103,44 @@ func ensureSherpaAssets(dataDir, language string, progress speechAssetProgress) 
 
 	root := filepath.Join(dataDir, "speech")
 	cache := filepath.Join(root, "downloads")
-	runtimeDir := filepath.Join(root, "sherpa-runtime")
+	// Keep the runtime isolated from the previous shared-MD installation.
+	// The shared-MT release has no external MSVC runtime dependency.
+	extractDir := filepath.Join(root, "sherpa-runtime-mt-unpacked")
+	runtimeDir := filepath.Join(root, "sherpa-runtime-mt")
 	if err := os.MkdirAll(cache, 0o700); err != nil {
 		return "", "", "", "", fmt.Errorf("create speech asset directory: %w", err)
 	}
 
-	capiDLL := filepath.Join(root, "sherpa-onnx-c-api.dll")
-	runtimeReady := regularSpeechFile(capiDLL) &&
-		regularSpeechFile(filepath.Join(root, "sherpa-onnx-cxx-api.dll")) &&
-		regularSpeechFile(filepath.Join(root, "onnxruntime.dll"))
+	capiDLL := filepath.Join(runtimeDir, "sherpa-onnx-c-api.dll")
+	runtimeVersion := "v1.13.8-win-x64-shared-MT-Release"
+	versionFile := filepath.Join(runtimeDir, ".runtime-version")
+	versionData, versionErr := os.ReadFile(versionFile)
+	runtimeReady := versionErr == nil && strings.TrimSpace(string(versionData)) == runtimeVersion &&
+		regularSpeechFile(capiDLL) &&
+		regularSpeechFile(filepath.Join(runtimeDir, "sherpa-onnx-cxx-api.dll")) &&
+		regularSpeechFile(filepath.Join(runtimeDir, "onnxruntime.dll"))
 	if !runtimeReady {
 		if progress != nil {
-			progress("Downloading offline speech synthesis engine (Sherpa-ONNX)")
+			progress("Downloading offline speech synthesis engine (Sherpa-ONNX shared-MT)")
 		}
 		archive := filepath.Join(cache, "sherpa-onnx-runtime.tar.bz2")
 		if err := downloadSpeechAsset(sherpaRuntimeURL, archive, sherpaRuntimeSHA, progress); err != nil {
 			return "", "", "", "", fmt.Errorf("download Sherpa-ONNX runtime: %w", err)
 		}
-		if err := extractTarBz2(archive, runtimeDir); err != nil {
+		if err := os.RemoveAll(extractDir); err != nil {
+			return "", "", "", "", fmt.Errorf("clean previous Sherpa-ONNX extraction: %w", err)
+		}
+		if err := extractTarBz2(archive, extractDir); err != nil {
 			return "", "", "", "", fmt.Errorf("extract Sherpa-ONNX runtime: %w", err)
 		}
-		if err := copySherpaRuntime(runtimeDir, root); err != nil {
+		if err := os.RemoveAll(runtimeDir); err != nil {
+			return "", "", "", "", fmt.Errorf("replace previous Sherpa-ONNX runtime: %w", err)
+		}
+		if err := copySherpaRuntime(extractDir, runtimeDir); err != nil {
 			return "", "", "", "", fmt.Errorf("install Sherpa-ONNX runtime: %w", err)
+		}
+		if err := os.WriteFile(versionFile, []byte(runtimeVersion+"\n"), 0o600); err != nil {
+			return "", "", "", "", fmt.Errorf("write Sherpa-ONNX runtime version: %w", err)
 		}
 		_ = os.Remove(archive)
 	}
@@ -349,6 +365,9 @@ func regularSpeechFile(path string) bool {
 }
 
 func copySherpaRuntime(runtimeDir, destination string) error {
+	if err := os.MkdirAll(destination, 0o700); err != nil {
+		return err
+	}
 	var dlls []string
 	foundSherpaAPI, foundSherpaCXX, foundONNX := false, false, false
 	err := filepath.WalkDir(runtimeDir, func(path string, entry os.DirEntry, walkErr error) error {
