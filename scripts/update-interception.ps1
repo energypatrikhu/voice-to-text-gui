@@ -219,7 +219,7 @@ try {
     }
     $notice = [regex]::Replace($notice, $revisionPattern, ("Pinned release: " + $tag + "`nPinned revision: " + $commit))
 
-    # Stage all generated files before changing the working tree.
+    # All downloads, format checks, and pin calculations succeeded; now update the tracked files.
     Update-RequiredText (Join-Path $sourceRoot "interception.c") ([System.IO.File]::ReadAllText($cPath))
     Update-RequiredText (Join-Path $sourceRoot "interception.h") ([System.IO.File]::ReadAllText($hPath))
     Update-RequiredText $runtimeScriptPath $runtimeScript
@@ -227,7 +227,7 @@ try {
 
     Write-Host "[UPDATED] Vendored Interception C API: $tag ($commit)"
     Write-Host "[UPDATED] Runtime version pin: $tag"
-    Write-Host "[UPDATED] Verified release archive SHA-256 pin: $archiveHash"
+    Write-Host "[PINNED] Release archive SHA-256: $archiveHash"
     Write-Host "Review the resulting source, version, checksum, and notice changes before committing them."
 }
 finally {
