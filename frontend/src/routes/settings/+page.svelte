@@ -66,16 +66,41 @@
 <Header />
 
 <Layout>
-  <div
-    class="text-4xl px-4 h-16 border-b border-b-neutral-600 flex items-center"
-  >
-    <span>{$translations.navigation.settings}</span>
-  </div>
+  <div class="settings-page">
+    <div class="settings-page-heading">
+      <div>
+        <p class="page-eyebrow">{$config.feedback.language === "hu" ? "PREFERENCIÁK" : "PREFERENCES"}</p>
+        <h1 class="page-title">{$translations.navigation.settings}</h1>
+        <p class="page-description">
+          {$config.feedback.language === "hu"
+            ? "Állítsd be a felismerést, a billentyűzetes bevitelt és a szövegfeldolgozást."
+            : "Configure recognition, keyboard output and text processing."}
+        </p>
+      </div>
+      <span class="status-pill">
+        <span class="processing-dot"></span>
+        {$config.feedback.language === "hu" ? "Automatikus mentés" : "Changes save automatically"}
+      </span>
+    </div>
 
-  <div
-    class="fixed overflow-hidden overflow-y-scroll w-full h-[calc(100%-64px-48px)] flex flex-col gap-4 px-4 py-2"
-  >
-    <Section>
+    <div class="settings-layout">
+      <nav class="settings-nav" aria-label="Settings sections">
+        <span class="settings-nav-label">{$config.feedback.language === "hu" ? "UGRÁS IDE" : "JUMP TO"}</span>
+        <a href="#updates">{$translations.settings.update.this.name}</a>
+        <a href="#logs">{$translations.settings.logs.this.name}</a>
+        <a href="#input">{$translations.settings.input.this.name}</a>
+        <a href="#output">{$translations.settings.output.this.name}</a>
+        <a href="#feedback">{$translations.settings.feedback.this.name}</a>
+        <a href="#recognition">{$translations.settings.speechRecognition.this.name}</a>
+        <a href="#replacers">{$translations.settings.replacers.this.name}</a>
+        <a href="#windows">{$translations.settings.windowAllowList.this.name}</a>
+        <a href="#commands">{$translations.settings.commands.this.name}</a>
+        <a href="#macros">{$translations.settings.macros.this.name}</a>
+        <a href="#others">{$translations.settings.others.this.name}</a>
+      </nav>
+
+      <div class="settings-content">
+    <Section id="updates">
       <span slot="title">{$translations.settings.update.this.name}</span>
       <span slot="description"
         >{$translations.settings.update.this.description}</span
@@ -187,7 +212,7 @@
       </div>
     </Section>
 
-    <Section>
+    <Section id="logs">
       <span slot="title">{$translations.settings.logs.this.name}</span>
       <span slot="description"
         >{$translations.settings.logs.this.description}</span
@@ -227,7 +252,7 @@
       </div>
     </Section>
 
-    <Section>
+    <Section id="input">
       <span slot="title">{$translations.settings.input.this.name}</span>
       <span slot="description"
         >{$translations.settings.input.this.description}</span
@@ -251,7 +276,7 @@
           </Select>
         </SubSection>
 
-        <SubSection>
+        <SubSection wide>
           <span slot="title"
             >{$translations.settings.input.keyboardShortcuts.name}</span
           >
@@ -302,7 +327,7 @@
       </div>
     </Section>
 
-    <Section>
+    <Section id="output">
       <span slot="title">{$translations.settings.output.this.name}</span>
       <span slot="description"
         >{$translations.settings.output.this.description}</span
@@ -360,7 +385,7 @@
       </div>
     </Section>
 
-    <Section>
+    <Section id="feedback">
       <span slot="title">{$translations.settings.feedback.this.name}</span>
       <span slot="description"
         >{$translations.settings.feedback.this.description}</span
@@ -542,7 +567,7 @@
       </div>
     </Section>
 
-    <Section>
+    <Section id="recognition">
       <span slot="title"
         >{$translations.settings.speechRecognition.this.name}</span
       >
@@ -568,7 +593,7 @@
           </Select>
         </SubSection>
 
-        <SubSection>
+        <SubSection wide>
           <span slot="title"
             >{$translations.settings.speechRecognition.customWordsAndPhrases
               .name}</span
@@ -587,7 +612,7 @@
       </div>
     </Section>
 
-    <Section>
+    <Section id="replacers">
       <span slot="title">{$translations.settings.replacers.this.name}</span>
       <span slot="description"
         >{$translations.settings.replacers.this.description}</span
@@ -632,7 +657,7 @@
       </div>
     </Section>
 
-    <Section>
+    <Section id="windows">
       <span slot="title"
         >{$translations.settings.windowAllowList.this.name}</span
       >
@@ -652,7 +677,7 @@
       </div>
 
       <div slot="content">
-        <SubSection>
+        <SubSection wide>
           <span slot="title"
             >{$translations.settings.windowAllowList.windows.name}</span
           >
@@ -675,7 +700,7 @@
       </div>
     </Section>
 
-    <Section>
+    <Section id="commands">
       <span slot="title">{$translations.settings.commands.this.name}</span>
       <span slot="description"
         >{$translations.settings.commands.this.description}</span
@@ -727,7 +752,7 @@
       </div>
     </Section>
 
-    <Section>
+    <Section id="macros">
       <span slot="title">{$translations.settings.macros.this.name}</span>
       <span slot="description"
         >{$translations.settings.macros.this.description}</span
@@ -748,7 +773,7 @@
         slot="content"
         class="relative"
       >
-        <SubSection>
+        <SubSection wide>
           <span slot="title">{$translations.settings.macros.macros.name}</span>
           <span slot="description"
             >{$translations.settings.macros.macros.description}</span
@@ -762,7 +787,7 @@
       </div>
     </Section>
 
-    <Section useSplitterLine="{false}">
+    <Section id="others" useSplitterLine="{false}">
       <span slot="title">{$translations.settings.others.this.name}</span>
       <span slot="description"
         >{$translations.settings.others.this.description}</span
@@ -833,8 +858,9 @@
               >
                 {$translations.settings.others.keyboardBackend.interception}
               </button>
+            </div>
 
-              <div class="flex flex-wrap items-center gap-3">
+            <div class="flex flex-wrap items-center gap-3">
                 {#if $app.keyboardBackendStatus?.interceptionDriverInstalled}
                   <span class="text-sm text-green-400">
                     {$translations.settings.others.keyboardBackend.installed}
@@ -865,5 +891,7 @@
         </SubSection>
       </div>
     </Section>
+      </div>
+    </div>
   </div>
 </Layout>

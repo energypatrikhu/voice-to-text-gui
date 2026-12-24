@@ -13,20 +13,16 @@
 
 <button
   on:click
-  class="text-white py-1 px-2 outline-none rounded-md {btnType === 'submit' ?
-    'bg-green-600 hover:bg-green-700'
-  : 'bg-red-600 hover:bg-red-700'} disabled:brightness-75 disabled:grayscale transition-all duration-100 flex justify-center items-center {_class}"
+  class="rounded-lg border py-2 px-3 text-xs font-semibold outline-none transition-all duration-150 disabled:cursor-not-allowed disabled:opacity-45 {btnType === 'submit'
+    ? 'border-blue-400/20 bg-blue-600 text-white hover:bg-blue-500'
+    : 'border-red-400/20 bg-red-500/10 text-red-200 hover:bg-red-500/20'} {_class}"
   {type}
   {disabled}
 >
   <slot />
   {#if loading}
-    <div transition:scale|local>
-      <Svg
-        class="w-7 h-7 pl-1"
-        svgClass="animate-rotate"
-        icon="mdiAutorenew"
-      />
-    </div>
+    <span transition:scale|local class="ml-1 inline-flex">
+      <Svg class="w-4 h-4" svgClass="animate-rotate" icon="mdiAutorenew" />
+    </span>
   {/if}
 </button>

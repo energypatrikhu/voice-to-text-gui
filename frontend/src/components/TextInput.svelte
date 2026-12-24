@@ -1,34 +1,41 @@
 <script lang="ts">
-  import Button from "$components/Modal/Button.svelte";
-  import Input from "$components/Modal/Input.svelte";
   import { debugLog } from "$libs/functions/debugLog";
   import { invokeDesktop } from "$libs/backend";
-  import app from "$stores/app";
   import translations from "$stores/translations";
+  import config from "$stores/config";
 
   let textInput = "";
+  $: isHungarian = $config.feedback.language === "hu";
 
   function submit() {
-    if (!textInput) return;
-
-    invokeDesktop("SubmitText", textInput);
-
-    debugLog(textInput);
+    if (!textInput.trim()) return;
+    const value = textInput;
+    invokeDesktop("SubmitText", value);
+    debugLog(value);
     textInput = "";
   }
 </script>
 
-{#if $app.ready && $app.mode === "production"}
-  <form
-    on:submit|preventDefault="{submit}"
-    class="fixed bottom-0 w-full flex h-9 overflow-hidden"
-  >
-    <Input
-      bind:value="{textInput}"
-      autofocus="{true}"
-      class="bottom-0 w-full"
-      placeholder="{$translations.console.input.placeholder}"
+<div class="flex flex-col gap-2">
+  <form class="manual-entry" on:submit|preventDefault={submit}>
+    <span class="manual-entry-icon" aria-hidden="true">⌨</span>
+    <input
+      bind:value={textInput}
+      aria-label={isHungarian ? "Szöveg kézi beillesztése" : "Enter text manually"}
+      placeholder={isHungarian
+        ? "Írj be szöveget kézi beillesztéshez…"
+        : "Type text here to send it to the active window…"}
+      autocomplete="off"
+      spellcheck="false"
     />
-    <Button>{$translations.console.input.submit}</Button>
+    <button type="submit" disabled={!textInput.trim()}>
+      <span>{isHungarian ? "Küldés" : $translations.console.input.submit}</span>
+      <span aria-hidden="true">↗</span>
+    </button>
   </form>
-{/if}
+  <p class="manual-entry-caption">
+    {isHungarian
+      ? "A szöveg a jelenleg aktív alkalmazásba kerül."
+      : "Text is inserted into the currently focused application."}
+  </p>
+</div>

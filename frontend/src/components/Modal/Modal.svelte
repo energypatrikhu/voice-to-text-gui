@@ -10,31 +10,20 @@
 </script>
 
 <form
-  class="{_class} max-w-full max-h-full p-1 w-[28rem] rounded-md overflow-hidden relative border border-neutral-600 bg-neutral-700"
+  class="modal-surface {_class} relative max-h-full max-w-full w-[30rem] overflow-hidden p-2"
   on:submit|preventDefault
 >
   {#if header !== ""}
-    <div
-      class="p-1 pb-2 flex justify-center items-center text-center text-2xl border-b border-b-neutral-500 m-1 mt-0"
-    >
+    <div class="relative mx-2 mt-1 flex items-center justify-between border-b border-slate-600/50 px-2 pb-3 pt-2 text-left text-base font-semibold text-slate-100">
       {header}
       {#if loading}
-        <div
-          transition:scale|local
-          class="absolute right-2"
-        >
-          <Svg
-            class="w-7 h-7"
-            svgClass="animate-rotate"
-            icon="mdiAutorenew"
-          />
-        </div>
+        <span transition:scale|local class="absolute right-0">
+          <Svg class="w-5 h-5" svgClass="animate-rotate" icon="mdiAutorenew" />
+        </span>
       {/if}
     </div>
   {/if}
-  <div
-    class="p-2 flex justify-center items-center text-center text-lg flex-col gap-2"
-  >
+  <div class="flex flex-col items-stretch gap-3 p-3 text-left text-sm">
     <slot />
   </div>
 </form>

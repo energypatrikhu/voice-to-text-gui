@@ -14,35 +14,31 @@
   let loading = true;
 
   onMount(() => (loading = false));
-
   afterNavigate(() => (loading = false));
 
   afterUpdate(() => {
-    if (loading) {
-      loading = false;
-    }
+    if (loading) loading = false;
   });
 
   onDestroy(() => (loading = true));
 </script>
 
 <main
-  bind:clientHeight="{$clientHeight}"
-  bind:clientWidth="{$clientWidth}"
-  bind:offsetHeight="{$offsetHeight}"
-  bind:offsetWidth="{$offsetWidth}"
-  class="h-[calc(100%-48px)] w-screen top-12 overflow-auto fixed"
+  bind:clientHeight={$clientHeight}
+  bind:clientWidth={$clientWidth}
+  bind:offsetHeight={$offsetHeight}
+  bind:offsetWidth={$offsetWidth}
+  class="app-main"
 >
   {#if transition}
     {#if !loading}
-      <div
-        transition:fade="{{ duration: 100 }}"
-        class="h-[inherit] w-[inherit] overflow-auto fixed"
-      >
+      <div class="app-main-inner" transition:fade={{ duration: 120 }}>
         <slot />
       </div>
     {/if}
   {:else}
-    <slot />
+    <div class="app-main-inner">
+      <slot />
+    </div>
   {/if}
 </main>
