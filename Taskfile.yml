@@ -17,9 +17,10 @@ tasks:
     sources:
       - appicon.png
     generates:
+      - darwin/icon.icns
       - windows/icon.ico
     cmds:
-      - wails3 generate icons -input appicon.png -windowsfilename windows/icon.ico
+      - wails3 generate icons -input appicon.png -macfilename darwin/icon.icns -windowsfilename windows/icon.ico
 
   build:
     desc: Build the Windows amd64 Wails application
