@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 	"unsafe"
@@ -24,16 +25,15 @@ func (fakeLayout) Char(r rune) (uint16, uint8, bool) {
 
 func (fakeLayout) Scan(vk uint16) (scanKey, error) { return scanKey{code: vk}, nil }
 
-func testTyper(sent *[]keyboardInputData, unicode *string) *interceptionTyper {
+func testTyper(sent *[]keyboardInputData) *interceptionTyper {
 	return &interceptionTyper{
 		write: func(d keyboardInputData) (bool, error) {
 			*sent = append(*sent, d)
 			return true, nil
 		},
-		layout:  fakeLayout{},
-		ready:   func() error { return nil },
-		unicode: func(s string) error { *unicode += s; return nil },
-		sleep:   func(time.Duration) {},
+		layout: fakeLayout{},
+		ready:  func() error { return nil },
+		sleep:  func(time.Duration) {},
 	}
 }
 
@@ -50,28 +50,77 @@ func TestKeyboardInputDataSize(t *testing.T) {
 	}
 }
 
-func TestKeyBalancesModifiersAndFallsBack(t *testing.T) {
+func TestKeyBalancesModifiersAndRejectsUnsupportedCharacter(t *testing.T) {
 	var sent []keyboardInputData
-	var unicode string
-	typer := testTyper(&sent, &unicode)
-	for _, key := range []string{"A", "@", "€"} {
+	typer := testTyper(&sent)
+	for _, key := range []string{"A", "@"} {
 		if err := typer.Key(key); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if err := typer.Key("€"); err == nil {
+		t.Fatal("expected an unsupported character to fail instead of using SendInput")
 	}
 	want := [][2]uint16{
 		{0xA0, 0}, {'A', 0}, {'A', keyUp}, {0xA0, keyUp},
 		{0xA5, 0}, {'V', 0}, {'V', keyUp}, {0xA5, keyUp},
 	}
-	if got := strokes(sent); !slices.Equal(got, want) || unicode != "€" {
-		t.Fatalf("got %v %q", got, unicode)
+	if got := strokes(sent); !slices.Equal(got, want) {
+		t.Fatalf("got %v", got)
+	}
+}
+
+func TestInterceptionTextTypesCharactersAsScanCodes(t *testing.T) {
+	var sent []keyboardInputData
+	typer := testTyper(&sent)
+	readyCalls := 0
+	typer.ready = func() error {
+		readyCalls++
+		return nil
+	}
+	if err := typer.Text("aA@"); err != nil {
+		t.Fatal(err)
+	}
+	want := [][2]uint16{
+		{'A', 0}, {'A', keyUp},
+		{0xA0, 0}, {'A', 0}, {'A', keyUp}, {0xA0, keyUp},
+		{0xA5, 0}, {'V', 0}, {'V', keyUp}, {0xA5, keyUp},
+	}
+	if got := strokes(sent); !slices.Equal(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+	if readyCalls != 1 {
+		t.Fatalf("modifier readiness checked %d times, want once for the whole string", readyCalls)
+	}
+}
+
+func TestInterceptionTextNormalizesLineEndings(t *testing.T) {
+	var sent []keyboardInputData
+	typer := testTyper(&sent)
+	if err := typer.Text("\r\n"); err != nil {
+		t.Fatal(err)
+	}
+	want := [][2]uint16{{0x0D, 0}, {0x0D, keyUp}}
+	if got := strokes(sent); !slices.Equal(got, want) {
+		t.Fatalf("got %v, want one Enter press: %v", got, want)
+	}
+}
+
+func TestInterceptionTextReportsUnsupportedCharacterPosition(t *testing.T) {
+	var sent []keyboardInputData
+	typer := testTyper(&sent)
+	err := typer.Text("a€")
+	if err == nil || !strings.Contains(err.Error(), "character 2") {
+		t.Fatalf("error = %v, want unsupported second character", err)
+	}
+	if got := strokes(sent); !slices.Equal(got, [][2]uint16{{'A', 0}, {'A', keyUp}}) {
+		t.Fatalf("got %v; only the first supported character should have been sent", got)
 	}
 }
 
 func TestFailedPressStillReleasesModifier(t *testing.T) {
 	var sent []keyboardInputData
-	var unicode string
-	typer := testTyper(&sent, &unicode)
+	typer := testTyper(&sent)
 	typer.write = func(d keyboardInputData) (bool, error) {
 		if d.MakeCode == 'A' {
 			return false, errors.New("boom")
@@ -89,8 +138,7 @@ func TestFailedPressStillReleasesModifier(t *testing.T) {
 
 func TestRejectedStrokeIsRetried(t *testing.T) {
 	var sent []keyboardInputData
-	var unicode string
-	typer := testTyper(&sent, &unicode)
+	typer := testTyper(&sent)
 	calls := 0
 	typer.write = func(keyboardInputData) (bool, error) { calls++; return calls > 2, nil }
 	if err := typer.Key("a"); err != nil || calls != 4 {
@@ -123,8 +171,7 @@ func TestVirtualKeyNames(t *testing.T) {
 
 func TestPasteSendsControlV(t *testing.T) {
 	var sent []keyboardInputData
-	var unicode string
-	if err := testTyper(&sent, &unicode).Paste(); err != nil {
+	if err := testTyper(&sent).Paste(); err != nil {
 		t.Fatal(err)
 	}
 	want := [][2]uint16{{0xA2, 0}, {'V', 0}, {'V', keyUp}, {0xA2, keyUp}}

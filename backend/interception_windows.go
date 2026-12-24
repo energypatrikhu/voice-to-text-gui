@@ -106,7 +106,6 @@ func (b *interceptionKeyboardBackend) typer() (*interceptionTyper, error) {
 		write:   b.write,
 		layout:  windowsLayout(layout),
 		ready:   waitModifiersReleased,
-		unicode: func(text string) error { return sendUnicodeText(text) },
 		sleep:   time.Sleep,
 	}, nil
 }

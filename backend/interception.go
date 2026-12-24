@@ -47,11 +47,10 @@ type layoutMapper interface {
 }
 
 type interceptionTyper struct {
-	write   func(keyboardInputData) (bool, error) // false: not accepted, retry
-	layout  layoutMapper
-	ready   func() error       // blocks until no modifier is held
-	unicode func(string) error // fallback for characters not on the layout
-	sleep   func(time.Duration)
+	write  func(keyboardInputData) (bool, error) // false: not accepted, retry
+	layout layoutMapper
+	ready  func() error // blocks until no modifier is held
+	sleep  func(time.Duration)
 }
 
 // Paste presses Ctrl+V. Text is pasted instead of typed: a target that misses
@@ -63,28 +62,57 @@ func (t *interceptionTyper) Paste() error {
 	return t.tap(0xA2, 'V')
 }
 
-func (t *interceptionTyper) char(r rune) error {
+// Text sends a string as individual physical scan-code strokes. It does not
+// fall back to SendInput Unicode events, which are not visible to applications
+// that read keyboard input below the Win32 input layer.
+func (t *interceptionTyper) Text(text string) error {
+	if text == "" {
+		return nil
+	}
 	if err := t.ready(); err != nil {
 		return err
 	}
+
+	// Normalize line endings so CRLF does not produce two Enter presses.
+	text = strings.ReplaceAll(text, "\r\n", "\n")
+	text = strings.ReplaceAll(text, "\r", "\n")
+
+	for index, character := range []rune(text) {
+		if err := t.typeRune(character); err != nil {
+			return fmt.Errorf("type character %d %q (U+%04X): %w",
+				index+1, string(character), character, err)
+		}
+	}
+	return nil
+}
+
+func (t *interceptionTyper) char(character rune) error {
+	if err := t.ready(); err != nil {
+		return err
+	}
+	return t.typeRune(character)
+}
+
+func (t *interceptionTyper) typeRune(character rune) error {
 	var (
 		vk    uint16
 		state uint8
 		ok    = true
 	)
-	switch r {
-	case '\r', '\n':
+	switch character {
+	case '\n':
 		vk = 0x0D
 	case '\t':
 		vk = 0x09
 	case '\b':
 		vk = 0x08
 	default:
-		vk, state, ok = t.layout.Char(r)
+		vk, state, ok = t.layout.Char(character)
 	}
-	// Bits above Ctrl/Alt/Shift are IME-specific states we cannot reproduce.
+	// IME-specific modifier states and unmapped Unicode code points cannot be
+	// represented as a physical key on the active keyboard layout.
 	if !ok || state > 7 {
-		return t.unicode(string(r))
+		return fmt.Errorf("character is not available on the active keyboard layout")
 	}
 
 	var vks []uint16
