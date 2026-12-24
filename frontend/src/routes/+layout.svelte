@@ -9,6 +9,7 @@
   import { callDesktop, invokeDesktop } from "$libs/backend";
   import { updateConsoleStore } from "$stores/console";
   import type { BootstrapData } from "$types/BootstrapData";
+  import type { KeyboardBackendStatus } from "$types/App";
   import type { ConfigOptions } from "$types/ConfigOptions";
   import type { Translations } from "$types/Translations";
   import "../app.css";
@@ -49,6 +50,10 @@
       $translations = event.data as Translations;
     });
 
+    Events.On("keyboard-backends:updated", (event) => {
+      $app.keyboardBackendStatus = event.data as KeyboardBackendStatus;
+    });
+
     Events.On("audio:selected", (event) => {
       const selected = event.data as ConfigOptions["feedback"]["sounds"]["file"];
       if (selected) {
@@ -83,8 +88,7 @@
         wailsVersion: data.wailsVersion,
         startupDate: data.startupDate,
         mode: data.mode,
-        interceptionDriverInstalled: data.interceptionDriverInstalled,
-        interceptionActive: data.interceptionActive,
+        keyboardBackendStatus: data.keyboardBackendStatus,
         ready: true,
       };
       ready = true;
