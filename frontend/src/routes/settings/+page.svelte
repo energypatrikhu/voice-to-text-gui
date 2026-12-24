@@ -59,12 +59,8 @@
       );
       $app.keyboardBackendStatus = status;
 
-      if (backend === "virtualhid" && !status.virtualHIDActive) {
-        backendInstallInfo = $translations.settings.others.keyboardBackend.virtualHIDLicense;
-      } else if (backend === "interception" && !status.interceptionActive) {
+      if (backend === "interception" && !status.interceptionActive) {
         backendInstallInfo = $translations.settings.others.keyboardBackend.restartNote;
-      } else {
-        backendInstallInfo = $translations.settings.others.keyboardBackend.installed;
       }
     } catch (error) {
       backendInstallError =
@@ -911,9 +907,13 @@
                   </Button>
                 {/if}
               </div>
-              <p class="text-sm text-amber-300">
-                {$translations.settings.others.keyboardBackend.virtualHIDLicense}
-              </p>
+              {#if $app.keyboardBackendStatus?.virtualHIDActive}
+                <p class="text-sm text-green-400">{$translations.states.active}</p>
+              {:else}
+                <p class="text-sm text-amber-300">
+                  {$translations.settings.others.keyboardBackend.virtualHIDLicense}
+                </p>
+              {/if}
             {/if}
 
             {#if backendInstallInfo}
