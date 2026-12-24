@@ -37,14 +37,19 @@
     if (itemName === "windows") void refreshAvailableWindows();
   });
 
+  function isWindowAlreadyAllowed(window: AvailableWindow) {
+    return items.some((item) =>
+      item.toLowerCase() === window.executablePath.toLowerCase() ||
+      displayExecutable(item).toLowerCase() === window.executable.toLowerCase(),
+    );
+  }
+
   async function refreshAvailableWindows() {
     windowsLoading = true;
     windowsError = "";
     try {
       availableWindows = await callDesktop<AvailableWindow[]>("ListAvailableWindows");
-      const next = availableWindows.find((window) =>
-        !items.some((item) => item.toLowerCase() === window.executablePath.toLowerCase()),
-      );
+      const next = availableWindows.find((window) => !isWindowAlreadyAllowed(window));
       selectedWindowPath = next?.executablePath ?? availableWindows[0]?.executablePath ?? "";
     } catch (error) {
       windowsError = error instanceof Error ? error.message : String(error);
@@ -62,9 +67,7 @@
 
   function addSelectedWindow() {
     addWindowExecutable(selectedWindowPath);
-    const next = availableWindows.find((window) =>
-      !items.some((item) => item.toLowerCase() === window.executablePath.toLowerCase()),
-    );
+    const next = availableWindows.find((window) => !isWindowAlreadyAllowed(window));
     selectedWindowPath = next?.executablePath ?? selectedWindowPath;
   }
 

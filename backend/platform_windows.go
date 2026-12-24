@@ -371,13 +371,8 @@ func (p *windowsPlatform) handleInput(key string, down bool, wasMatched *bool, t
 		if p.shortcutCaptureKeys == nil {
 			p.shortcutCaptureKeys = make(map[string]bool)
 		}
-		if down {
-			p.shortcutCaptureKeys[key] = true
-		}
-		if len(pressed) == 0 && len(p.shortcutCaptureKeys) > 0 {
-			for capturedKey := range p.shortcutCaptureKeys {
-				capturedKeys = append(capturedKeys, capturedKey)
-			}
+		capturedKeys = collectShortcutCaptureKeys(p.shortcutCaptureKeys, pressed, key, down)
+		if len(capturedKeys) > 0 {
 			p.shortcutCaptureKeys = make(map[string]bool)
 		}
 	}
@@ -456,6 +451,24 @@ func (p *windowsPlatform) handleInput(key string, down bool, wasMatched *bool, t
 			p.stopRecording(false)
 		})
 	}
+}
+
+// collectShortcutCaptureKeys records every key pressed during one chord and
+// emits the complete set only after the final key has been released.
+func collectShortcutCaptureKeys(captured, pressed map[string]bool, key string, down bool) []string {
+	if down {
+		captured[key] = true
+	}
+	if len(pressed) != 0 || len(captured) == 0 {
+		return nil
+	}
+
+	keys := make([]string, 0, len(captured))
+	for capturedKey := range captured {
+		keys = append(keys, capturedKey)
+	}
+	sort.Strings(keys)
+	return keys
 }
 
 func (p *windowsPlatform) SetShortcutRecording(enabled bool) {

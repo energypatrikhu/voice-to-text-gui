@@ -885,7 +885,7 @@
             {:else}
               <p
                 class="backend-state"
-                class:ready={$app.keyboardBackendStatus?.activeBackend !== ""}
+                class:ready={$app.keyboardBackendStatus?.activeBackend === "winapi" || $app.keyboardBackendStatus?.activeBackend === "interception"}
                 class:failed={!$app.keyboardBackendStatus?.activeBackend}
               >
                 <span class="backend-state-dot"></span>

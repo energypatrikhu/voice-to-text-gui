@@ -1173,3 +1173,7 @@ button.rounded-lg { border-radius: 6px; }
   .backend-choice-group { width: 100%; }
   .backend-choice-group button { flex: 1; }
 }
+
+/* A list row is selected by executable, not by window title. */
+.window-picker-field select { min-width: 0; }
+.backend-selector .backend-choice-group { max-width: 100%; }

@@ -257,3 +257,21 @@ func TestLoadTranslationIncludesConsoleInput(t *testing.T) {
 		})
 	}
 }
+
+
+func TestWindowAllowListEntryMatchesExecutableNameOrFullPath(t *testing.T) {
+	activePath := filepath.Join("C:", "Program Files", "Example App", "example.exe")
+
+	if !windowAllowListEntryMatches("EXAMPLE.EXE", "example.exe", activePath) {
+		t.Fatal("executable basename should match case-insensitively")
+	}
+	if !windowAllowListEntryMatches(activePath, "example.exe", activePath) {
+		t.Fatal("full executable path should match")
+	}
+	if windowAllowListEntryMatches(filepath.Join("D:", "Other", "example.exe"), "example.exe", activePath) {
+		t.Fatal("a different full executable path must not match by basename")
+	}
+	if windowAllowListEntryMatches("other.exe", "example.exe", activePath) {
+		t.Fatal("a different executable basename must not match")
+	}
+}

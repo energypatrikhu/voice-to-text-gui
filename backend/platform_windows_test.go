@@ -207,3 +207,24 @@ func TestUnicodeKeyboardInputsEmpty(t *testing.T) {
 		t.Fatalf("empty text produced %d keyboard events", len(inputs))
 	}
 }
+
+
+func TestCollectShortcutCaptureKeysWaitsForFinalRelease(t *testing.T) {
+	captured := make(map[string]bool)
+
+	if got := collectShortcutCaptureKeys(captured, map[string]bool{"ctrl": true}, "ctrl", true); len(got) != 0 {
+		t.Fatalf("modifier key-down prematurely completed capture: %v", got)
+	}
+	if got := collectShortcutCaptureKeys(captured, map[string]bool{"ctrl": true, "k": true}, "k", true); len(got) != 0 {
+		t.Fatalf("second key-down prematurely completed capture: %v", got)
+	}
+	if got := collectShortcutCaptureKeys(captured, map[string]bool{"ctrl": true}, "k", false); len(got) != 0 {
+		t.Fatalf("first key-up prematurely completed capture: %v", got)
+	}
+
+	got := collectShortcutCaptureKeys(captured, map[string]bool{}, "ctrl", false)
+	want := []string{"ctrl", "k"}
+	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+		t.Fatalf("completed capture = %v, want %v", got, want)
+	}
+}
