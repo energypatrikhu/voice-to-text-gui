@@ -26,5 +26,5 @@ dev_mode:
       type: background
     - cmd: cd frontend && bun run build:frontend
       type: blocking
-    - cmd: go run ./backend
+    - cmd: go run -ldflags=-extldflags=-fuse-ld=lld ./backend
       type: primary

@@ -90,7 +90,7 @@ jobs:
 
       - name: Test Go packages (MSVC Clang CGo)
         shell: powershell
-        run: ./scripts/with-cgo.ps1 -Command "go test ./..."
+        run: ./scripts/with-cgo.ps1 -Command "go test -ldflags=-extldflags=-fuse-ld=lld ./..."
 
       - name: Install Wails 3 CLI
         run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0

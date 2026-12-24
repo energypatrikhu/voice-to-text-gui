@@ -50,8 +50,6 @@ if ($LASTEXITCODE -ne 0 -or $target -notmatch '^x86_64.*windows.*msvc$') {
 
 $env:CC = "clang"
 $env:CGO_ENABLED = "1"
-# Wails dev invokes go run without its own external-linker flags.
-$env:GOFLAGS = "-ldflags=-extldflags=-fuse-ld=lld"
 
 Write-Host "CGo enabled with $(& clang.exe --version | Select-Object -First 1)"
 $scriptBlock = [ScriptBlock]::Create($Command)
