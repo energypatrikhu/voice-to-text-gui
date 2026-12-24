@@ -681,9 +681,12 @@ func (p *windowsPlatform) transcribe(audio []float32, prefix string) {
 		transcriptionDuration.Seconds(), audioDuration.Seconds(), realTimeFactor,
 	), "Info", false)
 	transcript = strings.TrimSpace(strings.TrimPrefix(transcript, "[BLANK_AUDIO]"))
-	if transcript != "" {
-		p.service.processTranscript(transcript, prefix)
+	if transcript == "" {
+		p.service.log(fmt.Sprintf("Qwen3-ASR returned no text for %.1fs of audio", audioDuration.Seconds()), "Warning", false)
+		return
 	}
+	p.service.log(fmt.Sprintf("Qwen3-ASR produced a transcript (%d characters)", len([]rune(transcript))), "Info", false)
+	p.service.processTranscript(transcript, prefix)
 }
 
 func writeWAV(path string, samples []float32, rate int) error {

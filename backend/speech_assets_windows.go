@@ -22,10 +22,9 @@ const (
 	sherpaRuntimeURL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8/sherpa-onnx-v1.13.8-win-x64-shared-MT-Release.tar.bz2"
 	sherpaRuntimeSHA = "6dffdc715a4465b989446a6105265d2cb345e7101591a17d35534b6758f6e8df"
 
-	nemotronModelName = "sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-1120ms-int8-2026-06-11"
-	nemotronArchiveURL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/" + nemotronModelName + ".tar.bz2"
-	nemotronArchiveSHA = "adbdd5e9fef87300c37cebfcfc4f1ebe56845c860c8a760af0a1dd65ce9beed3"
-	sherpaASRLanguage = "hu-HU"
+	qwen3ASRModelName = "sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25"
+	qwen3ASRArchiveURL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/" + qwen3ASRModelName + ".tar.bz2"
+	qwen3ASRArchiveSHA = "393f8a14e2f5fb96746aaab342997a40641001fbd5bf9592a080a8329178ee96"
 )
 
 type speechAssetProgress func(message string)
@@ -119,7 +118,7 @@ func ensureSherpaAssets(dataDir, language string, progress speechAssetProgress) 
 	return capiDLL, model, tokens, data, nil
 }
 
-func ensureHungarianASRAssets(dataDir string, progress speechAssetProgress) (string, string, string, string, string, error) {
+func ensureQwen3ASRAssets(dataDir string, progress speechAssetProgress) (string, string, string, string, string, error) {
 	asrProvisionMu.Lock()
 	defer asrProvisionMu.Unlock()
 
@@ -129,41 +128,57 @@ func ensureHungarianASRAssets(dataDir string, progress speechAssetProgress) (str
 	}
 	root := filepath.Join(dataDir, "speech")
 	cache := filepath.Join(root, "downloads")
-	modelDir := filepath.Join(root, "models", nemotronModelName)
+	modelDir := filepath.Join(root, "models", qwen3ASRModelName)
+	convFrontend := filepath.Join(modelDir, "conv_frontend.onnx")
 	encoder := filepath.Join(modelDir, "encoder.int8.onnx")
 	decoder := filepath.Join(modelDir, "decoder.int8.onnx")
-	joiner := filepath.Join(modelDir, "joiner.int8.onnx")
-	tokens := filepath.Join(modelDir, "tokens.txt")
+	tokenizerDir := filepath.Join(modelDir, "tokenizer")
 
-	if !regularSpeechFile(encoder) || !regularSpeechFile(decoder) ||
-		!regularSpeechFile(joiner) || !regularSpeechFile(tokens) {
+	modelReady := regularSpeechFile(convFrontend) &&
+		regularSpeechFile(encoder) &&
+		regularSpeechFile(decoder) &&
+		regularSpeechFile(filepath.Join(tokenizerDir, "vocab.json")) &&
+		regularSpeechFile(filepath.Join(tokenizerDir, "merges.txt")) &&
+		regularSpeechFile(filepath.Join(tokenizerDir, "tokenizer_config.json"))
+	if !modelReady {
 		if progress != nil {
-			progress("Downloading Nemotron 3.5 Hungarian ASR INT8 model (approximately 454 MiB)")
+			progress("Downloading Qwen3-ASR 0.6B multilingual INT8 model (approximately 839 MiB)")
 		}
 		if err := os.MkdirAll(cache, 0o700); err != nil {
 			return "", "", "", "", "", err
 		}
-		archive := filepath.Join(cache, nemotronModelName+".tar.bz2")
-		if err := downloadSpeechAsset(nemotronArchiveURL, archive, nemotronArchiveSHA, progress); err != nil {
-			return "", "", "", "", "", fmt.Errorf("download Nemotron 3.5 ASR model: %w", err)
+		archive := filepath.Join(cache, qwen3ASRModelName+".tar.bz2")
+		if err := downloadSpeechAsset(qwen3ASRArchiveURL, archive, qwen3ASRArchiveSHA, progress); err != nil {
+			return "", "", "", "", "", fmt.Errorf("download Qwen3-ASR model: %w", err)
 		}
 		if err := os.RemoveAll(modelDir); err != nil {
 			return "", "", "", "", "", err
 		}
 		if err := extractTarBz2(archive, modelDir); err != nil {
-			return "", "", "", "", "", fmt.Errorf("extract Nemotron 3.5 ASR model: %w", err)
+			return "", "", "", "", "", fmt.Errorf("extract Qwen3-ASR model: %w", err)
 		}
 		_ = os.Remove(archive)
-		if !regularSpeechFile(encoder) || !regularSpeechFile(decoder) ||
-			!regularSpeechFile(joiner) || !regularSpeechFile(tokens) {
-			return "", "", "", "", "", fmt.Errorf("downloaded Nemotron 3.5 ASR model is incomplete")
+
+		modelReady = regularSpeechFile(convFrontend) &&
+			regularSpeechFile(encoder) &&
+			regularSpeechFile(decoder) &&
+			regularSpeechFile(filepath.Join(tokenizerDir, "vocab.json")) &&
+			regularSpeechFile(filepath.Join(tokenizerDir, "merges.txt")) &&
+			regularSpeechFile(filepath.Join(tokenizerDir, "tokenizer_config.json"))
+		if !modelReady {
+			return "", "", "", "", "", fmt.Errorf("downloaded Qwen3-ASR model is incomplete")
 		}
 	}
-	return library, encoder, decoder, joiner, tokens, nil
+
+	// The previous Nemotron model is no longer used. Remove its cached files
+	// after Qwen3 has been verified to reclaim disk space.
+	_ = os.RemoveAll(filepath.Join(root, "models", "sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-1120ms-int8-2026-06-11"))
+
+	return library, convFrontend, encoder, decoder, tokenizerDir, nil
 }
 
 func (p *windowsPlatform) ensureASREngine() error {
-	library, encoder, decoder, joiner, tokens, err := ensureHungarianASRAssets(p.service.dataDir, func(message string) {
+	library, convFrontend, encoder, decoder, tokenizerDir, err := ensureQwen3ASRAssets(p.service.dataDir, func(message string) {
 		p.service.log("Speech assets: "+message, "Info", false)
 	})
 	if err != nil {
@@ -172,7 +187,7 @@ func (p *windowsPlatform) ensureASREngine() error {
 	if p.speechClosed.Load() {
 		return fmt.Errorf("speech runtime is shutting down")
 	}
-	key := strings.Join([]string{library, encoder, decoder, joiner, tokens, sherpaASRLanguage}, "|")
+	key := strings.Join([]string{library, convFrontend, encoder, decoder, tokenizerDir}, "|")
 	p.asrMu.Lock()
 	defer p.asrMu.Unlock()
 	if p.speechClosed.Load() {
@@ -186,7 +201,7 @@ func (p *windowsPlatform) ensureASREngine() error {
 		p.asrEngine = nil
 		p.asrModelKey = ""
 	}
-	engine, err := newSherpaASREngine(library, encoder, decoder, joiner, tokens)
+	engine, err := newSherpaASREngine(library, convFrontend, encoder, decoder, tokenizerDir)
 	if err != nil {
 		return err
 	}
@@ -239,7 +254,7 @@ func (p *windowsPlatform) prepareSpeechAssets(announceStartup bool) {
 	if err := p.ensureASREngine(); err != nil {
 		p.service.log("Automatic speech recognition setup failed: "+err.Error(), "Error", false)
 	} else {
-		p.service.log("Speech recognition is ready (engine=Sherpa-ONNX Nemotron 3.5 0.6B INT8, language=hu-HU, backend=CPU)", "Info", false)
+		p.service.log("Speech recognition is ready (engine=Sherpa-ONNX Qwen3-ASR 0.6B INT8, language=auto; Hungarian supported, backend=CPU)", "Info", false)
 	}
 
 	feedback := nestedMap(config, "feedback")
