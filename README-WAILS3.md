@@ -101,10 +101,8 @@ Implemented in this branch:
 Still to migrate or validate:
 
 - Streaming/partial recognition while the shortcut is held.
-- The full original text parser and all macro key tokens.
 - Automatic update flow and release packaging.
 - Interception driver integration.
-- Custom activation/deactivation sound integration.
 - End-to-end testing against actual microphones, target applications, and installed voice models.
 
 The Windows CI workflow builds and tests this branch. A successful CI build does not replace testing text injection and audio on the target machine.
