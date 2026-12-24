@@ -1,6 +1,7 @@
 <script lang="ts">
   import { Events } from "@wailsio/runtime";
   import { onMount } from "svelte";
+  import { fade } from "svelte/transition";
   import Loading from "$components/Loading.svelte";
   import Console from "$components/Console.svelte";
   import app from "$stores/app";
@@ -114,46 +115,27 @@
 </script>
 
 {#if ready}
-  <slot />
+  <div class="ready-screen" in:fade={{ duration: 300 }}>
+    <slot />
+  </div>
 {:else}
-  <main class="startup-screen">
-    <header class="startup-header">
-      <div class="startup-brand">
-        <span class="brand-icon" aria-hidden="true">V</span>
-        <strong>Voice to Text</strong>
-      </div>
-      <span class="startup-not-ready" class:failed={!initializing}>
-        <span class="startup-status-dot"></span>
-        {initializing ? "Loading · Not ready" : "Not ready"}
-      </span>
-    </header>
-
-    <section class="startup-state">
+  <main class="startup-screen" out:fade={{ duration: 260 }}>
+    <div class="startup-indicator">
       {#if initializing}
         <Loading class="startup-spinner" />
       {:else}
-        <span class="startup-error-icon" aria-hidden="true">!</span>
+        <button
+          class="startup-retry"
+          type="button"
+          aria-label="Retry initialization"
+          on:click={() => void initialize()}
+        >
+          Retry
+        </button>
       {/if}
-      <div class="startup-state-copy">
-        <h1>{initializing ? "Preparing the speech engine" : "Initialization failed"}</h1>
-        <p>
-          {initializing
-            ? "Loading and warming up the offline speech recognition and speech output components. The app will open when everything is ready."
-            : "The app is not ready. Review the startup log and retry initialization."}
-        </p>
-        {#if !initializing}
-          <button class="startup-retry" type="button" on:click={() => void initialize()}>
-            Retry initialization
-          </button>
-        {/if}
-      </div>
-    </section>
+    </div>
 
-    <section class="startup-console-panel" aria-label="Startup console">
-      <div class="startup-console-heading">
-        <h2>Console</h2>
-        <span>{initializing ? "INITIALIZING" : "STARTUP LOG"}</span>
-      </div>
+    <section class="startup-console-panel" aria-label="Startup log">
       <Console />
     </section>
   </main>

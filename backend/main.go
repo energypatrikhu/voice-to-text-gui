@@ -39,8 +39,8 @@ func main() {
 
 	app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:     "Voice To Text",
-		Width:     1100,
-		Height:    760,
+		Width:     1280,
+		Height:    720,
 		MinWidth:  720,
 		MinHeight: 520,
 		URL:       "/",
