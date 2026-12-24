@@ -31,6 +31,7 @@ type platformRuntime interface {
 	InterceptionDriverInstalled() bool
 	InterceptionActive() bool
 	SetInterception(enabled bool) error
+	RefreshSpeechModels()
 }
 
 type Macro struct {
@@ -477,9 +478,13 @@ func (s *DesktopService) updateConfig(value any) error {
 
 	s.mu.Lock()
 	oldLanguage := languageFromConfig(s.config)
+	oldRecognitionLanguage := stringValue(nestedMap(s.config, "speechRecognition")["language"])
+	oldSpeechEnabled := boolValue(nestedMap(nestedMap(s.config, "feedback"), "speech")["enabled"])
 	oldInterception := boolValue(nestedMap(s.config, "others")["useInterception"])
 	s.config = mergeDefaults(defaultConfig(), next)
 	newLanguage := languageFromConfig(s.config)
+	newRecognitionLanguage := stringValue(nestedMap(s.config, "speechRecognition")["language"])
+	newSpeechEnabled := boolValue(nestedMap(nestedMap(s.config, "feedback"), "speech")["enabled"])
 	newInterception := boolValue(nestedMap(s.config, "others")["useInterception"])
 	s.translations = loadTranslation(newLanguage)
 	config := jsonClone(s.config)
@@ -501,6 +506,9 @@ func (s *DesktopService) updateConfig(value any) error {
 	}
 	if oldLanguage != newLanguage {
 		s.emit("translations:updated", translations)
+	}
+	if oldRecognitionLanguage != newRecognitionLanguage || oldLanguage != newLanguage || oldSpeechEnabled != newSpeechEnabled {
+		s.platform.RefreshSpeechModels()
 	}
 	return nil
 }
@@ -963,6 +971,10 @@ func (s *DesktopService) executeCommand(command string, fromSpeech bool) {
 
 	case "frissítés", "!", "up", "update", "updateapp":
 		s.log("The Wails updater has not been migrated yet.", "Warning", false)
+		s.speakFeedback(s.translation(
+			"The updater is not available in this build yet.",
+			"speechFeedback", "commands", "updateApp", "notAvailable",
+		))
 
 	default:
 		s.speakFeedback(s.translation("Unknown command!", "speechFeedback", "commandHandler", "unknownCommand"))

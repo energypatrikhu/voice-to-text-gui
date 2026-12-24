@@ -20,16 +20,16 @@ import (
 )
 
 const (
-	whisperRuntimeURL = "https://github.com/ggml-org/whisper.cpp/releases/download/b5454/whisper-bin-x64.zip"
-	whisperRuntimeSHA = "6ba69e3482d7826214f90a6a9c84ca07782aec1e1d0c6a7c30c994fd5d816ccb"
+	whisperRuntimeURL = "https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-x64.zip"
+	whisperRuntimeSHA = "ecca07b277d943e9b9f4712856a144b857271a6b333104e511e1988e80db582b"
 
 	whisperHungarianURL = "https://huggingface.co/vatsonai/pusmogo-hu-001/resolve/main/ggml-pusmogo-hu-q5_0.bin"
 	whisperHungarianSHA = "29a3c2a308a663f8d432d62225f41dfd6e10f79ed7856728eea18f7cdaf0b953"
 	whisperEnglishURL   = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin"
 	whisperEnglishSHA   = "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2"
 
-	sherpaRuntimeURL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8/sherpa-onnx-v1.13.8-win-x64-static-MD-Release.tar.bz2"
-	sherpaRuntimeSHA = "c4547b0fdf93a266d241c4d28dbb55a70a8e64804e1d5eee77412bd0f3d93f6f"
+	sherpaRuntimeURL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8/sherpa-onnx-v1.13.8-win-x64-shared-MD-Release.tar.bz2"
+	sherpaRuntimeSHA = "3e971a04b2e0ba4dfa53d381a006367ce8c9f5f09b4ae00043e9845c2baded22"
 )
 
 var speechProvisionMu sync.Mutex
@@ -51,10 +51,25 @@ func ensureWhisperAssets(dataDir, language string, progress speechAssetProgress)
 		return "", "", fmt.Errorf("create speech model directory: %w", err)
 	}
 
-	bin := filepath.Join(runtimeDir, "whisper-cli.exe")
-	if _, err := os.Stat(bin); err != nil {
+	server := filepath.Join(runtimeDir, "whisper-server.exe")
+	cli := filepath.Join(runtimeDir, "whisper-cli.exe")
+	if _, serverErr := os.Stat(server); serverErr != nil {
 		if progress != nil {
 			progress("Downloading speech recognition engine (whisper.cpp)")
+		}
+		archive := filepath.Join(cache, "whisper-bin-x64.zip")
+		if err := downloadSpeechAsset(whisperRuntimeURL, archive, whisperRuntimeSHA, progress); err != nil {
+			return "", "", fmt.Errorf("download whisper.cpp: %w", err)
+		}
+		if err := installWhisperZip(archive, runtimeDir); err != nil {
+			return "", "", fmt.Errorf("install whisper.cpp: %w", err)
+		}
+		_ = os.Remove(archive)
+	} else if _, err := os.Stat(cli); err != nil {
+		// The server and CLI are installed as a pair; repair partial installs.
+
+		if progress != nil {
+			progress("Repairing speech recognition runtime (whisper.cpp)")
 		}
 		archive := filepath.Join(cache, "whisper-bin-x64.zip")
 		if err := downloadSpeechAsset(whisperRuntimeURL, archive, whisperRuntimeSHA, progress); err != nil {
@@ -79,7 +94,7 @@ func ensureWhisperAssets(dataDir, language string, progress speechAssetProgress)
 			return "", "", fmt.Errorf("download speech recognition model: %w", err)
 		}
 	}
-	return bin, model, nil
+	return server, model, nil
 }
 
 func ensureSherpaAssets(dataDir, language string, progress speechAssetProgress) (string, string, string, string, error) {
@@ -93,8 +108,11 @@ func ensureSherpaAssets(dataDir, language string, progress speechAssetProgress) 
 		return "", "", "", "", fmt.Errorf("create speech asset directory: %w", err)
 	}
 
-	bin := filepath.Join(root, "sherpa-onnx-offline-tts.exe")
-	if _, err := os.Stat(bin); err != nil {
+	capiDLL := filepath.Join(root, "sherpa-onnx-c-api.dll")
+	runtimeReady := regularSpeechFile(capiDLL) &&
+		regularSpeechFile(filepath.Join(root, "sherpa-onnx-cxx-api.dll")) &&
+		regularSpeechFile(filepath.Join(root, "onnxruntime.dll"))
+	if !runtimeReady {
 		if progress != nil {
 			progress("Downloading offline speech synthesis engine (Sherpa-ONNX)")
 		}
@@ -136,7 +154,7 @@ func ensureSherpaAssets(dataDir, language string, progress speechAssetProgress) 
 			return "", "", "", "", fmt.Errorf("the downloaded %s voice is incomplete", voice)
 		}
 	}
-	return bin, model, tokens, data, nil
+	return capiDLL, model, tokens, data, nil
 }
 
 func completePiperVoice(model, tokens, dataDir string) bool {
@@ -256,7 +274,8 @@ func installWhisperZip(archive, destination string) error {
 	if err := os.MkdirAll(destination, 0o700); err != nil {
 		return err
 	}
-	found := false
+
+	foundCLI, foundServer := false, false
 	for _, entry := range reader.File {
 		name := strings.ReplaceAll(entry.Name, "\\", "/")
 		marker := strings.LastIndex(strings.ToLower(name), "/release/")
@@ -268,7 +287,9 @@ func installWhisperZip(archive, destination string) error {
 			continue
 		}
 		base := filepath.Base(name)
-		if !strings.EqualFold(base, "whisper-cli.exe") && !strings.EqualFold(filepath.Ext(base), ".dll") {
+		isCLI := strings.EqualFold(base, "whisper-cli.exe")
+		isServer := strings.EqualFold(base, "whisper-server.exe")
+		if !isCLI && !isServer && !strings.EqualFold(filepath.Ext(base), ".dll") {
 			continue
 		}
 		if entry.FileInfo().IsDir() || strings.Contains(name, "..") {
@@ -296,12 +317,15 @@ func installWhisperZip(archive, destination string) error {
 		if closeInErr != nil {
 			return closeInErr
 		}
-		if strings.EqualFold(base, "whisper-cli.exe") {
-			found = true
+		if isCLI {
+			foundCLI = true
+		}
+		if isServer {
+			foundServer = true
 		}
 	}
-	if !found {
-		return fmt.Errorf("whisper-cli.exe was not found in the Release folder of the downloaded archive")
+	if !foundCLI || !foundServer {
+		return fmt.Errorf("whisper-cli.exe and whisper-server.exe are both required in the Release folder (found cli=%t server=%t)", foundCLI, foundServer)
 	}
 	return nil
 }
@@ -319,9 +343,14 @@ func extractTarBz2(archive, destination string) error {
 	return nil
 }
 
+func regularSpeechFile(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.Mode().IsRegular() && info.Size() > 0
+}
+
 func copySherpaRuntime(runtimeDir, destination string) error {
-	var executable string
 	var dlls []string
+	foundSherpaAPI, foundSherpaCXX, foundONNX := false, false, false
 	err := filepath.WalkDir(runtimeDir, func(path string, entry os.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
@@ -329,24 +358,29 @@ func copySherpaRuntime(runtimeDir, destination string) error {
 		if entry.IsDir() {
 			return nil
 		}
-		switch strings.ToLower(filepath.Ext(path)) {
-		case ".exe":
-			if strings.EqualFold(entry.Name(), "sherpa-onnx-offline-tts.exe") {
-				executable = path
-			}
-		case ".dll":
-			dlls = append(dlls, path)
+		if !strings.EqualFold(filepath.Ext(path), ".dll") {
+			return nil
+		}
+		dlls = append(dlls, path)
+		if strings.EqualFold(entry.Name(), "sherpa-onnx-c-api.dll") {
+			foundSherpaAPI = true
+		}
+		if strings.EqualFold(entry.Name(), "sherpa-onnx-cxx-api.dll") {
+			foundSherpaCXX = true
+		}
+		if strings.EqualFold(entry.Name(), "onnxruntime.dll") {
+			foundONNX = true
 		}
 		return nil
 	})
 	if err != nil {
 		return err
 	}
-	if executable == "" {
-		return fmt.Errorf("sherpa-onnx-offline-tts.exe not found in runtime archive")
-	}
-	if err := copyFile(executable, filepath.Join(destination, "sherpa-onnx-offline-tts.exe")); err != nil {
-		return err
+	if !foundSherpaAPI || !foundSherpaCXX || !foundONNX {
+		return fmt.Errorf(
+			"Sherpa-ONNX shared runtime DLLs were not found in the runtime archive (c-api=%t cxx-api=%t onnxruntime=%t)",
+			foundSherpaAPI, foundSherpaCXX, foundONNX,
+		)
 	}
 	for _, source := range dlls {
 		if err := copyFile(source, filepath.Join(destination, filepath.Base(source))); err != nil {
@@ -375,7 +409,13 @@ func copyFile(source, destination string) error {
 }
 
 
-func (p *windowsPlatform) prepareSpeechAssets() {
+func (p *windowsPlatform) prepareSpeechAssets(announceStartup bool) {
+	p.speechRefreshMu.Lock()
+	defer p.speechRefreshMu.Unlock()
+	if p.speechClosed.Load() {
+		return
+	}
+
 	config := p.service.configSnapshot()
 	recognitionLanguage := stringValue(nestedMap(config, "speechRecognition")["language"])
 	if recognitionLanguage == "" {
@@ -385,18 +425,30 @@ func (p *windowsPlatform) prepareSpeechAssets() {
 	if ttsLanguage == "" {
 		ttsLanguage = "hu"
 	}
-	progress := func(message string) {
-		p.service.log("Speech assets: "+message, "Info", false)
-	}
-
-	if _, _, err := ensureWhisperAssets(p.service.dataDir, recognitionLanguage, progress); err != nil {
+	if err := p.ensureWhisperServer(recognitionLanguage); err != nil {
 		p.service.log("Automatic speech recognition setup failed: "+err.Error(), "Error", false)
 	} else {
-		p.service.log("Speech recognition is ready ("+recognitionLanguage+")", "Info", false)
+		p.service.log("Speech recognition is ready and its selected model is loaded ("+recognitionLanguage+")", "Info", false)
 	}
-	if _, _, _, _, err := ensureSherpaAssets(p.service.dataDir, ttsLanguage, progress); err != nil {
-		p.service.log("Automatic speech synthesis setup failed: "+err.Error(), "Error", false)
+
+	feedback := nestedMap(config, "feedback")
+	speechEnabled := boolValue(nestedMap(feedback, "speech")["enabled"])
+	var ttsErr error
+	if p.speechClosed.Load() {
+		return
+	}
+	if speechEnabled {
+		ttsErr = p.ensureTTSEngine(ttsLanguage)
 	} else {
-		p.service.log("Speech synthesis is ready ("+ttsLanguage+")", "Info", false)
+		p.releaseTTSEngine()
+	}
+	if ttsErr != nil {
+		p.service.log("Automatic speech synthesis setup failed: "+ttsErr.Error(), "Error", false)
+	} else if speechEnabled {
+		p.service.log("Speech synthesis is ready and its selected voice is loaded ("+ttsLanguage+")", "Info", false)
+	}
+
+	if announceStartup && speechEnabled && ttsErr == nil && !p.speechClosed.Load() {
+		p.service.speakFeedback(p.service.translation("Application started!", "speechFeedback", "index", "appStarted"))
 	}
 }

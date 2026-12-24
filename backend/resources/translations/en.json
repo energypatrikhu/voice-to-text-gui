@@ -12,7 +12,8 @@
     },
     "commands": {
       "updateApp": {
-        "updateAvailable": "Update available! Please wait, downloading update..."
+        "updateAvailable": "Update available! Please wait, downloading update...",
+        "notAvailable": "The updater is not available in this build yet."
       },
       "showActiveButtons": {
         "showActiveButtons": {

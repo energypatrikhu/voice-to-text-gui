@@ -12,7 +12,8 @@
     },
     "commands": {
       "updateApp": {
-        "updateAvailable": "Frissítés elérhető! Kérjük, várjon, a frissítés letöltése folyamatban..."
+        "updateAvailable": "Frissítés elérhető! Kérjük, várjon, a frissítés letöltése folyamatban...",
+        "notAvailable": "A frissítő ebben a verzióban még nem érhető el."
       },
       "showActiveButtons": {
         "showActiveButtons": {

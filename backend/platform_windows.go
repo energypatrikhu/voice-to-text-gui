@@ -12,11 +12,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 	"unicode/utf16"
@@ -104,6 +104,15 @@ type windowsPlatform struct {
 	mu                sync.Mutex
 	outputMu          sync.Mutex
 	ttsMu             sync.Mutex
+	speechRefreshMu   sync.Mutex
+	speechClosed      atomic.Bool
+	ttsEngine         *sherpaTTSEngine
+	ttsModelKey       string
+	asrMu             sync.Mutex
+	whisperCmd        *exec.Cmd
+	whisperDone       chan error
+	whisperURL        string
+	whisperModel      string
 	interceptionActive bool
 	cancel            context.CancelFunc
 	keys             chan keyboardHookEvent
@@ -160,11 +169,12 @@ func (p *windowsPlatform) Start() error {
 		}
 	}
 	p.service.log("Global keyboard and mouse hooks installed", "Info", false)
-	go p.prepareSpeechAssets()
+	go p.prepareSpeechAssets(true)
 	return nil
 }
 
 func (p *windowsPlatform) Close() {
+	p.speechClosed.Store(true)
 	p.mu.Lock()
 	cancel := p.cancel
 	hooks := p.hooks
@@ -183,6 +193,7 @@ func (p *windowsPlatform) Close() {
 	if err := p.SetInterception(false); err != nil {
 		p.service.log("Interception shutdown failed: "+err.Error(), "Warning", false)
 	}
+	p.closeSpeechModels()
 }
 
 func (p *windowsPlatform) InterceptionDriverInstalled() bool {
@@ -325,10 +336,14 @@ func (p *windowsPlatform) handleInput(key string, down bool, wasMatched *bool, t
 	edge := matched && !*wasMatched
 	*wasMatched = matched
 
+	if edge {
+		p.logMatchedShortcut(pressed)
+	}
 	hold := boolValue(input["holdToActivate"])
 	if hold {
 		if edge {
 			if !p.allowedWindow(config) {
+				p.service.log("Activation shortcut ignored: foreground window is not in the allow list ("+p.ActiveWindowName()+")", "Warning", false)
 				// Retry eligibility on the next input event while the shortcut
 				// remains held, rather than permanently consuming this press.
 				*wasMatched = false
@@ -355,6 +370,7 @@ func (p *windowsPlatform) handleInput(key string, down bool, wasMatched *bool, t
 	}
 
 	if !p.allowedWindow(config) {
+		p.service.log("Activation shortcut ignored: foreground window is not in the allow list ("+p.ActiveWindowName()+")", "Warning", false)
 		*wasMatched = false
 		return
 	}
@@ -370,6 +386,85 @@ func (p *windowsPlatform) handleInput(key string, down bool, wasMatched *bool, t
 			p.stopRecording(false)
 		})
 	}
+}
+
+func (p *windowsPlatform) logMatchedShortcut(pressed map[string]bool) {
+	keys := make([]string, 0, len(pressed))
+	for key := range pressed {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	p.service.log("Activation shortcut matched: "+strings.Join(keys, " + "), "Info", false)
+}
+
+func (p *windowsPlatform) RefreshSpeechModels() {
+	if p.speechClosed.Load() {
+		return
+	}
+	go p.prepareSpeechAssets(false)
+}
+
+func (p *windowsPlatform) ensureTTSEngine(language string) error {
+	libraryPath, model, tokens, dataDir, err := ensureSherpaAssets(p.service.dataDir, language, func(message string) {
+		p.service.log("Speech assets: "+message, "Info", false)
+	})
+	if err != nil {
+		return err
+	}
+
+	modelEnv, tokensEnv, dataEnv := "VOICE_TO_TEXT_TTS_MODEL_HU", "VOICE_TO_TEXT_TTS_TOKENS_HU", "VOICE_TO_TEXT_TTS_DATA_HU"
+	if strings.HasPrefix(strings.ToLower(language), "en") {
+		modelEnv, tokensEnv, dataEnv = "VOICE_TO_TEXT_TTS_MODEL_EN", "VOICE_TO_TEXT_TTS_TOKENS_EN", "VOICE_TO_TEXT_TTS_DATA_EN"
+	}
+	if override := os.Getenv("VOICE_TO_TEXT_TTS_DLL"); override != "" {
+		libraryPath = override
+	}
+	if override := os.Getenv(modelEnv); override != "" {
+		model = override
+	}
+	if override := os.Getenv(tokensEnv); override != "" {
+		tokens = override
+	}
+	if override := os.Getenv(dataEnv); override != "" {
+		dataDir = override
+	}
+
+	if p.speechClosed.Load() {
+		return fmt.Errorf("speech runtime is shutting down")
+	}
+	key := strings.Join([]string{libraryPath, model, tokens, dataDir}, "|")
+	p.ttsMu.Lock()
+	defer p.ttsMu.Unlock()
+	if p.ttsEngine != nil && p.ttsModelKey == key {
+		return nil
+	}
+	if p.ttsEngine != nil {
+		p.ttsEngine.Close()
+		p.ttsEngine = nil
+		p.ttsModelKey = ""
+	}
+	engine, err := newSherpaTTSEngine(libraryPath, model, tokens, dataDir)
+	if err != nil {
+		return err
+	}
+	p.ttsEngine = engine
+	p.ttsModelKey = key
+	return nil
+}
+
+func (p *windowsPlatform) releaseTTSEngine() {
+	p.ttsMu.Lock()
+	defer p.ttsMu.Unlock()
+	if p.ttsEngine != nil {
+		p.ttsEngine.Close()
+		p.ttsEngine = nil
+		p.ttsModelKey = ""
+	}
+}
+
+func (p *windowsPlatform) closeSpeechModels() {
+	p.closeWhisperServer()
+	p.releaseTTSEngine()
 }
 
 func (p *windowsPlatform) logActiveKeys(config map[string]any, pressed map[string]bool) {
@@ -566,7 +661,7 @@ func (p *windowsPlatform) stopRecording(cancel bool) {
 
 func (p *windowsPlatform) transcribe(audio []float32, prefix string) {
 	if len(audio) < 4000 {
-		p.service.log("Recording too short", "Warning", true)
+		p.service.log("Recording too short (keep the activation shortcut held longer or use toggle mode)", "Warning", false)
 		return
 	}
 
@@ -577,32 +672,6 @@ func (p *windowsPlatform) transcribe(audio []float32, prefix string) {
 	if lang == "" {
 		lang = "hu-hu"
 	}
-	progress := func(message string) {
-		p.service.log("Speech assets: "+message, "Info", false)
-	}
-	bin, model, err := ensureWhisperAssets(p.service.dataDir, lang, progress)
-	if err != nil {
-		p.service.log("Speech recognition assets unavailable: "+err.Error(), "Error", false)
-		return
-	}
-	if override := os.Getenv("VOICE_TO_TEXT_WHISPER_BIN"); override != "" {
-		bin = override
-	}
-	if strings.HasPrefix(lang, "en") {
-		if override := os.Getenv("VOICE_TO_TEXT_WHISPER_MODEL_EN"); override != "" {
-			model = override
-		}
-	} else if override := os.Getenv("VOICE_TO_TEXT_WHISPER_MODEL_HU"); override != "" {
-		model = override
-	}
-	if _, err := os.Stat(bin); err != nil {
-		p.service.log("whisper-cli.exe missing: "+bin, "Error", false)
-		return
-	}
-	if _, err := os.Stat(model); err != nil {
-		p.service.log("Whisper model missing: "+model, "Error", false)
-		return
-	}
 
 	wav := filepath.Join(root, "recording.wav")
 	if err := writeWAV(wav, audio, 16000); err != nil {
@@ -610,9 +679,6 @@ func (p *windowsPlatform) transcribe(audio []float32, prefix string) {
 		return
 	}
 	defer os.Remove(wav)
-
-	language := strings.SplitN(lang, "-", 2)[0]
-	args := []string{"-m", model, "-f", wav, "-l", language, "-nt", "-np"}
 
 	words, _ := speechConfig["customWordsAndPhrases"].([]any)
 	var prompt []string
@@ -622,24 +688,12 @@ func (p *windowsPlatform) transcribe(audio []float32, prefix string) {
 			prompt = append(prompt, word)
 		}
 	}
-	if len(prompt) > 0 {
-		args = append(args, "--prompt", strings.Join(prompt, ", "))
-	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, bin, args...)
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-
-	if err := cmd.Run(); err != nil {
-		p.service.log("Whisper failed: "+err.Error()+" "+strings.TrimSpace(stderr.String()), "Error", false)
+	transcript, err := p.transcribeWithWhisperServer(wav, lang, strings.Join(prompt, ", "))
+	if err != nil {
+		p.service.log("Whisper transcription failed: "+err.Error(), "Error", false)
 		return
 	}
-
-	transcript := strings.TrimSpace(stdout.String())
 	transcript = strings.TrimSpace(strings.TrimPrefix(transcript, "[BLANK_AUDIO]"))
 	if transcript != "" {
 		p.service.processTranscript(transcript, prefix)
@@ -868,36 +922,32 @@ func sendKeyboardInputs(inputs []keyboardInput) error {
 }
 
 func (p *windowsPlatform) Speak(text string) error {
-	p.ttsMu.Lock()
-	defer p.ttsMu.Unlock()
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return nil
+	}
 
 	config := p.service.configSnapshot()
 	language := languageFromConfig(config)
-	root := filepath.Join(p.service.dataDir, "speech")
-	progress := func(message string) {
-		p.service.log("Speech assets: "+message, "Info", true)
-	}
-	bin, model, tokens, dataDir, err := ensureSherpaAssets(p.service.dataDir, language, progress)
-	if err != nil {
-		return fmt.Errorf("speech synthesis assets unavailable: %w", err)
-	}
-	modelEnv, tokensEnv, dataEnv := "VOICE_TO_TEXT_TTS_MODEL_HU", "VOICE_TO_TEXT_TTS_TOKENS_HU", "VOICE_TO_TEXT_TTS_DATA_HU"
-	if strings.HasPrefix(strings.ToLower(language), "en") {
-		modelEnv, tokensEnv, dataEnv = "VOICE_TO_TEXT_TTS_MODEL_EN", "VOICE_TO_TEXT_TTS_TOKENS_EN", "VOICE_TO_TEXT_TTS_DATA_EN"
-	}
-	if override := os.Getenv("VOICE_TO_TEXT_TTS_BIN"); override != "" {
-		bin = override
-	}
-	if override := os.Getenv(modelEnv); override != "" {
-		model = override
-	}
-	if override := os.Getenv(tokensEnv); override != "" {
-		tokens = override
-	}
-	if override := os.Getenv(dataEnv); override != "" {
-		dataDir = override
+	if err := p.ensureTTSEngine(language); err != nil {
+		return fmt.Errorf("speech synthesis model unavailable: %w", err)
 	}
 
+	p.ttsMu.Lock()
+	if p.ttsEngine == nil {
+		p.ttsMu.Unlock()
+		return fmt.Errorf("speech synthesis model is not loaded")
+	}
+	samples, sampleRate, err := p.ttsEngine.Generate(text)
+	p.ttsMu.Unlock()
+	if err != nil {
+		return err
+	}
+	if len(samples) == 0 {
+		return nil
+	}
+
+	root := filepath.Join(p.service.dataDir, "speech")
 	tempFile, err := os.CreateTemp(root, "feedback-*.wav")
 	if err != nil {
 		return fmt.Errorf("create temporary TTS output: %w", err)
@@ -907,30 +957,11 @@ func (p *windowsPlatform) Speak(text string) error {
 		_ = os.Remove(out)
 		return err
 	}
-	if err := os.Remove(out); err != nil {
-		return fmt.Errorf("prepare temporary TTS output: %w", err)
-	}
 	defer os.Remove(out)
 
-	args := []string{
-		"--vits-model=" + model,
-		"--vits-tokens=" + tokens,
-		"--vits-data-dir=" + dataDir,
-		"--output-filename=" + out,
-		"--sid=0",
-		"--num-threads=" + strconv.Itoa(max(1, runtime.NumCPU()/2)),
-		text,
+	if err := writeWAV(out, samples, sampleRate); err != nil {
+		return fmt.Errorf("write generated speech audio: %w", err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, bin, args...)
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("Sherpa-ONNX TTS failed: %w: %s", err, strings.TrimSpace(stderr.String()))
-	}
-
 	speech := nestedMap(nestedMap(config, "feedback"), "speech")
 	return playWAV(out, numberValue(speech["volume"], 0.5))
 }

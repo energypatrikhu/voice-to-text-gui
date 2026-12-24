@@ -17,7 +17,7 @@
 
   let buttons: Array<string> =
     indexToModify !== -1 ?
-      $config.input.keyboardShortcuts[indexToModify].shortcut
+      [...$config.input.keyboardShortcuts[indexToModify].shortcut]
     : [shortcutKeys[0]];
 
   let outputPrefix =
@@ -34,6 +34,51 @@
         $translations.settings.input.keyboardShortcuts.modal.titles[actionMode]
       : ""
     : "";
+  function saveShortcut() {
+    const shortcut = {
+      outputPrefix: outputPrefix !== "" ? outputPrefix : null,
+      shortcut: [...buttons],
+    };
+
+    config.update((current) => {
+      const currentShortcuts = current.input.keyboardShortcuts;
+      let keyboardShortcuts = currentShortcuts;
+
+      if (actionMode === "add-shortcut") {
+        if (buttons.length > 0) {
+          keyboardShortcuts = [...currentShortcuts, shortcut];
+        }
+      } else if (actionMode === "edit-shortcut") {
+        keyboardShortcuts = currentShortcuts.map((entry, index) =>
+          index === indexToModify ? shortcut : entry,
+        );
+      }
+
+      return {
+        ...current,
+        input: {
+          ...current.input,
+          keyboardShortcuts,
+        },
+      };
+    });
+
+    actionMode = "none";
+  }
+
+  function removeShortcut() {
+    config.update((current) => ({
+      ...current,
+      input: {
+        ...current.input,
+        keyboardShortcuts: current.input.keyboardShortcuts.filter(
+          (_entry, index) => index !== indexToModify,
+        ),
+      },
+    }));
+    actionMode = "none";
+  }
+
 </script>
 
 <!-- svelte-ignore a11y-click-events-have-key-events -->
@@ -56,9 +101,9 @@
         >{$translations.settings.input.keyboardShortcuts.modal.shortcut}:</span
       >
       <div class="flex flex-col gap-0">
-        {#each buttons as button}
+        {#each buttons as _button, index}
           <Select
-            bind:value="{button}"
+            bind:value="{buttons[index]}"
             disabled
           >
             {#each shortcutKeys as key}
@@ -83,9 +128,9 @@
         : ""}:</span
       >
       <div class="flex flex-col gap-0">
-        {#each buttons as button}
+        {#each buttons as _button, index}
           <Select
-            bind:value="{button}"
+            bind:value="{buttons[index]}"
             required
           >
             {#each shortcutKeys as key}
@@ -100,7 +145,7 @@
           type="button"
           disabled="{buttons.length > 3}"
           on:click="{function () {
-            if (buttons.length < 4) buttons.length += 1;
+            if (buttons.length < 4) buttons = [...buttons, shortcutKeys[0]];
           }}"
         >
           {$translations.settings.input.keyboardShortcuts.modal.buttons[
@@ -113,7 +158,7 @@
           btnType="cancel"
           disabled="{buttons.length < 2}"
           on:click="{function () {
-            if (buttons.length > 1) buttons.length -= 1;
+            if (buttons.length > 1) buttons = buttons.slice(0, -1);
           }}"
         >
           {$translations.settings.input.keyboardShortcuts.modal.buttons[
@@ -125,39 +170,11 @@
 
     <div class="flex justify-around w-full">
       {#if actionMode !== "remove-shortcut"}
-        <Button
-          type="button"
-          on:click="{function () {
-            const shortcut = {
-              outputPrefix: outputPrefix !== '' ? outputPrefix : null,
-              shortcut: buttons,
-            };
-
-            if (actionMode === 'add-shortcut') {
-              if (buttons.length > 0) {
-                $config.input.keyboardShortcuts = [
-                  ...$config.input.keyboardShortcuts,
-                  shortcut,
-                ];
-              }
-            } else if (actionMode === 'edit-shortcut') {
-              $config.input.keyboardShortcuts[indexToModify] = shortcut;
-            }
-
-            actionMode = 'none';
-          }}"
-        >
+        <Button type="button" on:click="{saveShortcut}">
           {$translations.buttons.save}
         </Button>
       {:else}
-        <Button
-          type="button"
-          on:click="{function () {
-            $config.input.keyboardShortcuts.splice(indexToModify, 1);
-            $config.input.keyboardShortcuts = $config.input.keyboardShortcuts;
-            actionMode = 'none';
-          }}"
-        >
+        <Button type="button" on:click="{removeShortcut}">
           {$translations.buttons.remove}
         </Button>
       {/if}

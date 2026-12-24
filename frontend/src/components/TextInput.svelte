@@ -20,7 +20,7 @@
 
 {#if $app.ready && $app.mode === "production"}
   <form
-    on:submit="{submit}"
+    on:submit|preventDefault="{submit}"
     class="fixed bottom-0 w-full flex h-9 overflow-hidden"
   >
     <Input
