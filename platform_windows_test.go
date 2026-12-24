@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/moutend/go-hook/pkg/types"
 )
 
 func TestWriteWAVRoundTrip(t *testing.T) {
@@ -36,22 +35,22 @@ func TestWriteWAVRoundTrip(t *testing.T) {
 
 func TestKeyNameModifiers(t *testing.T) {
 	tests := []struct {
-		code types.VKCode
+		code uint32
 		want string
 	}{
-		{types.VK_LCONTROL, "ctrl"},
-		{types.VK_RCONTROL, "ctrl"},
-		{types.VK_LSHIFT, "shift"},
-		{types.VK_RSHIFT, "shift"},
-		{types.VK_LMENU, "alt"},
-		{types.VK_RMENU, "alt"},
-		{types.VK_LWIN, "win"},
-		{types.VK_RWIN, "win"},
-		{types.VK_F8, "f8"},
-		{types.VK_NUMLOCK, "numLock"},
-		{types.VK_SCROLL, "scrollLock"},
-		{types.VK_SNAPSHOT, "printScreen"},
-		{types.VK_PAUSE, "pauseBreak"},
+		{0xA2, "ctrl"},
+		{0xA3, "ctrl"},
+		{0xA0, "shift"},
+		{0xA1, "shift"},
+		{0xA4, "alt"},
+		{0xA5, "alt"},
+		{0x5B, "win"},
+		{0x5C, "win"},
+		{0x77, "f8"},
+		{0x90, "numLock"},
+		{0x91, "scrollLock"},
+		{0x2C, "printScreen"},
+		{0x13, "pauseBreak"},
 	}
 	for _, test := range tests {
 		if got := keyName(test.code, 0); got != test.want {
@@ -88,20 +87,19 @@ func TestMatchShortcutUsesOriginalKeyNames(t *testing.T) {
 func TestMouseKey(t *testing.T) {
 	tests := []struct {
 		name    string
-		message types.Message
+		message uint32
 		data    uint32
 		wantKey string
 		wantDown bool
 	}{
-		{name: "left down", message: types.WM_LBUTTONDOWN, wantKey: "mouse1", wantDown: true},
-		{name: "right up", message: types.WM_RBUTTONUP, wantKey: "mouse2", wantDown: false},
-		{name: "middle down", message: types.Message(0x0207), wantKey: "mouse3", wantDown: true},
-		{name: "x1 down", message: types.Message(0x020B), data: 1 << 16, wantKey: "mouse4", wantDown: true},
-		{name: "x2 up", message: types.Message(0x020C), data: 2 << 16, wantKey: "mouse5", wantDown: false},
+		{name: "left down", message: 0x0201, wantKey: "mouse1", wantDown: true},
+		{name: "right up", message: 0x0205, wantKey: "mouse2", wantDown: false},
+		{name: "middle down", message: 0x0207, wantKey: "mouse3", wantDown: true},
+		{name: "x1 down", message: 0x020B, data: 1 << 16, wantKey: "mouse4", wantDown: true},
+		{name: "x2 up", message: 0x020C, data: 2 << 16, wantKey: "mouse5", wantDown: false},
 	}
 	for _, test := range tests {
-		event := types.MouseEvent{Message: test.message}
-		event.MouseData = test.data
+		event := mouseHookEvent{Message: test.message, MouseData: test.data}
 		key, down, ok := mouseKey(event)
 		if !ok || key != test.wantKey || down != test.wantDown {
 			t.Errorf("%s: mouseKey() = (%q, %t, %t)", test.name, key, down, ok)
