@@ -76,6 +76,9 @@ var (
 	procGetWindowThreadProcessID = user32.NewProc("GetWindowThreadProcessId")
 	procGetWindowTextW           = user32.NewProc("GetWindowTextW")
 	procGetWindowTextLengthW     = user32.NewProc("GetWindowTextLengthW")
+	procGetKeyboardState         = user32.NewProc("GetKeyboardState")
+	procGetKeyboardLayout        = user32.NewProc("GetKeyboardLayout")
+	procToUnicodeEx              = user32.NewProc("ToUnicodeEx")
 	procSendInput                = user32.NewProc("SendInput")
 	kernel32                     = windows.NewLazySystemDLL("kernel32.dll")
 )
@@ -196,7 +199,7 @@ func (p *windowsPlatform) inputLoop(ctx context.Context) {
 			}
 			return
 		case event := <-p.keys:
-			key := keyName(event.VKCode)
+			key := keyName(event.VKCode, event.ScanCode)
 			switch event.Message {
 			case types.WM_KEYDOWN, types.WM_SYSKEYDOWN:
 				p.handleInput(key, true, &wasMatched, &autoReleaseTimer)
@@ -343,7 +346,7 @@ func matchShortcut(input map[string]any, pressed map[string]bool) (bool, string)
 
 		match := true
 		for _, key := range keys {
-			if !pressed[strings.ToLower(fmt.Sprint(key))] {
+			if !pressed[fmt.Sprint(key)] {
 				match = false
 				break
 			}
@@ -857,7 +860,7 @@ func (p *windowsPlatform) ActiveWindowName() string {
 	return windows.UTF16ToString(buf)
 }
 
-func keyName(vk types.VKCode) string {
+func keyName(vk types.VKCode, scanCode uint32) string {
 	switch uint32(vk) {
 	case vkControl, vkLControl, vkRControl:
 		return "ctrl"
@@ -899,6 +902,30 @@ func keyName(vk types.VKCode) string {
 		return "insert"
 	case vkCapital:
 		return "capsLock"
+	case 0x90:
+		return "numLock"
+	case 0x91:
+		return "scrollLock"
+	case 0x2C:
+		return "printScreen"
+	case 0x13:
+		return "pauseBreak"
+	case 0xBC:
+		return "comma"
+	case 0xBD:
+		return "minus"
+	case 0xBE:
+		return "period"
+	case 0x6A:
+		return "numpadMultiply"
+	case 0x6B:
+		return "numpadAdd"
+	case 0x6D:
+		return "numpadSubtract"
+	case 0x6E:
+		return "numpadDecimal"
+	case 0x6F:
+		return "numpadDivide"
 	}
 
 	if vk >= vkA && vk <= vkZ {
@@ -913,5 +940,62 @@ func keyName(vk types.VKCode) string {
 	if vk >= vkF1 && vk <= vkF12 {
 		return fmt.Sprintf("f%d", uint32(vk-vkF1)+1)
 	}
+	if vk >= 0x7C && vk <= 0x87 {
+		return fmt.Sprintf("f%d", uint32(vk-0x7C)+13)
+	}
+
+	// The original shortcut list includes the Hungarian accented letters.
+	// Resolve OEM keys using the active foreground window's keyboard layout.
+	if translated := translatedKeyName(vk, scanCode); translated != "" {
+		return translated
+	}
 	return fmt.Sprintf("unknown[%d]", vk)
+}
+
+func translatedKeyName(vk types.VKCode, scanCode uint32) string {
+	hwnd, _, _ := procGetForegroundWindow.Call()
+	if hwnd == 0 {
+		return ""
+	}
+
+	var pid uint32
+	threadID, _, _ := procGetWindowThreadProcessId.Call(
+		hwnd,
+		uintptr(unsafe.Pointer(&pid)),
+	)
+	if threadID == 0 {
+		return ""
+	}
+
+	layout, _, _ := procGetKeyboardLayout.Call(threadID)
+	if layout == 0 {
+		return ""
+	}
+
+	var keyState [256]byte
+	if ok, _, _ := procGetKeyboardState.Call(uintptr(unsafe.Pointer(&keyState[0]))); ok == 0 {
+		return ""
+	}
+
+	var output [8]uint16
+	count, _, _ := procToUnicodeEx.Call(
+		uintptr(vk),
+		uintptr(scanCode),
+		uintptr(unsafe.Pointer(&keyState[0])),
+		uintptr(unsafe.Pointer(&output[0])),
+		uintptr(len(output)),
+		0,
+		layout,
+	)
+	if int32(count) <= 0 || count > uintptr(len(output)) {
+		return ""
+	}
+
+	value := strings.ToLower(windows.UTF16ToString(output[:count]))
+	switch value {
+	case "é", "ó", "ü", "ö", "ő", "ű", "ú", "á", "í":
+		return value
+	default:
+		return ""
+	}
 }
