@@ -141,7 +141,7 @@ func defaultConfig() map[string]any {
 			},
 			"autoRelease": map[string]any{"enabled": false, "releaseTime": 60},
 		},
-		"output": map[string]any{"partial": false, "textMode": "typed", "typingDelay": 0},
+		"output": map[string]any{"textMode": "pasted", "typingDelay": 0},
 		"feedback": map[string]any{
 			"sounds": map[string]any{
 				"enabled": true, "volume": 0.1, "mode": "default",
@@ -158,8 +158,8 @@ func defaultConfig() map[string]any {
 		"macros": map[string]any{"enabled": true},
 		"commands": map[string]any{"enabled": true, "prefix": "!", "splitter": ":"},
 		"update": map[string]any{
-			"checkOnStartup": true, "allowPrerelease": false, "allowDowngrade": false,
-			"autoCheck": true, "checkInterval": 60, "checkChromeUpdates": false,
+			"checkOnStartup": true, "allowPrerelease": false,
+			"autoCheck": true, "checkInterval": 60,
 		},
 		"others": map[string]any{
 			"mtaConsoleInputMode": false, "showActiveButtons": false,
@@ -364,7 +364,7 @@ func normalizeTextInputMode(value any) string {
 	if stringValue(value) == "pasted" {
 		return "pasted"
 	}
-	return "typed"
+	return "pasted"
 }
 
 func keyboardBackendActive(status KeyboardBackendStatus, backend string) bool {
@@ -1046,6 +1046,19 @@ func replaceGameChatPrefix(text string, mtaMode bool) string {
 	return text
 }
 
+func macroOutputText(macro Macro, mtaMode bool) string {
+	text := macro.Text
+	if macro.Prefix == "" {
+		return text
+	}
+
+	prefix := macro.Prefix
+	if mtaMode {
+		prefix = strings.TrimPrefix(prefix, "/")
+	}
+	return strings.TrimSpace(prefix + " " + text)
+}
+
 func (s *DesktopService) executeCommand(command string, fromSpeech bool) {
 	config := s.configSnapshot()
 	options := nestedMap(config, "commands")
@@ -1086,16 +1099,10 @@ func (s *DesktopService) executeCommand(command string, fromSpeech bool) {
 			return
 		}
 
-		text := s.expandInlineMacros(macro.Text, 0)
-		if boolValue(nestedMap(config, "others")["mtaConsoleInputMode"]) {
-			if macro.Prefix != "" {
-				text = strings.TrimSpace(strings.TrimPrefix(macro.Prefix, "/") + " " + text)
-			} else {
-				text = "say " + text
-			}
-		} else if macro.Prefix != "" {
-			text = strings.TrimSpace(macro.Prefix + " " + text)
-		}
+		text := macroOutputText(
+			Macro{Handler: macro.Handler, Prefix: macro.Prefix, Text: s.expandInlineMacros(macro.Text, 0)},
+			boolValue(nestedMap(config, "others")["mtaConsoleInputMode"]),
+		)
 
 		s.log("Macro triggered: "+macro.Handler, "Info", false)
 		s.log("Macro output: "+text, "Info", false)
@@ -1257,6 +1264,7 @@ func (s *DesktopService) expandInlineMacros(text string, depth int) string {
 func deleteRemovedOutputOptions(config map[string]any) {
 	output := nestedMap(config, "output")
 	delete(output, "animated")
+	delete(output, "partial")
 }
 
 func (s *DesktopService) typeOutput(text string, isCommand bool) error {
