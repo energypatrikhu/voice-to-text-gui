@@ -5,10 +5,10 @@ go 1.26.0
 toolchain go1.26.10
 
 require (
-	github.com/ebitengine/purego v0.11.1
+	github.com/ebitengine/purego v0.11.3
 	github.com/gen2brain/wasapi v0.0.0-20261129221046-e31d3b699d5f
 	github.com/wailsapp/wails/v3 v3.1.0
-	golang.org/x/sys v0.48.0
+	golang.org/x/sys v0.51.0
 )
 
 require (

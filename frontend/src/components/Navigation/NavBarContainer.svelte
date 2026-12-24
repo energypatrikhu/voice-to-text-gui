@@ -14,6 +14,7 @@
 
 <style>
   .btn-group :global([slot]) {
-    @apply flex flex-row;
+    display: flex;
+    flex-direction: row;
   }
 </style>

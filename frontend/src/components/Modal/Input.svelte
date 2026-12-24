@@ -262,10 +262,17 @@
 
 <style>
   .input-cmn {
-    @apply text-white border rounded-md border-neutral-500 py-1 px-3 flex-grow outline-none bg-transparent;
+    color: #fff;
+    border: 1px solid #737373;
+    border-radius: 0.375rem;
+    padding: 0.25rem 0.75rem;
+    flex-grow: 1;
+    outline: 2px solid transparent;
+    outline-offset: 2px;
+    background-color: transparent;
   }
 
   .input-cmn-disabled {
-    @apply text-neutral-400;
+    color: #a3a3a3;
   }
 </style>
