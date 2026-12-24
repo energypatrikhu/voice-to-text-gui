@@ -13,34 +13,6 @@ import (
 	"unicode/utf16"
 )
 
-func TestSherpaASRDecodeMethodOffsetMatchesV204ABI(t *testing.T) {
-	// Sherpa-ONNX v2.0.4 adds two fields to OfflineModelConfig. This moves
-	// OfflineRecognizerConfig.decoding_method to byte 544 on Windows x64.
-	if sherpaASRDecodingMethodOffset != 544 {
-		t.Fatalf("v2.0.4 decoding_method offset = %d, want 544", sherpaASRDecodingMethodOffset)
-	}
-}
-
-func TestSherpaASRLanguageName(t *testing.T) {
-	tests := map[string]string{
-		"hu-HU": "Hungarian", "hu": "Hungarian",
-		"en-US": "English", "en-GB": "English",
-		"": "", "de-DE": "",
-	}
-	for locale, want := range tests {
-		if got := sherpaASRLanguageName(locale); got != want {
-			t.Errorf("sherpaASRLanguageName(%q) = %q, want %q", locale, got, want)
-		}
-	}
-}
-
-func TestMissingSherpaCUDADependenciesAreReported(t *testing.T) {
-	missing := missingSherpaCUDADependencies([]string{t.TempDir()})
-	if len(missing) == 0 || missing[0] != "cublasLt64_12.dll" {
-		t.Fatalf("missing dependencies = %v, want first missing DLL cublasLt64_12.dll", missing)
-	}
-}
-
 func TestWhisperASRLanguageCodeIsHungarian(t *testing.T) {
 	for _, locale := range []string{"hu-HU", "hu", "Hungarian", "en-US", "en-GB", "", "de-DE"} {
 		if got := whisperASRLanguageCode(locale); got != "hu" {
@@ -192,13 +164,6 @@ func TestMouseKey(t *testing.T) {
 	}
 }
 
-
-func TestMergeSherpaChunksRemovesOverlap(t *testing.T) {
-	got := mergeSherpaChunks([]string{"ez egy rövid mondat", "rövid mondat folytatása"})
-	if got != "ez egy rövid mondat folytatása" {
-		t.Fatalf("merged transcript = %q", got)
-	}
-}
 
 func TestUnicodeKeyboardInputsUsesUTF16Pairs(t *testing.T) {
 	text := "Árvíztűrő tükörfúrógép 😀"

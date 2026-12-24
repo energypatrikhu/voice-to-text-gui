@@ -24,6 +24,13 @@ import (
 
 const whisperASRSampleRate = 16000
 
+// whisperASRLanguageCode keeps the recognition request aligned with the
+// bundled Hungarian-finetuned model. The Whisper server and model are
+// intentionally configured for Hungarian, regardless of UI locale spelling.
+func whisperASRLanguageCode(_ string) string {
+	return "hu"
+}
+
 type whisperASREngine struct {
 	cmd        *exec.Cmd
 	cancel     context.CancelFunc

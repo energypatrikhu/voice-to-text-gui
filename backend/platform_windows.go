@@ -784,7 +784,7 @@ func (p *windowsPlatform) transcribe(audio []float32, prefix string) {
 		p.service.log("Recording too short (keep the activation shortcut held longer or use toggle mode)", "Warning", false)
 		return
 	}
-	audioDuration := time.Duration(len(audio)) * time.Second / sherpaASRSampleRate
+	audioDuration := time.Duration(len(audio)) * time.Second / whisperASRSampleRate
 	recognitionConfig := nestedMap(p.service.configSnapshot(), "speechRecognition")
 	language := whisperASRLanguageCode(stringValue(recognitionConfig["language"]))
 	transcriptionStarted := time.Now()
