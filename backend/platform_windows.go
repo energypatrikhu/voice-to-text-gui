@@ -843,38 +843,32 @@ func sendInterceptionStrokes(strokes []uint16, delayAfterPress, delayAfterReleas
 	}
 
 	pressed := make([]uint16, 0, len(strokes))
-	for index, key := range strokes {
+	for _, key := range strokes {
 		if err := hid.KeyDown(key); err != nil {
 			var cleanupErr error
-			for i := len(pressed) - 1; i >= 0; i-- {
-				cleanupErr = errors.Join(cleanupErr, hid.KeyUp(pressed[i]))
+			// Match node-hardware: release any successfully pressed strokes
+			// in their original order if a later key-down fails.
+			for _, pressedKey := range pressed {
+				cleanupErr = errors.Join(cleanupErr, hid.KeyUp(pressedKey))
 			}
 			return errors.Join(fmt.Errorf("Interception key-down 0x%04X: %w", key, err), cleanupErr)
 		}
 		pressed = append(pressed, key)
-
-		// Give modifier state time to propagate through the Interception
-		// driver before sending the character key. This matters when animated
-		// typing is disabled and the configured delay is zero.
-		if index < len(strokes)-1 {
-			time.Sleep(5 * time.Millisecond)
-		}
 	}
 	if delayAfterPress > 0 {
 		time.Sleep(delayAfterPress)
 	}
 
-	// Release the character before its modifiers. Keep Shift/AltGr asserted
-	// for the complete lifetime of the character key event.
+	// Reproduce node-hardware's two-phase send exactly: it presses all
+	// strokes in order, then releases all strokes in that same order.
 	var releaseErr error
-	for i := len(strokes) - 1; i >= 0; i-- {
-		releaseErr = errors.Join(releaseErr, hid.KeyUp(strokes[i]))
+	for _, key := range strokes {
+		releaseErr = errors.Join(releaseErr, hid.KeyUp(key))
 	}
 	if releaseErr != nil {
-		// Best-effort second release pass prevents a transient failure from
-		// leaving a modifier key logically held in the driver.
-		for i := len(strokes) - 1; i >= 0; i-- {
-			releaseErr = errors.Join(releaseErr, hid.KeyUp(strokes[i]))
+		// Best-effort retry uses the same ordering as the original sender.
+		for _, key := range strokes {
+			releaseErr = errors.Join(releaseErr, hid.KeyUp(key))
 		}
 	}
 	if delayAfterPress > 0 {
