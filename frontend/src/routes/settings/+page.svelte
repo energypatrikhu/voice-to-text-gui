@@ -866,6 +866,31 @@
                   <span class="text-sm text-green-400">
                     {$translations.settings.others.keyboardBackend.installed}
                   </span>
+                {:else}
+                  <span class="text-sm text-amber-400">
+                    {$translations.settings.others.keyboardBackend.notInstalled}
+                  </span>
+                  <Button
+                    type="button"
+                    disabled={installingBackend !== null}
+                    loading={installingBackend === "interception"}
+                    on:click={() => void installKeyboardDriver("interception")}
+                  >
+                    {installingBackend === "interception"
+                      ? $translations.settings.others.keyboardBackend.installing
+                      : $translations.settings.others.keyboardBackend.installDriver}
+                  </Button>
+                {/if}
+              </div>
+              <p class="text-sm text-neutral-400">
+                {$translations.settings.others.keyboardBackend.restartNote}
+              </p>
+            {:else if $config.others.keyboardBackend === "virtualhid"}
+              <div class="flex flex-wrap items-center gap-3">
+                {#if $app.keyboardBackendStatus?.virtualHIDDriverInstalled}
+                  <span class="text-sm text-green-400">
+                    {$translations.settings.others.keyboardBackend.installed}
+                  </span>
                   <Button
                     type="button"
                     disabled={installingBackend !== null}
@@ -880,33 +905,12 @@
                   <Button
                     type="button"
                     disabled={installingBackend !== null}
-                    loading={installingBackend === "interception"}
-                    on:click={() => void installKeyboardDriver("interception")}
-                  >
-                    {$translations.settings.others.keyboardBackend.installDriver}
-                  </Button>
-                {/if}
-              </div>
-              <p class="text-sm text-neutral-400">
-                {$translations.settings.others.keyboardBackend.restartNote}
-              </p>
-            {:else if $config.others.keyboardBackend === "virtualhid"}
-              <div class="flex flex-wrap items-center gap-3">
-                {#if $app.keyboardBackendStatus?.virtualHIDDriverInstalled}
-                  <span class="text-sm text-green-400">
-                    {$translations.settings.others.keyboardBackend.installed}
-                  </span>
-                {:else}
-                  <span class="text-sm text-amber-400">
-                    {$translations.settings.others.keyboardBackend.notInstalled}
-                  </span>
-                  <Button
-                    type="button"
-                    disabled={installingBackend !== null}
                     loading={installingBackend === "virtualhid"}
                     on:click={() => void installKeyboardDriver("virtualhid")}
                   >
-                    {$translations.settings.others.keyboardBackend.installDriver}
+                    {installingBackend === "virtualhid"
+                      ? $translations.settings.others.keyboardBackend.installing
+                      : $translations.settings.others.keyboardBackend.installDriver}
                   </Button>
                 {/if}
               </div>
