@@ -837,15 +837,6 @@ func writeWAV(path string, samples []float32, rate int) error {
 	return err
 }
 
-const interceptionMinimumTypingDelay = 4 * time.Millisecond
-
-func normalizeInterceptionTypingDelay(delay time.Duration) time.Duration {
-	if delay <= 0 {
-		return interceptionMinimumTypingDelay
-	}
-	return delay
-}
-
 func (p *windowsPlatform) Speak(text string) error {
 	text = strings.TrimSpace(text)
 	if text == "" {

@@ -19,6 +19,9 @@ type interceptionKeyboardStroke struct {
 	Information uint32
 }
 
+// The rune tables below preserve the Hungarian physical-layout mapping from
+// @energypatrikhu/node-hardware 0.0.12. E0/E1 prefixes are Interception state
+// flags; they must never be packed into the scan-code value.
 type interceptionKeyMapping struct {
 	code  uint16
 	flags uint16

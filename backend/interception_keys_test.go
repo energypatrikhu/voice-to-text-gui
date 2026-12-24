@@ -3,6 +3,7 @@ package main
 import (
 	"reflect"
 	"testing"
+	"unsafe"
 )
 
 type recordingInterceptionStrokeSender struct {
@@ -14,6 +15,12 @@ func (sender *recordingInterceptionStrokeSender) SendStrokes(strokes []intercept
 	sender.calls++
 	sender.batches = append(sender.batches, append([]interceptionKeyboardStroke(nil), strokes...))
 	return nil
+}
+
+func TestInterceptionKeyboardStrokeMatchesNativeABI(t *testing.T) {
+	if got := unsafe.Sizeof(interceptionKeyboardStroke{}); got != 8 {
+		t.Fatalf("InterceptionKeyStroke size = %d, want 8 bytes", got)
+	}
 }
 
 func TestInterceptionRuneMappingsUseScanCodesAndStateFlags(t *testing.T) {
