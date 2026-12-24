@@ -149,13 +149,13 @@ function Test-CachedWhisperRuntime([string] $Fingerprint) {
 }
 
 function Build-WhisperRuntime([string] $Fingerprint) {
+    Initialize-MSVCEnvironment
+
     foreach ($tool in @("cmake.exe", "ninja.exe", "git.exe")) {
         if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) {
-            throw "Required native build tool '$tool' was not found in PATH."
+            throw "Required native build tool '$tool' was not found in PATH after initializing Visual Studio."
         }
     }
-
-    Initialize-MSVCEnvironment
     if ([string]::IsNullOrWhiteSpace($env:VULKAN_SDK) -or
         -not (Test-Path -LiteralPath (Join-Path $env:VULKAN_SDK "Include/vulkan/vulkan.h") -PathType Leaf)) {
         throw "The Vulkan SDK is required to build the native runtime. Install the Vulkan SDK and set VULKAN_SDK."
