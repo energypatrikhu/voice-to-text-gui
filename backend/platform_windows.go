@@ -108,6 +108,7 @@ type windowsPlatform struct {
 	ttsEngine         *sherpaTTSEngine
 	ttsModelKey       string
 	asrMu             sync.Mutex
+	asrStartMu        sync.Mutex
 	parakeet           *parakeetWorker
 	interceptionActive bool
 	cancel            context.CancelFunc
