@@ -142,3 +142,29 @@ func TestImportLegacyFile(t *testing.T) {
 		t.Fatalf("legacy config was removed: %v", err)
 	}
 }
+
+func TestNormalizeTranscriptOutput(t *testing.T) {
+	if got := normalizeTranscriptOutput("ez hogy legyen", false); got != "ez, hogy legyen" {
+		t.Fatalf("Hungarian hogy correction = %q", got)
+	}
+	if got := normalizeTranscriptOutput("say valami, de jó", true); got != "say valami de jó" {
+		t.Fatalf("MTA console comma cleanup = %q", got)
+	}
+	if got := normalizeTranscriptOutput("/me ezt, hagyja", true); got != "/me ezt, hagyja" {
+		t.Fatalf("slash commands must not be modified = %q", got)
+	}
+}
+
+func TestRecursiveMacroExpansionStopsAtDepthLimit(t *testing.T) {
+	service := &DesktopService{
+		config: defaultConfig(),
+		macros: []Macro{{Handler: "loop", Text: "before {!macro:loop} after"}},
+	}
+	got := service.expandInlineMacros("{!macro:loop}", 0)
+	if strings.Contains(got, "{!macro:loop}") {
+		t.Fatalf("recursive macro marker was not removed: %q", got)
+	}
+	if got == "" {
+		t.Fatal("recursive macro expansion should retain its non-recursive text")
+	}
+}

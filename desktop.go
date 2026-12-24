@@ -628,6 +628,9 @@ func (s *DesktopService) processTranscript(transcript, outputPrefix string) {
 		transcript = strings.TrimSpace(outputPrefix + " " + transcript)
 	}
 
+	others := nestedMap(config, "others")
+	transcript = normalizeTranscriptOutput(transcript, boolValue(others["mtaConsoleInputMode"]))
+
 	commands := nestedMap(config, "commands")
 	prefix := stringValue(commands["prefix"])
 	if prefix == "" {
@@ -638,13 +641,19 @@ func (s *DesktopService) processTranscript(transcript, outputPrefix string) {
 		return
 	}
 
-	// The game-chat prefix replacer already adds "say " for ordinary text
-	// when MTA mode is enabled. Do not prepend it a second time here.
 	s.log("Output: "+transcript, "Info", false)
 	if err := s.typeOutput(transcript, false); err != nil {
 		s.log("Text injection failed: "+err.Error(), "Error", false)
 	}
 }
+func normalizeTranscriptOutput(text string, mtaMode bool) string {
+	text = regexp.MustCompile(`\shogy\s`).ReplaceAllString(text, ", hogy ")
+	if mtaMode && !strings.HasPrefix(text, "/") {
+		text = regexp.MustCompile(`(.*?)(,) `).ReplaceAllString(text, "$1 ")
+	}
+	return text
+}
+
 func replacePunctuation(text string) string {
 	replacements := map[string]string{
 		"felkiáltójel": "!", "kérdőjel": "?", "pontosvessző": ";",
@@ -866,7 +875,7 @@ func (s *DesktopService) executeCommand(command string, fromSpeech bool) {
 }
 func (s *DesktopService) expandInlineMacros(text string, depth int) string {
 	if depth >= 8 {
-		return text
+		return ""
 	}
 	config := s.configSnapshot()
 	prefix := stringValue(nestedMap(config, "commands")["prefix"])
