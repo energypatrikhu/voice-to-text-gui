@@ -393,6 +393,14 @@ function Ensure-WhisperRuntime {
 }
 
 New-Item -ItemType Directory -Force -Path $cacheRoot | Out-Null
+
+# Check pinned versions during build/runtime preparation, never in the app.
+Show-PinnedReleaseUpdateStatus "li-ruijie" "whisper-cpp-win-vulkan" $WhisperVersion
+Show-PinnedReleaseUpdateStatus "oblitum" "Interception" $InterceptionVersion
+Show-PinnedReleaseUpdateStatus "k2-fsa" "sherpa-onnx" $sherpaOnnxVersion
+Show-PinnedGitTagUpdateStatus "k2-fsa" "sherpa-onnx" $sherpaModelsRelease $sherpaModelsCommit
+Show-PinnedHuggingFaceModelUpdateStatus $whisperModelRepository $whisperModelRevision
+
 Ensure-InterceptionAssets
 Ensure-WhisperRuntime
 
