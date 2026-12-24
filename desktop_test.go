@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -84,5 +86,59 @@ func TestSplitText(t *testing.T) {
 	}
 	if !reflect.DeepEqual(strings.Join(reconstructed, ""), strings.ReplaceAll(input, " ", "")) {
 		t.Fatalf("split output did not preserve the source text")
+	}
+}
+
+func TestImportLegacyFile(t *testing.T) {
+	root := t.TempDir()
+	legacyDir := filepath.Join(root, "legacy", "Voice To Text")
+	currentDir := filepath.Join(root, "current", "voice-to-text")
+
+	if err := os.MkdirAll(legacyDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	legacyConfig := []byte("{\"logs\":{\"debug\":false}}")
+	legacyPath := filepath.Join(legacyDir, "config.json")
+	if err := os.WriteFile(legacyPath, legacyConfig, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	service := &DesktopService{
+		dataDir: currentDir,
+		legacyDataDirs: []string{
+			filepath.Join(root, "legacy", "voice-to-text"),
+			legacyDir,
+		},
+	}
+	service.importLegacyFile("config")
+
+	importedPath := filepath.Join(currentDir, "config.json")
+	imported, err := os.ReadFile(importedPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(imported) != string(legacyConfig) {
+		t.Fatalf("imported config = %q, want %q", imported, legacyConfig)
+	}
+	if service.migratedFrom != legacyDir {
+		t.Fatalf("migratedFrom = %q, want %q", service.migratedFrom, legacyDir)
+	}
+
+	// Import is one-time: an existing current config must never be overwritten.
+	if err := os.WriteFile(importedPath, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	service.importLegacyFile("config")
+	current, err := os.ReadFile(importedPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(current) != "{}" {
+		t.Fatalf("existing current config was overwritten: %q", current)
+	}
+
+	// Migration copies settings; it must not delete the original Electron file.
+	if _, err := os.Stat(legacyPath); err != nil {
+		t.Fatalf("legacy config was removed: %v", err)
 	}
 }
