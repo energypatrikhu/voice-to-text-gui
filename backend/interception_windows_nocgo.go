@@ -19,7 +19,7 @@ func (*interceptionKeyboardBackend) write(keyboardInputData) (bool, error) {
 	return false, fmt.Errorf("Interception requires cgo")
 }
 
-func (*interceptionKeyboardBackend) typer() (*interceptionTyper, error) {
+func (*interceptionKeyboardBackend) typer(time.Duration, time.Duration) (*interceptionTyper, error) {
 	return nil, fmt.Errorf("Interception requires CGO_ENABLED=1 and the Visual Studio C++ Build Tools Clang toolchain")
 }
 
