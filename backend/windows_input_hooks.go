@@ -145,6 +145,7 @@ var (
 	postThreadMessageW   = hookUser32.NewProc("PostThreadMessageW")
 	hookKernel32         = syscall.NewLazyDLL("kernel32.dll")
 	getCurrentThreadID   = hookKernel32.NewProc("GetCurrentThreadId")
+	getModuleHandleW     = hookKernel32.NewProc("GetModuleHandleW")
 )
 
 func startWindowsInputHooks(events *windowsInputEventQueue) (*windowsInputHooks, error) {
@@ -172,6 +173,15 @@ func (h *windowsInputHooks) run(events *windowsInputEventQueue, ready chan<- err
 	// Force creation of this thread's message queue before publishing readiness.
 	var msg nativeMessage
 	peekMessageW.Call(uintptr(unsafe.Pointer(&msg)), 0, 0, 0, 0)
+
+	// Match the working hook implementation: low-level hooks are global,
+	// but their callbacks run on this installing thread. Supplying the
+	// process module handle avoids the NULL hMod global-hook failure mode.
+	module, _, moduleErr := getModuleHandleW.Call(0)
+	if module == 0 {
+		ready <- fmt.Errorf("GetModuleHandleW: %w", hookCallError(moduleErr))
+		return
+	}
 
 	keyboardCallback := syscall.NewCallback(func(code, wParam, lParam uintptr) uintptr {
 		if code == hcAction {
@@ -207,12 +217,12 @@ func (h *windowsInputHooks) run(events *windowsInputEventQueue, ready chan<- err
 		return result
 	})
 
-	keyboardHook, _, keyboardErr := setWindowsHookExW.Call(whKeyboardLL, keyboardCallback, 0, 0)
+	keyboardHook, _, keyboardErr := setWindowsHookExW.Call(whKeyboardLL, keyboardCallback, module, 0)
 	if keyboardHook == 0 {
 		ready <- fmt.Errorf("SetWindowsHookExW(WH_KEYBOARD_LL): %w", hookCallError(keyboardErr))
 		return
 	}
-	mouseHook, _, mouseErr := setWindowsHookExW.Call(whMouseLL, mouseCallback, 0, 0)
+	mouseHook, _, mouseErr := setWindowsHookExW.Call(whMouseLL, mouseCallback, module, 0)
 	if mouseHook == 0 {
 		unhookWindowsHookEx.Call(keyboardHook)
 		ready <- fmt.Errorf("SetWindowsHookExW(WH_MOUSE_LL): %w", hookCallError(mouseErr))
