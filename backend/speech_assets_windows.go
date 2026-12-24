@@ -592,15 +592,6 @@ func (p *windowsPlatform) prepareSpeechAssets(announceStartup bool) {
 	}
 	if err := p.ensureWhisperServer(recognitionLanguage); err != nil {
 		p.service.log("Automatic speech recognition setup failed: "+err.Error(), "Error", false)
-	} else {
-		p.asrMu.Lock()
-		activeModel := filepath.Base(p.whisperModel)
-		activeRuntime := filepath.Base(filepath.Dir(p.whisperServer))
-		p.asrMu.Unlock()
-		p.service.log(fmt.Sprintf(
-			"Speech recognition is ready (%s; backend=%s; model=%s)",
-			recognitionLanguage, activeRuntime, activeModel,
-		), "Info", false)
 	}
 
 	feedback := nestedMap(config, "feedback")
