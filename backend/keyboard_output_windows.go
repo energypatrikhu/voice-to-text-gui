@@ -58,72 +58,40 @@ func (p *windowsPlatform) TypeText(text string, delay time.Duration) error {
 
 func (p *windowsPlatform) typeTextInterception(text string, delay time.Duration) error {
 	runes := []rune(text)
-	fallbackCount := 0
 
 	if delay > 0 {
 		for i, character := range runes {
-			strokes, mapErr := interceptionStrokesForRune(character)
-			if mapErr != nil {
-				if err := sendUnicodeText(string(character), 0); err != nil {
-					return fmt.Errorf("send unmapped character %q through Unicode fallback: %w", character, err)
-				}
-				fallbackCount++
-			} else if err := p.interceptionBackend.SendStrokes(strokes); err != nil {
+			strokes, err := interceptionStrokesForRune(character)
+			if err != nil {
+				return fmt.Errorf("Interception cannot emulate %q on the Hungarian keyboard layout: %w", character, err)
+			}
+			if err := p.interceptionBackend.SendStrokes(strokes); err != nil {
 				return fmt.Errorf("send Interception character %q: %w", character, err)
 			}
 			if i+1 < len(runes) {
 				time.Sleep(delay)
 			}
 		}
-		p.logInterceptionUnicodeFallback(fallbackCount)
 		return nil
 	}
 
 	for offset := 0; offset < len(runes); {
-		if _, mapErr := interceptionStrokesForRune(runes[offset]); mapErr == nil {
-			strokes := make([]interceptionKeyboardStroke, 0, interceptionTextBatchRunes*4)
-			runeCount := 0
-			for offset < len(runes) && runeCount < interceptionTextBatchRunes {
-				characterStrokes, err := interceptionStrokesForRune(runes[offset])
-				if err != nil {
-					break
-				}
-				strokes = append(strokes, characterStrokes...)
-				runeCount++
-				offset++
+		strokes := make([]interceptionKeyboardStroke, 0, interceptionTextBatchRunes*4)
+		runeCount := 0
+		for offset < len(runes) && runeCount < interceptionTextBatchRunes {
+			characterStrokes, err := interceptionStrokesForRune(runes[offset])
+			if err != nil {
+				return fmt.Errorf("Interception cannot emulate %q on the Hungarian keyboard layout: %w", runes[offset], err)
 			}
-			if err := p.interceptionBackend.SendStrokes(strokes); err != nil {
-				return fmt.Errorf("send Interception batch (%d characters): %w", runeCount, err)
-			}
-			continue
-		}
-
-		start := offset
-		for offset < len(runes) {
-			if _, err := interceptionStrokesForRune(runes[offset]); err == nil {
-				break
-			}
+			strokes = append(strokes, characterStrokes...)
+			runeCount++
 			offset++
 		}
-		segment := string(runes[start:offset])
-		if err := sendUnicodeText(segment, 0); err != nil {
-			return fmt.Errorf("send unmapped Unicode segment %q: %w", segment, err)
+		if err := p.interceptionBackend.SendStrokes(strokes); err != nil {
+			return fmt.Errorf("send Interception batch (%d characters): %w", runeCount, err)
 		}
-		fallbackCount += offset - start
 	}
-
-	p.logInterceptionUnicodeFallback(fallbackCount)
 	return nil
-}
-
-func (p *windowsPlatform) logInterceptionUnicodeFallback(count int) {
-	if count > 0 {
-		p.service.log(
-			fmt.Sprintf("Used Unicode SendInput for %d character(s) not covered by the Interception key map", count),
-			"Info",
-			false,
-		)
-	}
 }
 
 func (p *windowsPlatform) SendKey(key string) error {
