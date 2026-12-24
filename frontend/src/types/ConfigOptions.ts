@@ -15,7 +15,6 @@ export interface ConfigOptions {
     };
   };
   output: {
-    partial: boolean;
     textMode: "typed" | "pasted";
     typingDelay: number;
   };
@@ -59,10 +58,8 @@ export interface ConfigOptions {
   update: {
     checkOnStartup: boolean;
     allowPrerelease: boolean;
-    allowDowngrade: boolean;
     autoCheck: boolean;
     checkInterval: number;
-    checkChromeUpdates: boolean;
   };
   others: {
     mtaConsoleInputMode: boolean;
