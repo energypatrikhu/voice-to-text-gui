@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"strings"
+	"time"
 	"unicode"
 )
 
@@ -205,12 +206,37 @@ func sendInterceptionStrokes(sender interceptionStrokeSender, strokes []intercep
 	return sender.SendStrokes(strokes)
 }
 
-func sendInterceptionText(sender interceptionStrokeSender, text string) error {
-	strokes, err := interceptionStrokesForText(text)
-	if err != nil {
-		return err
+func sendInterceptionText(sender interceptionStrokeSender, text string, delay time.Duration) error {
+	if text == "" {
+		return nil
 	}
-	return sendInterceptionStrokes(sender, strokes)
+	if sender == nil {
+		return fmt.Errorf("Interception stroke sender is nil")
+	}
+
+	runes := []rune(text)
+	for i, character := range runes {
+		strokes, err := interceptionStrokesForRune(character)
+		if err != nil {
+			return fmt.Errorf("Interception cannot emulate %q on the Hungarian keyboard layout: %w", character, err)
+		}
+		if err := sender.SendStrokes(strokes); err != nil {
+			return fmt.Errorf("send Interception character %q: %w", character, err)
+		}
+
+		if i+1 < len(runes) {
+			pause := delay
+			if pause <= 0 {
+				pause = time.Millisecond
+			}
+			time.Sleep(pause)
+		} else if delay <= 0 {
+			// Let the final key-up reach the target before another input action
+			// (for example, another macro token) is sent.
+			time.Sleep(time.Millisecond)
+		}
+	}
+	return nil
 }
 
 var interceptionNamedKeys = map[string]interceptionKeyMapping{

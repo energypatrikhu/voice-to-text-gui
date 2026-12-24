@@ -17,7 +17,6 @@ import (
 const (
 	keyeventKeyup   = 0x0002
 	keyeventUnicode = 0x0004
-	interceptionTextBatchRunes = 128
 )
 
 var procSendInput = user32.NewProc("SendInput")
@@ -57,41 +56,13 @@ func (p *windowsPlatform) TypeText(text string, delay time.Duration) error {
 }
 
 func (p *windowsPlatform) typeTextInterception(text string, delay time.Duration) error {
-	runes := []rune(text)
-
-	if delay > 0 {
-		for i, character := range runes {
-			strokes, err := interceptionStrokesForRune(character)
-			if err != nil {
-				return fmt.Errorf("Interception cannot emulate %q on the Hungarian keyboard layout: %w", character, err)
-			}
-			if err := p.interceptionBackend.SendStrokes(strokes); err != nil {
-				return fmt.Errorf("send Interception character %q: %w", character, err)
-			}
-			if i+1 < len(runes) {
-				time.Sleep(delay)
-			}
-		}
-		return nil
-	}
-
-	for offset := 0; offset < len(runes); {
-		strokes := make([]interceptionKeyboardStroke, 0, interceptionTextBatchRunes*4)
-		runeCount := 0
-		for offset < len(runes) && runeCount < interceptionTextBatchRunes {
-			characterStrokes, err := interceptionStrokesForRune(runes[offset])
-			if err != nil {
-				return fmt.Errorf("Interception cannot emulate %q on the Hungarian keyboard layout: %w", runes[offset], err)
-			}
-			strokes = append(strokes, characterStrokes...)
-			runeCount++
-			offset++
-		}
-		if err := p.interceptionBackend.SendStrokes(strokes); err != nil {
-			return fmt.Errorf("send Interception batch (%d characters): %w", runeCount, err)
-		}
-	}
-	return nil
+	// Keep each character in its own native send operation. The upstream
+	// node-hardware implementation also sends key transitions sequentially
+	// and waits 1 ms after a character when no typing delay is configured.
+	// Large zero-delay batches can outrun foreground applications, which may
+	// miss key-up transitions and leave Shift/AltGr (or its synthetic Ctrl)
+	// logically pressed.
+	return sendInterceptionText(p.interceptionBackend, text, delay)
 }
 
 func (p *windowsPlatform) SendKey(key string) error {

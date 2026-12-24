@@ -163,14 +163,32 @@ func TestApplicationSyntheticInputTag(t *testing.T) {
 	}
 }
 
-func TestInterceptionTextUsesOneOrderedBatch(t *testing.T) {
+func TestInterceptionTextSendsEachCharacterSeparately(t *testing.T) {
 	sender := &recordingInterceptionStrokeSender{}
-	if err := sendInterceptionText(sender, "aA!@"); err != nil { t.Fatal(err) }
-	if sender.calls != 1 || len(sender.batches) != 1 { t.Fatalf("native send calls = %d, want 1", sender.calls) }
-	want, err := interceptionStrokesForText("aA!@")
-	if err != nil { t.Fatal(err) }
-	if !reflect.DeepEqual(sender.batches[0], want) { t.Fatalf("batch = %#v, want %#v", sender.batches[0], want) }
-	if len(sender.batches[0]) != 14 { t.Fatalf("batch has %d strokes, want 14", len(sender.batches[0])) }
+	if err := sendInterceptionText(sender, "aA!@", 0); err != nil {
+		t.Fatal(err)
+	}
+	if sender.calls != 4 || len(sender.batches) != 4 {
+		t.Fatalf("native send calls = %d, want one call per character (4)", sender.calls)
+	}
+
+	for i, character := range []rune("aA!@") {
+		want, err := interceptionStrokesForRune(character)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(sender.batches[i], want) {
+			t.Errorf("character %q batch = %#v, want %#v", character, sender.batches[i], want)
+		}
+	}
+
+	// Modifier presses and releases must stay in the same character send.
+	if got := sender.batches[1]; len(got) != 4 || got[0].Code != 0x2A || got[3].State&interceptionKeyUp == 0 {
+		t.Fatalf("uppercase character modifier sequence = %#v", got)
+	}
+	if got := sender.batches[3]; len(got) != 4 || got[0].Code != 0x38 || got[3].State&interceptionKeyUp == 0 {
+		t.Fatalf("AltGr character modifier sequence = %#v", got)
+	}
 }
 
 func TestInterceptionUnsupportedRune(t *testing.T) {
