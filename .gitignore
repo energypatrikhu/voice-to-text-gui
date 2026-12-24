@@ -22,5 +22,5 @@ vite.config.ts.*
 resources/app
 *.syso
 
-backend/resources/native/windows/amd64/Parakeet.Worker.exe
+!backend/resources/native/windows/amd64/Parakeet.Worker.exe
 backend/resources/native/windows/amd64/parakeet-worker/
