@@ -166,6 +166,14 @@ func (p *windowsPlatform) Start() error {
 	p.mu.Unlock()
 
 	go p.inputLoop(ctx)
+
+	if boolValue(nestedMap(p.service.configSnapshot(), "others")["useInterception"]) {
+		if err := p.SetInterception(true); err != nil {
+			p.service.log("Interception is enabled in settings, but could not be initialized. Falling back to SendInput: "+err.Error(), "Warning", false)
+		} else {
+			p.service.log("Interception keyboard backend initialized", "Info", false)
+		}
+	}
 	return nil
 }
 
@@ -190,7 +198,98 @@ func (p *windowsPlatform) Close() {
 	if mouseInstalled {
 		_ = mouse.Uninstall()
 	}
+	if err := p.SetInterception(false); err != nil {
+		p.service.log("Interception shutdown failed: "+err.Error(), "Warning", false)
+	}
 }
+
+func (p *windowsPlatform) InterceptionDriverInstalled() bool {
+	root := os.Getenv("SystemRoot")
+	if root == "" {
+		root = `C:\Windows`
+	}
+	driverDir := filepath.Join(root, "System32", "drivers")
+	for _, name := range []string{"keyboard.sys", "mouse.sys"} {
+		info, err := os.Stat(filepath.Join(driverDir, name))
+		if err != nil || !info.Mode().IsRegular() {
+			return false
+		}
+	}
+	return true
+}
+
+func (p *windowsPlatform) InterceptionActive() bool {
+	p.outputMu.Lock()
+	defer p.outputMu.Unlock()
+	return p.interceptionActive
+}
+
+func (p *windowsPlatform) SetInterception(enabled bool) error {
+	p.outputMu.Lock()
+	defer p.outputMu.Unlock()
+
+	if !enabled {
+		if !p.interceptionActive {
+			return nil
+		}
+		err := hid.Close()
+		p.interceptionActive = false
+		return err
+	}
+	if p.interceptionActive {
+		return nil
+	}
+	if !p.InterceptionDriverInstalled() {
+		return fmt.Errorf("Interception keyboard.sys/mouse.sys driver files were not found in the Windows drivers directory")
+	}
+
+	dllPath, err := p.findInterceptionDLL()
+	if err != nil {
+		return err
+	}
+	hid.SetLibraryPath(dllPath)
+	if err := hid.Init(); err != nil {
+		return fmt.Errorf("initialize Interception driver through %s: %w", dllPath, err)
+	}
+	p.interceptionActive = true
+	return nil
+}
+
+func (p *windowsPlatform) findInterceptionDLL() (string, error) {
+	var candidates []string
+	if configured := strings.TrimSpace(os.Getenv("VOICE_TO_TEXT_INTERCEPTION_DLL")); configured != "" {
+		candidates = append(candidates, configured)
+	}
+	if executable, err := os.Executable(); err == nil {
+		dir := filepath.Dir(executable)
+		candidates = append(candidates,
+			filepath.Join(dir, "interception.dll"),
+			filepath.Join(dir, "libs", "interception.dll"),
+			filepath.Join(dir, "build", "native", "interception.dll"),
+		)
+	}
+	if workingDir, err := os.Getwd(); err == nil {
+		candidates = append(candidates,
+			filepath.Join(workingDir, "interception.dll"),
+			filepath.Join(workingDir, "libs", "interception.dll"),
+			filepath.Join(workingDir, "build", "native", "interception.dll"),
+		)
+	}
+	candidates = append(candidates, filepath.Join(p.service.dataDir, "interception.dll"))
+
+	for _, candidate := range candidates {
+		info, err := os.Stat(candidate)
+		if err == nil && info.Mode().IsRegular() {
+			absolute, absErr := filepath.Abs(candidate)
+			if absErr == nil {
+				return absolute, nil
+			}
+			return candidate, nil
+		}
+	}
+	return "", fmt.Errorf("interception.dll was not found. Run scripts/download-interception-runtime.ps1 or set VOICE_TO_TEXT_INTERCEPTION_DLL")
+}
+
 
 func (p *windowsPlatform) inputLoop(ctx context.Context) {
 	var wasMatched bool
