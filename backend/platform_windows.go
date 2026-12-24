@@ -665,6 +665,10 @@ func (p *windowsPlatform) transcribe(audio []float32, prefix string) {
 	}
 
 	root := filepath.Join(p.service.dataDir, "speech")
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		p.service.log("Could not create speech working directory: "+err.Error(), "Error", false)
+		return
+	}
 	wav := filepath.Join(root, "recording.wav")
 	if err := writeWAV(wav, audio, 16000); err != nil {
 		p.service.log("Could not prepare recording: "+err.Error(), "Error", false)
