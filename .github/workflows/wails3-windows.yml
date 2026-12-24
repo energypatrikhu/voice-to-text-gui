@@ -43,11 +43,8 @@ jobs:
       - name: Build libvirtualhid keyboard bridge
         shell: pwsh
         run: |
-          cmake -S native/virtualhid -B build/native-virtualhid -A x64
-          if ($LASTEXITCODE -ne 0) { throw "libvirtualhid bridge CMake configuration failed" }
-
-          cmake --build build/native-virtualhid --config Release --target voice-virtualhid-bridge --parallel 4
-          if ($LASTEXITCODE -ne 0) { throw "libvirtualhid bridge build failed" }
+          & ./scripts/build-virtualhid.ps1
+          if ($LASTEXITCODE -ne 0) { throw "libvirtualhid bridge build script failed" }
 
           $bridge = "backend/resources/native/windows/amd64/libvirtualhid-bridge.dll"
           if (-not (Test-Path $bridge)) { throw "libvirtualhid bridge DLL was not produced: $bridge" }
