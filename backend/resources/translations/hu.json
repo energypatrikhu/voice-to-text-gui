@@ -511,13 +511,18 @@
         "name": "Megnyomott gombok megjelenítése",
         "description": "Jelenleg aktív gombok kiíratása"
       },
-      "useInterception": {
-        "name": "Interception használata",
-        "description": "Interception használata a billentyűzet és egér bemenetekhez, ehhez szükséges telepíteni az Interception drivert, mely letölthető innen https://github.com/oblitum/Interception/releases/latest"
-      },
-      "useVirtualHID": {
-        "name": "Virtuális HID-billentyűzet használata",
-        "description": "Billentyűesemények küldése virtuális HID-billentyűzeten keresztül. A hivatalos libvirtualhid Windows-illesztőprogram és aktivált géplicenc szükséges hozzá. A nem támogatott karaktereket elutasítja; ebben a módban nincs SendInput-visszaállás."
+      "keyboardBackend": {
+        "name": "Billentyűzet-kimeneti háttérprogram",
+        "description": "Válaszd ki, hogyan küldje a felismert szöveget az aktív alkalmazásnak.",
+        "winapi": "Windows API",
+        "interception": "Interception",
+        "virtualHID": "Virtuális HID-billentyűzet",
+        "installDriver": "Illesztőprogram telepítése",
+        "installing": "Illesztőprogram telepítése…",
+        "installed": "Az illesztőprogram-csomag telepítve van.",
+        "notInstalled": "A szükséges illesztőprogram-csomag nincs telepítve.",
+        "virtualHIDLicense": "A Virtual HID használatához külön aktivált géplicenc is szükséges. A telepítés után nyisd meg a Virtual HID Control alkalmazást a gép aktiválásához.",
+        "restartNote": "Indítsd újra a Windowst, ha a telepítő kéri. Az Interception lehet, hogy csak újraindítás után lesz használható."
       }
     }
   }
