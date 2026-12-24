@@ -108,8 +108,8 @@ type windowsPlatform struct {
 	ttsEngine         *sherpaTTSEngine
 	ttsModelKey       string
 	asrMu             sync.Mutex
-	asrStartMu        sync.Mutex
-	parakeet           *parakeetWorker
+	asrEngine         *sherpaASREngine
+	asrModelKey       string
 	interceptionActive bool
 	cancel            context.CancelFunc
 	keys             chan keyboardHookEvent
@@ -460,7 +460,7 @@ func (p *windowsPlatform) releaseTTSEngine() {
 }
 
 func (p *windowsPlatform) closeSpeechModels() {
-	p.closeParakeetWorker()
+	p.releaseASREngine()
 	p.releaseTTSEngine()
 }
 
@@ -664,23 +664,11 @@ func (p *windowsPlatform) transcribe(audio []float32, prefix string) {
 		return
 	}
 
-	root := filepath.Join(p.service.dataDir, "speech")
-	if err := os.MkdirAll(root, 0o700); err != nil {
-		p.service.log("Could not create speech working directory: "+err.Error(), "Error", false)
-		return
-	}
-	wav := filepath.Join(root, "recording.wav")
-	if err := writeWAV(wav, audio, 16000); err != nil {
-		p.service.log("Could not prepare recording: "+err.Error(), "Error", false)
-		return
-	}
-	defer os.Remove(wav)
-
 	audioDuration := time.Duration(len(audio)) * time.Second / 16000
 	transcriptionStarted := time.Now()
-	transcript, err := p.transcribeWithParakeet(wav)
+	transcript, err := p.transcribeWithSherpa(audio)
 	if err != nil {
-		p.service.log("Parakeet transcription failed: "+err.Error(), "Error", false)
+		p.service.log("Sherpa-ONNX transcription failed: "+err.Error(), "Error", false)
 		return
 	}
 	transcriptionDuration := time.Since(transcriptionStarted)

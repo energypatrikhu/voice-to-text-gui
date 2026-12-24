@@ -1,3 +1,0 @@
-[submodule "backend/parakeet"]
-	path = backend/parakeet
-	url = https://github.com/curiosity-ai/parakeet.git

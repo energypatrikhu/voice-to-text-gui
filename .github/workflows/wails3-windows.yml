@@ -31,8 +31,6 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@v4
-        with:
-          submodules: recursive
 
       - name: Set up Go
         uses: actions/setup-go@v6
@@ -40,23 +38,10 @@ jobs:
           go-version: "1.26.10"
           check-latest: true
 
-      - name: Set up .NET 10
-        uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: '10.0.x'
-
       - name: Set up Bun
         uses: oven-sh/setup-bun@v2
         with:
           bun-version: latest
-
-      - name: Publish self-contained Parakeet worker for embedding
-        shell: pwsh
-        run: |
-          $publish = "backend/resources/native/windows/amd64/parakeet-worker"
-          New-Item -ItemType Directory -Force $publish | Out-Null
-          dotnet publish backend/parakeet-worker/Parakeet.Worker.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o $publish
-          Copy-Item -Force "$publish/Parakeet.Worker.exe" "backend/resources/native/windows/amd64/Parakeet.Worker.exe"
 
       - name: Install Go dependencies
         run: go mod tidy

@@ -16,7 +16,6 @@ The frontend build is emitted to `backend/frontend/dist`, where the Wails entry 
 - Windows 10/11 x64
 - Administrator approval at startup
 - Go 1.26+
-- .NET 10 SDK (build-time only; end users do not install .NET)
 - Wails 3.1.0 CLI
 - Bun
 - Microsoft WebView2 Runtime
@@ -27,9 +26,6 @@ From the repository root:
 
 ```powershell
 go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
-git submodule update --init --recursive
-dotnet publish backend/parakeet-worker/Parakeet.Worker.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o backend/resources/native/windows/amd64/parakeet-worker
-Compress-Archive -Path "backend/resources/native/windows/amd64/parakeet-worker/*" -DestinationPath "backend/resources/native/windows/amd64/parakeet-worker.zip" -Force
 Push-Location frontend
 bun install
 Pop-Location
@@ -53,7 +49,7 @@ New-Item -ItemType Directory -Force bin | Out-Null
 go build -tags production -trimpath -buildvcs=false -ldflags="-w -s -H windowsgui" -o bin/voice-to-text.exe ./backend
 ```
 
-Or run `task install` once, followed by `task build` on Windows. The build task initializes the Parakeet submodule and publishes its self-contained worker automatically.
+Or run `task install` once, followed by `task build` on Windows. 
 
 Frontend checks:
 
@@ -77,22 +73,14 @@ The Interception driver itself is a separate Windows kernel driver and must alre
 
 ## Speech engines and models
 
-Speech recognition and synthesis are provisioned automatically. The application downloads only the multilingual Parakeet recognition model and the configured feedback voice into `%APPDATA%\\voice-to-text\\speech\\`. The Parakeet worker and model remain loaded for the lifetime of the app, avoiding a cold model load on every recording. Speech synthesis remains Sherpa-ONNX with the selected Piper voice.
+Speech recognition and synthesis are provisioned automatically. The application downloads the multilingual Omnilingual recognition model and the configured feedback voice into `%APPDATA%\\voice-to-text\\speech\\`. The Sherpa-ONNX recognizer and model remain loaded for the lifetime of the app, avoiding a cold model load on every recording. Recognition is offline and non-streaming: audio is decoded after the recording ends, in 30-second chunks with a short overlap for longer recordings. Speech synthesis uses the same Sherpa-ONNX runtime with the selected Piper voice.
 
-- **Recognition:** NVIDIA Parakeet TDT 0.6B v3, multilingual checkpoint (~2.51 GB), supporting Hungarian and English. Inference uses the pure-C# ParakeetSharp implementation in the pinned `backend/parakeet` submodule. It has no CUDA, Python, ONNX Runtime, BLAS, or native inference dependency. CPU inference is used on all machines, with SIMD optimizations and portable fallbacks. GPU acceleration is not implemented.
+- **Recognition:** Sherpa-ONNX Omnilingual ASR CTC 300M INT8 (~279 MiB compressed; ~348 MB extracted), supporting 1,600+ languages including Hungarian and English. It runs locally through the Sherpa-ONNX C API using CPU inference, so it works without a dedicated GPU or CUDA installation.
 - **Speech synthesis:** Sherpa-ONNX v1.13.8 shared Windows runtime (C API) plus the selected Piper voice. Hungarian uses Berta medium; English uses LibriTTS-R medium.
-- The multilingual model handles Hungarian and English without separate recognition checkpoints. Custom recognition prompt words are not supported by ParakeetSharp.
-- Downloads resume after interruption, report progress in the application log, and are cached for later launches. The selected model is loaded once and kept resident.
-- The model is approximately 2.51 GB; allow sufficient disk space and several GB of available RAM. First launch requires internet access to download the model. Once cached, transcription runs entirely locally without network access.
-- The Windows executable embeds a self-contained .NET 10 worker, so end users do not need .NET installed. Developers must initialize the submodule and publish the worker before building the Go application:
+- The CTC model handles multilingual audio without a per-utterance language hint; it supports Hungarian and English among its 1,600+ languages.
+- Downloads are SHA-256 verified, report progress in the application log, and are cached for later launches. The selected model is loaded once and kept resident.
+- The compressed model download is approximately 279 MiB; allow additional space for extraction and RAM for the resident ONNX model. First launch requires internet access to download the model. Once cached, transcription runs entirely locally without network access.
 
-```powershell
-git submodule update --init --recursive
-dotnet publish backend/parakeet-worker/Parakeet.Worker.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o backend/resources/native/windows/amd64/parakeet-worker
-Compress-Archive -Path "backend/resources/native/windows/amd64/parakeet-worker/*" -DestinationPath "backend/resources/native/windows/amd64/parakeet-worker.zip" -Force
-```
-
-The Windows CI performs these steps automatically and embeds the generated worker ZIP into the application executable. The checked-in ZIP is a build placeholder; do not make a local production build without generating it first.
 
 ## Current scope
 
@@ -101,8 +89,8 @@ The Windows CI performs these steps automatically and embeds the generated worke
 - Settings/macros persistence and import of existing user settings.
 - Windows global keyboard/mouse hooks and hold/toggle activation.
 - WASAPI capture and playback.
-- Local Hungarian/English Parakeet TDT v3 transcription.
-- Sherpa-ONNX offline speech synthesis.
+- Local multilingual Sherpa-ONNX Omnilingual CTC transcription.
+- Sherpa-ONNX offline speech recognition and synthesis.
 - Unicode text injection using Windows `SendInput` or the native Interception driver.
 - Runtime switching between `SendInput` and Interception, with driver availability detection and a native DLL lookup.
 - Activation/deactivation sounds, including user-selected audio.

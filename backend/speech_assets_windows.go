@@ -21,25 +21,29 @@ import (
 const (
 	sherpaRuntimeURL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8/sherpa-onnx-v1.13.8-win-x64-shared-MT-Release.tar.bz2"
 	sherpaRuntimeSHA = "6dffdc715a4465b989446a6105265d2cb345e7101591a17d35534b6758f6e8df"
+
+	omnilingualModelName = "sherpa-onnx-omnilingual-asr-1600-languages-300M-ctc-int8-2025-11-12"
+	omnilingualArchiveURL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/" + omnilingualModelName + ".tar.bz2"
+	omnilingualArchiveSHA = "cdcd0559c7c73efed54209a926e321afc914d046c5fdbf3665f00dc78180e5ed"
 )
 
-// speechAssetProgress reports user-visible speech asset provisioning progress.
 type speechAssetProgress func(message string)
 
-var speechProvisionMu sync.Mutex
+var (
+	speechProvisionMu sync.Mutex
+	asrProvisionMu sync.Mutex
+)
 
-func ensureSherpaAssets(dataDir, language string, progress speechAssetProgress) (string, string, string, string, error) {
+func ensureSherpaRuntime(dataDir string, progress speechAssetProgress) (string, error) {
 	speechProvisionMu.Lock()
 	defer speechProvisionMu.Unlock()
 
 	root := filepath.Join(dataDir, "speech")
 	cache := filepath.Join(root, "downloads")
-	// Keep the runtime isolated from the previous shared-MD installation.
-	// The shared-MT release has no external MSVC runtime dependency.
 	extractDir := filepath.Join(root, "sherpa-runtime-mt-unpacked")
 	runtimeDir := filepath.Join(root, "sherpa-runtime-mt")
 	if err := os.MkdirAll(cache, 0o700); err != nil {
-		return "", "", "", "", fmt.Errorf("create speech asset directory: %w", err)
+		return "", fmt.Errorf("create speech asset directory: %w", err)
 	}
 
 	capiDLL := filepath.Join(runtimeDir, "sherpa-onnx-c-api.dll")
@@ -52,30 +56,40 @@ func ensureSherpaAssets(dataDir, language string, progress speechAssetProgress) 
 		regularSpeechFile(filepath.Join(runtimeDir, "onnxruntime.dll"))
 	if !runtimeReady {
 		if progress != nil {
-			progress("Downloading offline speech synthesis engine (Sherpa-ONNX shared-MT)")
+			progress("Downloading offline speech engine (Sherpa-ONNX shared-MT)")
 		}
 		archive := filepath.Join(cache, "sherpa-onnx-runtime.tar.bz2")
 		if err := downloadSpeechAsset(sherpaRuntimeURL, archive, sherpaRuntimeSHA, progress); err != nil {
-			return "", "", "", "", fmt.Errorf("download Sherpa-ONNX runtime: %w", err)
+			return "", fmt.Errorf("download Sherpa-ONNX runtime: %w", err)
 		}
 		if err := os.RemoveAll(extractDir); err != nil {
-			return "", "", "", "", fmt.Errorf("clean previous Sherpa-ONNX extraction: %w", err)
+			return "", fmt.Errorf("clean previous Sherpa-ONNX extraction: %w", err)
 		}
 		if err := extractTarBz2(archive, extractDir); err != nil {
-			return "", "", "", "", fmt.Errorf("extract Sherpa-ONNX runtime: %w", err)
+			return "", fmt.Errorf("extract Sherpa-ONNX runtime: %w", err)
 		}
 		if err := os.RemoveAll(runtimeDir); err != nil {
-			return "", "", "", "", fmt.Errorf("replace previous Sherpa-ONNX runtime: %w", err)
+			return "", fmt.Errorf("replace previous Sherpa-ONNX runtime: %w", err)
 		}
 		if err := copySherpaRuntime(extractDir, runtimeDir); err != nil {
-			return "", "", "", "", fmt.Errorf("install Sherpa-ONNX runtime: %w", err)
+			return "", fmt.Errorf("install Sherpa-ONNX runtime: %w", err)
 		}
 		if err := os.WriteFile(versionFile, []byte(runtimeVersion+"\n"), 0o600); err != nil {
-			return "", "", "", "", fmt.Errorf("write Sherpa-ONNX runtime version: %w", err)
+			return "", fmt.Errorf("write Sherpa-ONNX runtime version: %w", err)
 		}
 		_ = os.Remove(archive)
 	}
+	return capiDLL, nil
+}
 
+func ensureSherpaAssets(dataDir, language string, progress speechAssetProgress) (string, string, string, string, error) {
+	capiDLL, err := ensureSherpaRuntime(dataDir, progress)
+	if err != nil {
+		return "", "", "", "", err
+	}
+
+	root := filepath.Join(dataDir, "speech")
+	cache := filepath.Join(root, "downloads")
 	voice := "hu_HU-berta-medium"
 	if strings.HasPrefix(strings.ToLower(language), "en") {
 		voice = "en_US-libritts_r-medium"
@@ -102,6 +116,143 @@ func ensureSherpaAssets(dataDir, language string, progress speechAssetProgress) 
 		}
 	}
 	return capiDLL, model, tokens, data, nil
+}
+
+func ensureOmnilingualASRAssets(dataDir string, progress speechAssetProgress) (string, string, string, error) {
+	asrProvisionMu.Lock()
+	defer asrProvisionMu.Unlock()
+
+	library, err := ensureSherpaRuntime(dataDir, progress)
+	if err != nil {
+		return "", "", "", err
+	}
+	root := filepath.Join(dataDir, "speech")
+	cache := filepath.Join(root, "downloads")
+	modelDir := filepath.Join(root, "models", omnilingualModelName)
+	model := filepath.Join(modelDir, "model.int8.onnx")
+	tokens := filepath.Join(modelDir, "tokens.txt")
+	if !regularSpeechFile(model) || !regularSpeechFile(tokens) {
+		if progress != nil {
+			progress("Downloading Omnilingual ASR CTC 300M INT8 recognition model")
+		}
+		if err := os.MkdirAll(cache, 0o700); err != nil {
+			return "", "", "", err
+		}
+		archive := filepath.Join(cache, omnilingualModelName+".tar.bz2")
+		if err := downloadSpeechAsset(omnilingualArchiveURL, archive, omnilingualArchiveSHA, progress); err != nil {
+			return "", "", "", fmt.Errorf("download Omnilingual ASR model: %w", err)
+		}
+		if err := os.RemoveAll(modelDir); err != nil {
+			return "", "", "", err
+		}
+		if err := extractTarBz2(archive, modelDir); err != nil {
+			return "", "", "", fmt.Errorf("extract Omnilingual ASR model: %w", err)
+		}
+		_ = os.Remove(archive)
+		if !regularSpeechFile(model) || !regularSpeechFile(tokens) {
+			return "", "", "", fmt.Errorf("downloaded Omnilingual ASR model is incomplete")
+		}
+	}
+	return library, model, tokens, nil
+}
+
+func (p *windowsPlatform) ensureASREngine() error {
+	library, model, tokens, err := ensureOmnilingualASRAssets(p.service.dataDir, func(message string) {
+		p.service.log("Speech assets: "+message, "Info", false)
+	})
+	if err != nil {
+		return err
+	}
+	if p.speechClosed.Load() {
+		return fmt.Errorf("speech runtime is shutting down")
+	}
+	key := strings.Join([]string{library, model, tokens}, "|")
+	p.asrMu.Lock()
+	defer p.asrMu.Unlock()
+	if p.asrEngine != nil && p.asrModelKey == key {
+		return nil
+	}
+	if p.asrEngine != nil {
+		p.asrEngine.Close()
+		p.asrEngine = nil
+		p.asrModelKey = ""
+	}
+	engine, err := newSherpaASREngine(library, model, tokens)
+	if err != nil {
+		return err
+	}
+	p.asrEngine = engine
+	p.asrModelKey = key
+	return nil
+}
+
+func (p *windowsPlatform) releaseASREngine() {
+	p.asrMu.Lock()
+	engine := p.asrEngine
+	p.asrEngine = nil
+	p.asrModelKey = ""
+	p.asrMu.Unlock()
+	if engine != nil {
+		engine.Close()
+	}
+}
+
+func (p *windowsPlatform) transcribeWithSherpa(samples []float32) (string, error) {
+	p.asrMu.Lock()
+	engine := p.asrEngine
+	p.asrMu.Unlock()
+	if engine == nil {
+		if err := p.ensureASREngine(); err != nil {
+			return "", err
+		}
+		p.asrMu.Lock()
+		engine = p.asrEngine
+		p.asrMu.Unlock()
+	}
+	if engine == nil {
+		return "", fmt.Errorf("Sherpa-ONNX recognizer is not initialized")
+	}
+	return engine.Transcribe(samples)
+}
+
+func (p *windowsPlatform) prepareSpeechAssets(announceStartup bool) {
+	p.speechRefreshMu.Lock()
+	defer p.speechRefreshMu.Unlock()
+	if p.speechClosed.Load() {
+		return
+	}
+
+	config := p.service.configSnapshot()
+	ttsLanguage := stringValue(nestedMap(config, "feedback")["language"])
+	if ttsLanguage == "" {
+		ttsLanguage = "hu"
+	}
+	if err := p.ensureASREngine(); err != nil {
+		p.service.log("Automatic speech recognition setup failed: "+err.Error(), "Error", false)
+	} else {
+		p.service.log("Speech recognition is ready (engine=Sherpa-ONNX Omnilingual CTC 300M INT8, backend=CPU, multilingual)", "Info", false)
+	}
+
+	feedback := nestedMap(config, "feedback")
+	speechEnabled := boolValue(nestedMap(feedback, "speech")["enabled"])
+	var ttsErr error
+	if p.speechClosed.Load() {
+		return
+	}
+	if speechEnabled {
+		ttsErr = p.ensureTTSEngine(ttsLanguage)
+	} else {
+		p.releaseTTSEngine()
+	}
+	if ttsErr != nil {
+		p.service.log("Automatic speech synthesis setup failed: "+ttsErr.Error(), "Error", false)
+	} else if speechEnabled {
+		p.service.log("Speech synthesis is ready and its selected voice is loaded ("+ttsLanguage+")", "Info", false)
+	}
+
+	if announceStartup && speechEnabled && ttsErr == nil && !p.speechClosed.Load() {
+		p.service.speakFeedback(p.service.translation("Application started!", "speechFeedback", "index", "appStarted"))
+	}
 }
 
 func completePiperVoice(model, tokens, dataDir string) bool {
@@ -137,10 +288,6 @@ func verifiedFile(path, expectedSHA string) bool {
 	return hex.EncodeToString(hash.Sum(nil)) == strings.ToLower(expectedSHA)
 }
 
-// verifiedSpeechModel avoids re-hashing a large model on every utterance.
- // The SHA-256 is checked once, then the sidecar binds that verification to the
- // exact file size and modification timestamp. Any file replacement/change
- // causes a fresh full verification.
 func downloadSpeechAsset(url, destination, expectedSHA string, progress speechAssetProgress) error {
 	if verifiedFile(destination, expectedSHA) {
 		return nil
@@ -196,9 +343,9 @@ func downloadSpeechAsset(url, destination, expectedSHA string, progress speechAs
 }
 
 type speechProgressReader struct {
-	reader   io.Reader
-	total    int64
-	read     int64
+	reader io.Reader
+	total int64
+	read int64
 	lastStep int64
 	progress speechAssetProgress
 }
@@ -266,10 +413,7 @@ func copySherpaRuntime(runtimeDir, destination string) error {
 		return err
 	}
 	if !foundSherpaAPI || !foundSherpaCXX || !foundONNX {
-		return fmt.Errorf(
-			"Sherpa-ONNX shared runtime DLLs were not found in the runtime archive (c-api=%t cxx-api=%t onnxruntime=%t)",
-			foundSherpaAPI, foundSherpaCXX, foundONNX,
-		)
+		return fmt.Errorf("Sherpa-ONNX shared runtime DLLs were not found in the runtime archive (c-api=%t cxx-api=%t onnxruntime=%t)", foundSherpaAPI, foundSherpaCXX, foundONNX)
 	}
 	for _, source := range dlls {
 		if err := copyFile(source, filepath.Join(destination, filepath.Base(source))); err != nil {
@@ -295,43 +439,4 @@ func copyFile(source, destination string) error {
 		return copyErr
 	}
 	return closeErr
-}
-
-
-func (p *windowsPlatform) prepareSpeechAssets(announceStartup bool) {
-	p.speechRefreshMu.Lock()
-	defer p.speechRefreshMu.Unlock()
-	if p.speechClosed.Load() {
-		return
-	}
-
-	config := p.service.configSnapshot()
-	ttsLanguage := stringValue(nestedMap(config, "feedback")["language"])
-	if ttsLanguage == "" {
-		ttsLanguage = "hu"
-	}
-	if err := p.ensureParakeetWorker(); err != nil {
-		p.service.log("Automatic speech recognition setup failed: "+err.Error(), "Error", false)
-}
-
-	feedback := nestedMap(config, "feedback")
-	speechEnabled := boolValue(nestedMap(feedback, "speech")["enabled"])
-	var ttsErr error
-	if p.speechClosed.Load() {
-		return
-	}
-	if speechEnabled {
-		ttsErr = p.ensureTTSEngine(ttsLanguage)
-	} else {
-		p.releaseTTSEngine()
-	}
-	if ttsErr != nil {
-		p.service.log("Automatic speech synthesis setup failed: "+ttsErr.Error(), "Error", false)
-	} else if speechEnabled {
-		p.service.log("Speech synthesis is ready and its selected voice is loaded ("+ttsLanguage+")", "Info", false)
-	}
-
-	if announceStartup && speechEnabled && ttsErr == nil && !p.speechClosed.Load() {
-		p.service.speakFeedback(p.service.translation("Application started!", "speechFeedback", "index", "appStarted"))
-	}
 }

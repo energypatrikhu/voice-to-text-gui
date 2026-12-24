@@ -107,3 +107,10 @@ func TestMouseKey(t *testing.T) {
 	}
 }
 
+
+func TestMergeSherpaChunksRemovesOverlap(t *testing.T) {
+	got := mergeSherpaChunks([]string{"ez egy rövid mondat", "rövid mondat folytatása"})
+	if got != "ez egy rövid mondat folytatása" {
+		t.Fatalf("merged transcript = %q", got)
+	}
+}
