@@ -174,18 +174,21 @@ func TestNormalizeTranscriptOutput(t *testing.T) {
 	}
 }
 
-func TestMacroHandlerMatchesWhitespaceAndCaseDifferences(t *testing.T) {
-	macros := defaultMacros()
-
-	macro, ok := findMacro(macros, "szép napot")
-	if !ok {
-		t.Fatal("spoken handler with a space should match the configured szépnapot macro")
+func TestMacroHandlerMatchesWhitespacePunctuationAndCaseDifferences(t *testing.T) {
+	macros := append(defaultMacros(), Macro{Handler: "Fix", Text: "fixed"})
+	for _, spoken := range []string{
+		"szép napot",
+		"szép napot.",
+		"szép-napot!",
+		"FIX.",
+		"F-i-x",
+	} {
+		if _, ok := findMacro(macros, spoken); !ok {
+			t.Errorf("spoken handler %q did not match its configured macro", spoken)
+		}
 	}
-	if macro.Handler != "szépnapot" {
-		t.Fatalf("matched handler = %q, want szépnapot", macro.Handler)
-	}
-	if macroHandlerMatches("   ", "teszt") {
-		t.Fatal("an empty handler must never match")
+	if macroHandlerMatches("   ...!!", "teszt") {
+		t.Fatal("an empty normalized handler must never match")
 	}
 }
 
@@ -195,7 +198,7 @@ func TestInlineMacroExpansionMatchesWhitespaceInHandler(t *testing.T) {
 		macros: defaultMacros(),
 	}
 
-	got := service.expandInlineMacros("{!macro:szép napot}", 0)
+	got := service.expandInlineMacros("{!macro:szép napot.}", 0)
 	want := "Szép napot kívánok, hogy tetszik lenni?"
 	if got != want {
 		t.Fatalf("expanded macro = %q, want %q", got, want)

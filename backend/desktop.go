@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
 	"sync"
 	"time"
 
@@ -1151,7 +1152,12 @@ func (s *DesktopService) executeCommand(command string, fromSpeech bool) {
 }
 func macroHandlerMatches(left, right string) bool {
 	normalize := func(value string) string {
-		return strings.Join(strings.Fields(strings.TrimSpace(value)), "")
+		return strings.Map(func(character rune) rune {
+			if unicode.IsSpace(character) || unicode.IsPunct(character) {
+				return -1
+			}
+			return character
+		}, value)
 	}
 	left = normalize(left)
 	right = normalize(right)
