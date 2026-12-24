@@ -3,10 +3,15 @@ version: "3"
 tasks:
   dev:
     desc: Start the Wails 3 application without forcing UAC elevation
-    deps: [icons]
+    deps: [icons, clean-legacy-parakeet]
     cmds:
       - wails3 generate syso -arch amd64 -icon build/windows/icon.ico -manifest build/windows/wails-dev.manifest -out backend/wails_windows_amd64.syso
       - wails3 dev -config ./build/config.yml -port 9245
+
+  clean-legacy-parakeet:
+    desc: Remove obsolete Parakeet files left behind in existing checkouts
+    cmds:
+      - powershell -NoProfile -ExecutionPolicy Bypass -Command "if (Test-Path -LiteralPath 'backend/parakeet') { Remove-Item -LiteralPath 'backend/parakeet' -Recurse -Force }"
 
   install:
     desc: Install frontend dependencies
@@ -42,7 +47,7 @@ tasks:
 
   build:
     desc: Build the Windows amd64 Wails application with Whisper and Sherpa-ONNX speech engines
-    deps: [frontend, icons, native-runtime]
+    deps: [frontend, icons, native-runtime, clean-legacy-parakeet]
     cmds:
       - wails3 generate syso -arch amd64 -icon build/windows/icon.ico -manifest build/windows/wails.exe.manifest -out backend/wails_windows_amd64.syso
       - cmd: mkdir bin 2>NUL
