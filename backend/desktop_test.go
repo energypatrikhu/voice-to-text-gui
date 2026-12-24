@@ -10,6 +10,23 @@ import (
 	"testing"
 )
 
+func TestNormalizeKeyboardBackend(t *testing.T) {
+	tests := []struct { name string; value any; want string }{
+		{name:"Windows API",value:"winapi",want:"winapi"},
+		{name:"Interception",value:"interception",want:"interception"},
+		{name:"retired backend",value:"virtualhid",want:"winapi"},
+		{name:"unknown backend",value:"unknown",want:"winapi"},
+		{name:"unset backend",value:nil,want:"winapi"},
+	}
+	for _, test := range tests {
+		t.Run(test.name,func(t *testing.T){
+			if got:=normalizeKeyboardBackend(test.value);got!=test.want {
+				t.Fatalf("normalizeKeyboardBackend(%v)=%q,want %q",test.value,got,test.want)
+			}
+		})
+	}
+}
+
 func TestMergeDefaults(t *testing.T) {
 	defaults := map[string]any{
 		"logs": map[string]any{"debug": true, "saveToFile": true},

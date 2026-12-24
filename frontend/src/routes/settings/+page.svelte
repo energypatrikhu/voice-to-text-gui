@@ -17,9 +17,9 @@
   import { callDesktop, invokeDesktop } from "$libs/backend";
   import type { KeyboardBackendStatus } from "$types/App";
 
-  type KeyboardBackend = "winapi" | "interception" | "virtualhid";
+  type KeyboardBackend = "winapi" | "interception";
 
-  let installingBackend: "interception" | "virtualhid" | null = null;
+  let installingBackend: "interception" | null = null;
   let backendInstallError = "";
 
   function selectKeyboardBackend(backend: KeyboardBackend) {
@@ -33,17 +33,7 @@
     backendInstallError = "";
   }
 
-  async function openVirtualHIDControl() {
-    backendInstallError = "";
-    try {
-      await callDesktop<void>("OpenVirtualHIDControl");
-    } catch (error) {
-      backendInstallError =
-        error instanceof Error ? error.message : String(error);
-    }
-  }
-
-  async function installKeyboardDriver(backend: "interception" | "virtualhid") {
+  async function installKeyboardDriver(backend: "interception") {
     if (installingBackend !== null) return;
 
     installingBackend = backend;
@@ -843,18 +833,7 @@
               >
                 {$translations.settings.others.keyboardBackend.interception}
               </button>
-              <button
-                type="button"
-                aria-pressed="{$config.others.keyboardBackend === 'virtualhid'}"
-                disabled={installingBackend !== null}
-                on:click={() => selectKeyboardBackend("virtualhid")}
-                class="rounded-md px-3 py-2 transition-colors {$config.others.keyboardBackend === 'virtualhid' ? 'bg-blue-600 text-white' : 'text-neutral-300 hover:bg-neutral-700'}"
-              >
-                {$translations.settings.others.keyboardBackend.virtualHID}
-              </button>
-            </div>
 
-            {#if $config.others.keyboardBackend === "interception"}
               <div class="flex flex-wrap items-center gap-3">
                 {#if $app.keyboardBackendStatus?.interceptionDriverInstalled}
                   <span class="text-sm text-green-400">
@@ -879,43 +858,6 @@
               <p class="text-sm text-neutral-400">
                 {$translations.settings.others.keyboardBackend.restartNote}
               </p>
-            {:else if $config.others.keyboardBackend === "virtualhid"}
-              <div class="flex flex-wrap items-center gap-3">
-                {#if $app.keyboardBackendStatus?.virtualHIDDriverInstalled}
-                  <span class="text-sm text-green-400">
-                    {$translations.settings.others.keyboardBackend.installed}
-                  </span>
-                  <Button
-                    type="button"
-                    disabled={installingBackend !== null}
-                    on:click={() => void openVirtualHIDControl()}
-                  >
-                    {$translations.settings.others.keyboardBackend.openControl}
-                  </Button>
-                {:else}
-                  <span class="text-sm text-amber-400">
-                    {$translations.settings.others.keyboardBackend.notInstalled}
-                  </span>
-                  <Button
-                    type="button"
-                    disabled={installingBackend !== null}
-                    loading={installingBackend === "virtualhid"}
-                    on:click={() => void installKeyboardDriver("virtualhid")}
-                  >
-                    {installingBackend === "virtualhid"
-                      ? $translations.settings.others.keyboardBackend.installing
-                      : $translations.settings.others.keyboardBackend.installDriver}
-                  </Button>
-                {/if}
-              </div>
-              {#if $app.keyboardBackendStatus?.virtualHIDActive}
-                <p class="text-sm text-green-400">{$translations.states.active}</p>
-              {:else}
-                <p class="text-sm text-amber-300">
-                  {$translations.settings.others.keyboardBackend.virtualHIDLicense}
-                </p>
-              {/if}
-            {/if}
             {#if backendInstallError}
               <p class="text-sm text-red-400">{backendInstallError}</p>
             {/if}

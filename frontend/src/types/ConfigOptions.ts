@@ -66,6 +66,6 @@ export interface ConfigOptions {
   others: {
     mtaConsoleInputMode: boolean;
     showActiveButtons: boolean;
-    keyboardBackend: "winapi" | "interception" | "virtualhid";
+    keyboardBackend: "winapi" | "interception";
   };
 }

@@ -22,8 +22,6 @@ import (
 var translationFiles embed.FS
 
 type KeyboardBackendStatus struct {
-	VirtualHIDDriverInstalled  bool `json:"virtualHIDDriverInstalled"`
-	VirtualHIDActive            bool `json:"virtualHIDActive"`
 	InterceptionDriverInstalled bool `json:"interceptionDriverInstalled"`
 	InterceptionActive          bool `json:"interceptionActive"`
 }
@@ -38,7 +36,6 @@ type platformRuntime interface {
 	KeyboardBackendStatus() KeyboardBackendStatus
 	SetKeyboardBackend(backend string) error
 	InstallKeyboardBackendDriver(backend string) error
-	OpenVirtualHIDControl() error
 	RefreshSpeechModels()
 }
 
@@ -176,12 +173,9 @@ func (s *DesktopService) loadState() {
 	if savedConfig != nil {
 		savedOthers := nestedMap(savedConfig, "others")
 		if _, hasKeyboardBackend := savedOthers["keyboardBackend"]; !hasKeyboardBackend {
-			switch {
-			case boolValue(savedOthers["useVirtualHID"]):
-				savedOthers["keyboardBackend"] = "virtualhid"
-			case boolValue(savedOthers["useInterception"]):
+			if boolValue(savedOthers["useInterception"]) {
 				savedOthers["keyboardBackend"] = "interception"
-			default:
+			} else {
 				savedOthers["keyboardBackend"] = "winapi"
 			}
 			savedConfig["others"] = savedOthers
@@ -340,7 +334,7 @@ func stringValue(value any) string {
 
 func normalizeKeyboardBackend(value any) string {
 	switch stringValue(value) {
-	case "virtualhid", "interception", "winapi":
+	case "interception", "winapi":
 		return stringValue(value)
 	default:
 		return "winapi"
@@ -348,25 +342,14 @@ func normalizeKeyboardBackend(value any) string {
 }
 
 func keyboardBackendActive(status KeyboardBackendStatus, backend string) bool {
-	switch backend {
-	case "virtualhid":
-		return status.VirtualHIDActive
-	case "interception":
-		return status.InterceptionActive
-	default:
-		return true
-	}
+	return backend != "interception" || status.InterceptionActive
 }
 
 func keyboardBackendLabel(backend string) string {
-	switch backend {
-	case "virtualhid":
-		return "Virtual HID"
-	case "interception":
+	if backend == "interception" {
 		return "Interception"
-	default:
-		return "Windows API"
 	}
+	return "Windows API"
 }
 
 func (s *DesktopService) translation(fallback string, path ...string) string {
@@ -518,12 +501,8 @@ func (s *DesktopService) GetKeyboardBackendStatus() KeyboardBackendStatus {
 	return s.platform.KeyboardBackendStatus()
 }
 
-func (s *DesktopService) OpenVirtualHIDControl() error {
-	return s.platform.OpenVirtualHIDControl()
-}
-
 func (s *DesktopService) InstallKeyboardBackendDriver(backend string) (KeyboardBackendStatus, error) {
-	if backend != "virtualhid" && backend != "interception" {
+	if backend != "interception" {
 		return s.platform.KeyboardBackendStatus(), fmt.Errorf("unknown keyboard backend %q", backend)
 	}
 	if err := s.platform.InstallKeyboardBackendDriver(backend); err != nil {

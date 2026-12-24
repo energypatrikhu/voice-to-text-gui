@@ -29,8 +29,5 @@ func (unsupportedPlatform) InstallKeyboardBackendDriver(string) error {
 	return errors.New("keyboard driver installation is only supported on Windows")
 }
 
-func (unsupportedPlatform) OpenVirtualHIDControl() error {
-	return errors.New("Virtual HID Control is only available on Windows")
-}
 
 func (unsupportedPlatform) RefreshSpeechModels() {}

@@ -516,14 +516,11 @@
         "description": "Choose how recognized text is sent to the active application.",
         "winapi": "Windows API (SendInput)",
         "interception": "Interception",
-        "virtualHID": "Virtual HID keyboard",
         "installDriver": "Install driver",
         "installing": "Installing driver…",
         "installed": "Driver package detected.",
         "notInstalled": "Required driver package is not installed.",
-        "virtualHIDLicense": "Virtual HID also requires a separately activated machine license. After installation, open Virtual HID Control to activate this machine.",
-        "restartNote": "Restart Windows if the installer requests it. Interception may not become available until after a restart.",
-        "openControl": "Open Virtual HID Control"
+        "restartNote": "Restart Windows if the installer requests it. Interception may not become available until after a restart."
       }
     }
   }

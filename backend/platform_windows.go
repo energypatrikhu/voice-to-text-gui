@@ -7,7 +7,6 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
-	"os/exec"
 	"fmt"
 	"math"
 	"os"
@@ -24,7 +23,6 @@ import (
 
 	"github.com/gen2brain/wasapi"
 	"golang.org/x/sys/windows"
-	"golang.org/x/sys/windows/registry"
 )
 
 const (
@@ -114,7 +112,6 @@ type windowsPlatform struct {
 	keyboardBackend     string
 	interceptionActive  bool
 	interceptionBackend *interceptionKeyboardBackend
-	virtualHIDBackend   *virtualHIDKeyboardBackend
 	cancel            context.CancelFunc
 	keys             chan keyboardHookEvent
 	mice             chan mouseHookEvent
@@ -215,86 +212,32 @@ func (p *windowsPlatform) interceptionDriverInstalled() bool {
 	return true
 }
 
-func (p *windowsPlatform) virtualHIDDriverInstalled() bool {
-	key, err := registry.OpenKey(
-		registry.LOCAL_MACHINE,
-		`SYSTEM\CurrentControlSet\Services\libvirtualhid_broker`,
-		registry.QUERY_VALUE,
-	)
-	if err != nil {
-		return false
-	}
-	_ = key.Close()
-	return true
-}
-
 func (p *windowsPlatform) KeyboardBackendStatus() KeyboardBackendStatus {
 	status := KeyboardBackendStatus{
-		VirtualHIDDriverInstalled:  p.virtualHIDDriverInstalled(),
 		InterceptionDriverInstalled: p.interceptionDriverInstalled(),
 	}
 	p.outputMu.Lock()
-	status.VirtualHIDActive = p.virtualHIDBackend != nil
 	status.InterceptionActive = p.interceptionActive && p.interceptionBackend != nil
 	p.outputMu.Unlock()
 	return status
 }
 
-func (p *windowsPlatform) OpenVirtualHIDControl() error {
-	programFiles := os.Getenv("ProgramFiles")
-	if programFiles == "" {
-		programFiles = `C:\Program Files`
-	}
-	controlPath := filepath.Join(programFiles, "libvirtualhid", "tools", "windows", "virtualhid_control.exe")
-	info, err := os.Stat(controlPath)
-	if err != nil {
-		return fmt.Errorf("Virtual HID Control was not found at %s; install the official driver package first", controlPath)
-	}
-	if !info.Mode().IsRegular() {
-		return fmt.Errorf("Virtual HID Control is not a regular file: %s", controlPath)
-	}
-
-	command := exec.Command(controlPath)
-	command.Dir = filepath.Dir(controlPath)
-	if err := command.Start(); err != nil {
-		return fmt.Errorf("launch Virtual HID Control: %w", err)
-	}
-	if err := command.Process.Release(); err != nil {
-		return fmt.Errorf("release Virtual HID Control process handle: %w", err)
-	}
-	return nil
-}
-
 func (p *windowsPlatform) SetKeyboardBackend(backend string) error {
 	backend = normalizeKeyboardBackend(backend)
-
 	p.outputMu.Lock()
 	defer p.outputMu.Unlock()
-
 	p.keyboardBackend = backend
 
 	switch backend {
 	case "winapi":
 		var closeErr error
-		if p.virtualHIDBackend != nil {
-			closeErr = errors.Join(closeErr, p.virtualHIDBackend.Close())
-			p.virtualHIDBackend = nil
-		}
 		if p.interceptionBackend != nil {
 			closeErr = errors.Join(closeErr, p.interceptionBackend.Close())
 			p.interceptionBackend = nil
 		}
 		p.interceptionActive = false
 		return closeErr
-
 	case "interception":
-		if p.virtualHIDBackend != nil {
-			if err := p.virtualHIDBackend.Close(); err != nil {
-				p.virtualHIDBackend = nil
-				return fmt.Errorf("close Virtual HID keyboard: %w", err)
-			}
-			p.virtualHIDBackend = nil
-		}
 		if p.interceptionActive && p.interceptionBackend != nil {
 			return nil
 		}
@@ -312,36 +255,6 @@ func (p *windowsPlatform) SetKeyboardBackend(backend string) error {
 		}
 		p.interceptionBackend = backendInstance
 		p.interceptionActive = true
-		return nil
-
-	case "virtualhid":
-		if p.interceptionBackend != nil {
-			if err := p.interceptionBackend.Close(); err != nil {
-				p.interceptionBackend = nil
-				p.interceptionActive = false
-				return fmt.Errorf("close Interception keyboard: %w", err)
-			}
-			p.interceptionBackend = nil
-		}
-		p.interceptionActive = false
-		if p.virtualHIDBackend != nil {
-			return nil
-		}
-		if !p.virtualHIDDriverInstalled() {
-			return fmt.Errorf("libvirtualhid driver/broker is not installed; use Install driver in keyboard settings")
-		}
-		if err := extractVirtualHIDLicenseNotices(p.service.dataDir); err != nil {
-			return err
-		}
-		dllPath, err := p.findVirtualHIDBridgeDLL()
-		if err != nil {
-			return err
-		}
-		backendInstance, err := newVirtualHIDKeyboardBackend(dllPath)
-		if err != nil {
-			return fmt.Errorf("initialize libvirtualhid keyboard: %w", err)
-		}
-		p.virtualHIDBackend = backendInstance
 		return nil
 	default:
 		return fmt.Errorf("unsupported keyboard backend %q", backend)
@@ -862,12 +775,6 @@ func (p *windowsPlatform) TypeText(text string, delay time.Duration) error {
 	defer p.outputMu.Unlock()
 
 	switch p.keyboardBackend {
-	case "virtualhid":
-		if p.virtualHIDBackend == nil {
-			return fmt.Errorf("Virtual HID is selected but its keyboard is unavailable; install the driver and activate a valid machine license")
-		}
-		return sendVirtualHIDText(p.virtualHIDBackend, text, delay)
-
 	case "interception":
 		if !p.interceptionActive || p.interceptionBackend == nil {
 			return fmt.Errorf("Interception is selected but its driver is unavailable; install the driver and restart Windows if requested")
@@ -1026,24 +933,6 @@ func (p *windowsPlatform) SendKey(key string) error {
 	defer p.outputMu.Unlock()
 
 	switch p.keyboardBackend {
-	case "virtualhid":
-		if p.virtualHIDBackend == nil {
-			return fmt.Errorf("Virtual HID is selected but its keyboard is unavailable; install the driver and activate a valid machine license")
-		}
-		var (
-			strokes []uint16
-			err error
-		)
-		if runes := []rune(key); len(runes) == 1 {
-			strokes, err = interceptionStrokesForRune(runes[0])
-		} else {
-			strokes, err = interceptionStrokesForKey(key)
-		}
-		if err != nil {
-			return err
-		}
-		return sendVirtualHIDStrokes(p.virtualHIDBackend, strokes, 50*time.Millisecond, 50*time.Millisecond)
-
 	case "interception":
 		if !p.interceptionActive || p.interceptionBackend == nil {
 			return fmt.Errorf("Interception is selected but its driver is unavailable; install the driver and restart Windows if requested")

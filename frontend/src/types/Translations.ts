@@ -183,13 +183,10 @@ export interface KeyboardBackendSettings {
   description: string;
   winapi: string;
   interception: string;
-  virtualHID: string;
   installDriver: string;
   installing: string;
   installed: string;
   notInstalled: string;
-  virtualHIDLicense: string;
-  openControl: string;
   restartNote: string;
 }
 

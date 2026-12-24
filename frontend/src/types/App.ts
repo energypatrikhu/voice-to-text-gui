@@ -1,6 +1,4 @@
 export interface KeyboardBackendStatus {
-  virtualHIDDriverInstalled: boolean;
-  virtualHIDActive: boolean;
   interceptionDriverInstalled: boolean;
   interceptionActive: boolean;
 }

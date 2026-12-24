@@ -6,8 +6,6 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"io"
 	"net/http"
@@ -23,10 +21,6 @@ import (
 )
 
 const (
-	libVirtualHIDDriverURL  = "https://github.com/LizardByte/libvirtualhid/releases/download/v2026.1224.1439.56/libvirtualhid-Windows-AMD64-driver-installer.msi"
-	libVirtualHIDDriverSHA  = "8d76dd562e7bbdd83dc3c7fc09d3a489209d5c16050de3ab55f9a3887cd2a40f"
-	libVirtualHIDDriverSize = int64(3186688)
-
 	interceptionReleaseURL  = "https://github.com/oblitum/Interception/releases/download/v1.0.1/Interception.zip"
 	interceptionReleaseSize = int64(389119)
 )
@@ -53,69 +47,11 @@ var shellExecuteExProc = windows.NewLazySystemDLL("shell32.dll").NewProc("ShellE
 
 func (p *windowsPlatform) InstallKeyboardBackendDriver(backend string) error {
 	switch backend {
-	case "virtualhid":
-		return p.installVirtualHIDDriver()
 	case "interception":
 		return p.installInterceptionDriver()
 	default:
 		return fmt.Errorf("driver installation is not supported for keyboard backend %q", backend)
 	}
-}
-
-func (p *windowsPlatform) installVirtualHIDDriver() error {
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
-	defer cancel()
-
-	packageBytes, err := downloadInstallerAsset(ctx, libVirtualHIDDriverURL, libVirtualHIDDriverSize, 16<<20)
-	if err != nil {
-		return fmt.Errorf("download libvirtualhid Windows driver: %w", err)
-	}
-	digest := sha256.Sum256(packageBytes)
-	actualSHA := hex.EncodeToString(digest[:])
-	if actualSHA != libVirtualHIDDriverSHA {
-		return fmt.Errorf("libvirtualhid driver package SHA-256 mismatch (expected %s, got %s)", libVirtualHIDDriverSHA, actualSHA)
-	}
-
-	tempDir, err := os.MkdirTemp(p.service.dataDir, "libvirtualhid-driver-*")
-	if err != nil {
-		return fmt.Errorf("create temporary libvirtualhid installer directory: %w", err)
-	}
-	defer os.RemoveAll(tempDir)
-
-	msiPath := filepath.Join(tempDir, "libvirtualhid-driver.msi")
-	if err := os.WriteFile(msiPath, packageBytes, 0o600); err != nil {
-		return fmt.Errorf("save libvirtualhid driver installer: %w", err)
-	}
-
-	arguments := "/i \"" + strings.ReplaceAll(msiPath, "\"", "\"\"") + "\""
-	systemRoot := os.Getenv("SystemRoot")
-	if systemRoot == "" {
-		systemRoot = `C:\Windows`
-	}
-	msiexecPath := filepath.Join(systemRoot, "System32", "msiexec.exe")
-	if _, err := os.Stat(msiexecPath); err != nil {
-		return fmt.Errorf("Windows Installer was not found at %s: %w", msiexecPath, err)
-	}
-	exitCode, err := runElevatedInstaller(msiexecPath, arguments, tempDir)
-	if err != nil {
-		return fmt.Errorf("libvirtualhid driver installation was not completed: %w", err)
-	}
-	if !p.virtualHIDDriverInstalled() {
-		return fmt.Errorf("the MSI completed, but the libvirtualhid_broker service was not registered")
-	}
-
-	p.service.log("libvirtualhid Windows driver installer completed", "Info", false)
-	if exitCode == 3010 {
-		p.service.log("Windows requires a restart to complete libvirtualhid installation.", "Warning", false)
-	}
-	if normalizeKeyboardBackend(nestedMap(p.service.configSnapshot(), "others")["keyboardBackend"]) == "virtualhid" {
-		if err := p.SetKeyboardBackend("virtualhid"); err != nil {
-			// The driver may be installed successfully while its separate
-			// machine-license activation is still pending.
-			p.service.log("libvirtualhid driver is installed, but the keyboard is not ready yet: "+err.Error(), "Warning", false)
-		}
-	}
-	return nil
 }
 
 func (p *windowsPlatform) installInterceptionDriver() error {
