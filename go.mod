@@ -1,8 +1,8 @@
 module github.com/energypatrikhu/voice-to-text-gui
 
-go 1.26.0
+go 1.27.0
 
-toolchain go1.26.10
+toolchain go1.27.5
 
 require (
 	github.com/ebitengine/purego v0.11.3

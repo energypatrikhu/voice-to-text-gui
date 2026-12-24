@@ -20,7 +20,6 @@ $whisperModelRevision = "329967f"
 
 $interceptionArchivePath = Join-Path $cacheRoot "interception-runtime.zip"
 $interceptionVersionPath = Join-Path $cacheRoot "interception-version.txt"
-$interceptionPath = Join-Path $cacheRoot "interception.dll"
 $interceptionInstallerPath = Join-Path $cacheRoot "install-interception.exe"
 
 $whisperArchivePath = Join-Path $cacheRoot "whisper-runtime.zip"
@@ -357,24 +356,14 @@ function Ensure-InterceptionAssets {
     Add-Type -AssemblyName System.IO.Compression
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $archive = [System.IO.Compression.ZipFile]::OpenRead($interceptionArchivePath)
-    $temporaryDLL = $interceptionPath + ".tmp"
     $temporaryInstaller = $interceptionInstallerPath + ".tmp"
     try {
-        $dllEntries = @(
-            $archive.Entries | Where-Object {
-                $_.FullName.Replace("\", "/") -match '(?i)(^|/)(x64|amd64)/interception\.dll$'
-            }
-        )
-        if ($dllEntries.Count -ne 1) {
-            throw "Interception $($release.tag_name) must contain exactly one x64 interception.dll; found $($dllEntries.Count)."
-        }
-
-        # The release ZIP may include an extra top-level folder. Match the
-        # installer by its known command-line installer directory and filename.
+        # The Interception C API is compiled into the executable from the
+        # vendored upstream source. Extract only its matching driver installer.
         $installerEntryPattern = '(?i)(^|/)command line installer/install-interception\.exe$'
         $installerEntries = @(
             $archive.Entries | Where-Object {
-                $_.FullName.Replace("\", "/") -match $installerEntryPattern
+                $_.FullName.Replace("\\", "/") -match $installerEntryPattern
             }
         )
         if ($installerEntries.Count -ne 1) {
@@ -389,16 +378,13 @@ function Ensure-InterceptionAssets {
             throw "The Interception $($release.tag_name) command line installer has an invalid size: $($installerEntries[0].Length) bytes."
         }
 
-        Copy-ZipEntryToFile $dllEntries[0] $temporaryDLL
         Copy-ZipEntryToFile $installerEntries[0] $temporaryInstaller
-        Move-Item -LiteralPath $temporaryDLL -Destination $interceptionPath -Force
         Move-Item -LiteralPath $temporaryInstaller -Destination $interceptionInstallerPath -Force
         [System.IO.File]::WriteAllText($interceptionVersionPath, $version, $utf8NoBom)
-        Write-Host "Cached verified Interception $($release.tag_name) DLL and matching driver installer."
+        Write-Host "Cached verified Interception $($release.tag_name) command-line driver installer."
     }
     finally {
         $archive.Dispose()
-        Remove-Item -LiteralPath $temporaryDLL -Force -ErrorAction SilentlyContinue
         Remove-Item -LiteralPath $temporaryInstaller -Force -ErrorAction SilentlyContinue
     }
 }
@@ -461,6 +447,7 @@ function Ensure-WhisperRuntime {
 }
 
 New-Item -ItemType Directory -Force -Path $cacheRoot | Out-Null
+Remove-Item -LiteralPath (Join-Path $cacheRoot "interception.dll") -Force -ErrorAction SilentlyContinue
 
 # Check pinned versions during build/runtime preparation, never in the app.
 Show-PinnedReleaseUpdateStatus "li-ruijie" "whisper-cpp-win-vulkan" $WhisperVersion
@@ -473,7 +460,6 @@ Ensure-InterceptionAssets
 Ensure-WhisperRuntime
 
 foreach ($requiredPath in @(
-    $interceptionPath,
     $interceptionInstallerPath,
     $interceptionVersionPath,
     $whisperArchivePath,

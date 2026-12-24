@@ -51,7 +51,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v6
         with:
-          go-version: "1.26.10"
+          go-version: "1.27.5"
           check-latest: true
 
       - name: Set up Bun
@@ -86,8 +86,9 @@ jobs:
         run: bun run check
         working-directory: frontend
 
-      - name: Test Go packages
-        run: go test ./...
+      - name: Test Go packages (MSVC Clang CGo)
+        shell: powershell
+        run: ./scripts/with-cgo.ps1 -Command "go test ./..."
 
       - name: Install Wails 3 CLI
         run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
@@ -99,10 +100,11 @@ jobs:
         run: |
           wails3 generate syso -arch amd64 -icon build/windows/icon.ico -manifest build/windows/wails.exe.manifest -out backend/wails_windows_amd64.syso
 
-      - name: Build Wails application
+      - name: Build Wails application (MSVC Clang CGo)
+        shell: powershell
         run: |
           New-Item -ItemType Directory -Force bin | Out-Null
-          go build -tags production -trimpath -buildvcs=false -ldflags="-w -s -H windowsgui" -o bin/voice-to-text.exe ./backend
+          ./scripts/with-cgo.ps1 -Command "go build -tags production -trimpath -buildvcs=false -ldflags='-w -s -H windowsgui -extldflags=-fuse-ld=lld' -o bin/voice-to-text.exe ./backend"
 
       - name: Upload Windows build
         uses: actions/upload-artifact@v7.0.2

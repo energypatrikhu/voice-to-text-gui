@@ -50,7 +50,7 @@ The pinned Interception v1.0.1 and Whisper v1.9.6 archives use direct GitHub rel
 
 Sherpa-ONNX TTS remains pinned to v1.13.8 because newer 2.x releases changed the Piper VITS espeak-ng data_dir path used by the current voice integration.
 
-The task dev command generates a development resource file using build/windows/wails-dev.manifest (asInvoker) before starting Wails. This prevents Windows error 740 when Wails invokes go run ./backend. It does not change the release manifest. To test Interception from development mode, start the terminal elevated.
+The task dev command generates a development resource file using build/windows/wails-dev.manifest (asInvoker) before starting Wails. This prevents Windows error 740 when Wails invokes go run ./backend. It does not change the release manifest. Interception is compiled from its upstream C source using cgo, so Windows development and build commands use Go 1.27.5 with Visual Studio C++ Build Tools, the MSVC-targeted Clang tools, LLD, and the Windows SDK. The task dev/test/build commands locate and configure that toolchain automatically. To test Interception from development mode, start the terminal elevated.
 
 The Wails development configuration starts the frontend dev server, builds static assets into backend/frontend/dist, and runs the Go application from the repository root.
 
@@ -71,15 +71,16 @@ Frontend checks:
     bun run check
     Pop-Location
 
-Go tests:
+Go tests (Windows):
 
-    # Prepare the embedded Windows-only assets first when testing on Windows.
     powershell -NoProfile -ExecutionPolicy Bypass -File scripts/prepare-native-runtime.ps1
-    go test ./...
+    task test
+
+The cgo wrapper requires Visual Studio C++ Build Tools with the **C++ Clang tools** and Windows SDK. The required Go version is 1.27.5. The task commands locate the Visual Studio installation, initialize its x64 developer environment, set `CC=clang` and `CGO_ENABLED=1`, and use LLD for external linking.
 
 ## Interception keyboard output
 
-The Interception output backend communicates with the installed kernel driver through its device objects and the same buffered IOCTL protocol used by the upstream user-mode API; it does not require interception.dll at runtime. The application embeds the matching upstream command-line driver installer and version, and can launch that installer with administrator approval when requested. The required LGPL-3.0 license notice remains in backend/resources/licenses/Interception-LGPL-3.0.txt.
+The Interception output backend compiles the upstream `library/interception.c` and `library/interception.h` from revision `39eecbbc46a52e0402f783b872ef62b0254a896a` into the executable using cgo. The Go layer creates an upstream `InterceptionContext`, selects a keyboard by hardware ID, and sends `InterceptionKeyStroke` structures through `interception_send()`; it does not issue Interception IOCTLs itself and does not load `interception.dll`. The app downloads and embeds only the matching command-line driver installer and version. The C API source, header, upstream notice, LGPL-3.0 text, and GPL-3.0 text are in `backend/native/interception` and `backend/resources/licenses`.
 
 ## Speech engines and models
 

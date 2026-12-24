@@ -24,8 +24,6 @@ dev_mode:
       type: once
     - cmd: cd frontend && bun run dev:frontend
       type: background
-    - cmd: go mod tidy
-      type: blocking
     - cmd: cd frontend && bun run build:frontend
       type: blocking
     - cmd: go run ./backend

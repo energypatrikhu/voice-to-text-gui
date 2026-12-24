@@ -6,7 +6,7 @@ tasks:
     deps: [icons, native-runtime]
     cmds:
       - wails3 generate syso -arch amd64 -icon build/windows/icon.ico -manifest build/windows/wails-dev.manifest -out backend/wails_windows_amd64.syso
-      - wails3 dev -config ./build/config.yml -port 9245
+      - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/with-cgo.ps1 -Command "wails3 dev -config ./build/config.yml -port 9245"
 
   install:
     desc: Install frontend dependencies
@@ -47,4 +47,9 @@ tasks:
       - wails3 generate syso -arch amd64 -icon build/windows/icon.ico -manifest build/windows/wails.exe.manifest -out backend/wails_windows_amd64.syso
       - cmd: mkdir bin 2>NUL
         platforms: [windows]
-      - go build -tags production -trimpath -buildvcs=false -ldflags="-w -s -H windowsgui" -o bin/voice-to-text.exe ./backend
+      - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/with-cgo.ps1 -Command "go build -tags production -trimpath -buildvcs=false -ldflags='-w -s -H windowsgui -extldflags=-fuse-ld=lld' -o bin/voice-to-text.exe ./backend"
+
+  test:
+    desc: Run Go tests with the upstream Interception C API enabled
+    cmds:
+      - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/with-cgo.ps1 -Command "go test ./..."
