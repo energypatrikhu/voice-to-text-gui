@@ -39,9 +39,9 @@
             <th>{$translations.settings.windowAllowList.windows.table.title}</th
             >
           {/if}
+          <th aria-hidden="true"></th>
         </tr>
       </thead>
-      <div class="absolute w-full h-[1px] left-0 bg-neutral-500"></div>
       <tbody class="small-scrollbar">
         {#each items as item, index}
           <tr>
@@ -79,7 +79,6 @@
               </div>
             </td>
           </tr>
-          <div class="w-full h-[1px] left-0 bg-neutral-700"></div>
         {/each}
       </tbody>
     </table>
@@ -119,8 +118,16 @@
     @apply w-fit px-0 flex;
   }
 
+  thead tr {
+    @apply border-b border-neutral-500;
+  }
+
   tbody {
     @apply h-64 block overflow-y-scroll;
+  }
+
+  tbody tr {
+    @apply border-b border-neutral-700;
   }
 
   thead,
