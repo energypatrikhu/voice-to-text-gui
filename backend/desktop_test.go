@@ -35,8 +35,8 @@ func TestNormalizeTextInputMode(t *testing.T) {
 	}{
 		{name: "typed", value: "typed", want: "typed"},
 		{name: "pasted", value: "pasted", want: "pasted"},
-		{name: "unknown", value: "unknown", want: "typed"},
-		{name: "unset", value: nil, want: "typed"},
+		{name: "unknown", value: "unknown", want: "pasted"},
+		{name: "unset", value: nil, want: "pasted"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -47,10 +47,13 @@ func TestNormalizeTextInputMode(t *testing.T) {
 	}
 }
 
-func TestDefaultConfigUsesTypedTextMode(t *testing.T) {
+func TestDefaultConfigUsesPastedTextMode(t *testing.T) {
 	output := nestedMap(defaultConfig(), "output")
-	if got := normalizeTextInputMode(output["textMode"]); got != "typed" {
-		t.Fatalf("default output text mode = %q, want typed", got)
+	if got := normalizeTextInputMode(output["textMode"]); got != "pasted" {
+		t.Fatalf("default output text mode = %q, want pasted", got)
+	}
+	if _, exists := output["partial"]; exists {
+		t.Fatal("removed partial output option remains in the default config")
 	}
 }
 
@@ -80,10 +83,11 @@ func TestKeyboardTimingDefaultsAndClamps(t *testing.T) {
 	}
 }
 
-func TestLegacyOutputCleanupPreservesTypingDelay(t *testing.T) {
+func TestLegacyOutputCleanupRemovesObsoleteOptions(t *testing.T) {
 	config := defaultConfig()
 	output := nestedMap(config, "output")
 	output["animated"] = true
+	output["partial"] = true
 	output["typingDelay"] = 42
 	config["output"] = output
 
@@ -93,8 +97,10 @@ func TestLegacyOutputCleanupPreservesTypingDelay(t *testing.T) {
 	if got := numberValue(output["typingDelay"], -1); got != 42 {
 		t.Fatalf("typing delay was removed or changed: %v", got)
 	}
-	if _, exists := output["animated"]; exists {
-		t.Fatal("obsolete animated option was not removed")
+	for _, key := range []string{"animated", "partial"} {
+		if _, exists := output[key]; exists {
+			t.Fatalf("obsolete output option %q was not removed", key)
+		}
 	}
 }
 
@@ -242,6 +248,26 @@ func TestNormalizeTranscriptOutput(t *testing.T) {
 	}
 	if got := normalizeTranscriptOutput("/me ezt, hagyja", true); got != "/me ezt, hagyja" {
 		t.Fatalf("slash commands must not be modified = %q", got)
+	}
+}
+
+func TestMacroOutputTextInMTAConsoleMode(t *testing.T) {
+	tests := []struct {
+		name  string
+		macro Macro
+		mta   bool
+		want  string
+	}{
+		{name: "plain macro does not get say prefix", macro: Macro{Text: "hello world"}, mta: true, want: "hello world"},
+		{name: "explicit slash prefix is retained without slash", macro: Macro{Prefix: "/me", Text: "waves"}, mta: true, want: "me waves"},
+		{name: "non-MTA prefix is retained", macro: Macro{Prefix: "/me", Text: "waves"}, want: "/me waves"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := macroOutputText(test.macro, test.mta); got != test.want {
+				t.Fatalf("macroOutputText() = %q, want %q", got, test.want)
+			}
+		})
 	}
 }
 
