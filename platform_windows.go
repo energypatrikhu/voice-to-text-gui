@@ -63,10 +63,8 @@ var (
 	procSendInput = user32.NewProc("SendInput")
 	procVkKeyScanW = user32.NewProc("VkKeyScanW")
 	kernel32 = windows.NewLazySystemDLL("kernel32.dll")
-	procGetModuleHandleW = kernel32.NewProc("GetModuleHandleW")
 )
 
-type inputUnion struct { data [8]byte }
 type keyboardInput struct {
 	Type uint32
 	Vk uint16
@@ -317,10 +315,22 @@ func (p *windowsPlatform) SendKey(key string) error {
 	return sendKeyboardInputs([]keyboardInput{keyInput(vk,true),keyInput(vk,false)})
 }
 
+type winInput struct {
+	Type uint32
+	_ uint32
+	Data [32]byte
+}
+
 func sendKeyboardInputs(inputs []keyboardInput) error {
 	for _,input:=range inputs {
-		var sent uintptr
-		sent,_,_ = procSendInput.Call(1,uintptr(unsafe.Pointer(&input)),unsafe.Sizeof(input))
+		var native winInput
+		native.Type=1
+		binary.LittleEndian.PutUint16(native.Data[0:2],input.Vk)
+		binary.LittleEndian.PutUint16(native.Data[2:4],input.Scan)
+		binary.LittleEndian.PutUint32(native.Data[4:8],input.Flags)
+		binary.LittleEndian.PutUint32(native.Data[8:12],input.Time)
+		binary.LittleEndian.PutUint64(native.Data[16:24],uint64(input.Extra))
+		sent,_,_:=procSendInput.Call(1,uintptr(unsafe.Pointer(&native)),unsafe.Sizeof(native))
 		if sent!=1 { return syscall.GetLastError() }
 	}
 	return nil
@@ -346,13 +356,11 @@ func (p *windowsPlatform) Speak(text string) error {
 	if _,err:=os.Stat(bin);err!=nil { return fmt.Errorf("Sherpa-ONNX TTS executable missing: %s",bin) }
 	if _,err:=os.Stat(model);err!=nil { return fmt.Errorf("TTS voice model missing: %s",model) }
 	out:=filepath.Join(root,"feedback.wav")
-	cmd:=exec.Command(bin,"--vits-model",model,"--vits-tokens",tokens,"--vits-data-dir",data,"--output-wav",out,"--sid","0","--num-threads",fmt.Sprint(max(1,runtime.NumCPU()/2)),text)
+	cmd:=exec.Command(bin,"--vits-model",model,"--vits-tokens",tokens,"--vits-data-dir",data,"--output-wav",out,"--sid","0","--num-threads",fmt.Sprint(max(1,runtime.NumCPU()/2)),"--text",text)
 	var stderr bytes.Buffer;cmd.Stderr=&stderr
 	if err:=cmd.Run();err!=nil { return fmt.Errorf("Sherpa-ONNX TTS: %w: %s",err,stderr.String()) }
 	defer os.Remove(out)
-	// Playback is handled by the existing frontend audio element.
-	p.service.emitElectron("playAudio",map[string]any{"src":out,"volume":numberValue(nestedMap(nestedMap(config,"feedback"),"speech")["volume"],0.5)})
-	return nil
+	return playWAV(out,numberValue(nestedMap(nestedMap(config,"feedback"),"speech")["volume"],0.5))
 }
 
 func (p *windowsPlatform) ActiveWindowName() string {
@@ -360,9 +368,15 @@ func (p *windowsPlatform) ActiveWindowName() string {
 	if hwnd==0{return ""}
 	var pid uint32
 	procGetWindowThreadProcessId.Call(hwnd,uintptr(unsafe.Pointer(&pid)))
-	process,err:=os.FindProcess(int(pid));if err!=nil{return ""}
-	exe,err:=process.Executable()
-	if err==nil { return filepath.Base(exe) }
+	process,err:=windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION,false,pid)
+	if err==nil {
+		defer windows.CloseHandle(process)
+		buf:=make([]uint16,32768)
+		size:=uint32(len(buf))
+		if windows.QueryFullProcessImageName(process,0,&buf[0],&size)==nil {
+			return filepath.Base(windows.UTF16ToString(buf[:size]))
+		}
+	}
 	length,_,_:=procGetWindowTextLengthW.Call(hwnd)
 	if length==0{return ""}
 	buf:=make([]uint16,length+1)
@@ -397,4 +411,29 @@ func keyName(vk types.VKCode) string {
 	if vk>=vkNumpad0 && vk<=vkNumpad9 { return "numpad"+string(rune('0'+uint32(vk-vkNumpad0))) }
 	if vk>=vkF1 && vk<=vkF12 { return fmt.Sprintf("f%d",uint32(vk-vkF1)+1) }
 	return fmt.Sprintf("unknown[%d]",vk)
+}
+
+func playWAV(path string, volume float64) error {
+	data,err:=os.ReadFile(path)
+	if err!=nil{return err}
+	if len(data)<44 || string(data[:4])!="RIFF" || string(data[8:12])!="WAVE" {
+		return fmt.Errorf("unsupported TTS WAV output")
+	}
+	channels:=int(binary.LittleEndian.Uint16(data[22:24]))
+	rate:=int(binary.LittleEndian.Uint32(data[24:28]))
+	bits:=int(binary.LittleEndian.Uint16(data[34:36]))
+	if channels<1 || channels>2 || bits!=16 || string(data[36:40])!="data" {
+		return fmt.Errorf("expected 16-bit PCM WAV from Sherpa-ONNX")
+	}
+	pcm:=append([]byte(nil),data[44:]...)
+	for i:=0;i+1<len(pcm);i+=2 {
+		sample:=int16(binary.LittleEndian.Uint16(pcm[i:i+2]))
+		scaled:=int16(float64(sample)*max(0,min(1,volume)))
+		binary.LittleEndian.PutUint16(pcm[i:i+2],uint16(scaled))
+	}
+	stream,err:=wasapi.OpenPlayback("",wasapi.Config{Rate:rate,Channels:channels,Format:wasapi.S16})
+	if err!=nil{return err}
+	defer stream.Close()
+	if _,err:=stream.Write(pcm);err!=nil{return err}
+	return stream.Drain()
 }
