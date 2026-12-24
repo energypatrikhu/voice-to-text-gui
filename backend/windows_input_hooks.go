@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"runtime"
 	"syscall"
+	"sync"
 	"unsafe"
 )
 
@@ -63,6 +64,73 @@ type windowsInputHooks struct {
 	done     chan struct{}
 }
 
+type windowsInputEventKind uint8
+
+const (
+	windowsInputKeyboard windowsInputEventKind = iota
+	windowsInputMouse
+)
+
+type windowsInputEvent struct {
+	kind     windowsInputEventKind
+	keyboard keyboardHookEvent
+	mouse    mouseHookEvent
+}
+
+// windowsInputEventQueue is an unbounded FIFO shared by the low-level
+// keyboard and mouse hooks. The callbacks only append and signal; processing
+// happens on the platform worker goroutine. This preserves event order and
+// avoids silently dropping key-up events when a buffered channel fills.
+type windowsInputEventQueue struct {
+	mu     sync.Mutex
+	events []windowsInputEvent
+	head   int
+	wake   chan struct{}
+}
+
+func newWindowsInputEventQueue() *windowsInputEventQueue {
+	return &windowsInputEventQueue{wake: make(chan struct{}, 1)}
+}
+
+func (q *windowsInputEventQueue) push(event windowsInputEvent) {
+	if q == nil {
+		return
+	}
+	q.mu.Lock()
+	q.events = append(q.events, event)
+	q.mu.Unlock()
+
+	select {
+	case q.wake <- struct{}{}:
+	default:
+	}
+}
+
+func (q *windowsInputEventQueue) pop() (windowsInputEvent, bool) {
+	if q == nil {
+		return windowsInputEvent{}, false
+	}
+	q.mu.Lock()
+	defer q.mu.Unlock()
+
+	if q.head >= len(q.events) {
+		return windowsInputEvent{}, false
+	}
+	event := q.events[q.head]
+	q.events[q.head] = windowsInputEvent{}
+	q.head++
+
+	if q.head == len(q.events) {
+		q.events = q.events[:0]
+		q.head = 0
+	} else if q.head >= 1024 && q.head*2 >= len(q.events) {
+		remaining := copy(q.events, q.events[q.head:])
+		q.events = q.events[:remaining]
+		q.head = 0
+	}
+	return event, true
+}
+
 var (
 	hookUser32          = syscall.NewLazyDLL("user32.dll")
 	setWindowsHookExW   = hookUser32.NewProc("SetWindowsHookExW")
@@ -77,10 +145,13 @@ var (
 	getCurrentThreadID   = hookKernel32.NewProc("GetCurrentThreadId")
 )
 
-func startWindowsInputHooks(keys chan<- keyboardHookEvent, mice chan<- mouseHookEvent) (*windowsInputHooks, error) {
+func startWindowsInputHooks(events *windowsInputEventQueue) (*windowsInputHooks, error) {
+	if events == nil {
+		return nil, fmt.Errorf("Windows input event queue is nil")
+	}
 	ready := make(chan error, 1)
 	hooks := &windowsInputHooks{done: make(chan struct{})}
-	go hooks.run(keys, mice, ready)
+	go hooks.run(events, ready)
 	if err := <-ready; err != nil {
 		<-hooks.done
 		return nil, err
@@ -88,7 +159,7 @@ func startWindowsInputHooks(keys chan<- keyboardHookEvent, mice chan<- mouseHook
 	return hooks, nil
 }
 
-func (h *windowsInputHooks) run(keys chan<- keyboardHookEvent, mice chan<- mouseHookEvent, ready chan<- error) {
+func (h *windowsInputHooks) run(events *windowsInputEventQueue, ready chan<- error) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	defer close(h.done)
@@ -108,10 +179,12 @@ func (h *windowsInputHooks) run(keys chan<- keyboardHookEvent, mice chan<- mouse
 				if isApplicationSyntheticInput(event.Extra) {
 					break
 				}
-				select {
-				case keys <- keyboardHookEvent{VKCode: event.VKCode, ScanCode: event.ScanCode, Message: uint32(wParam)}:
-				default:
-				}
+				events.push(windowsInputEvent{
+					kind: windowsInputKeyboard,
+					keyboard: keyboardHookEvent{
+						VKCode: event.VKCode, ScanCode: event.ScanCode, Message: uint32(wParam),
+					},
+				})
 			}
 		}
 		result, _, _ := callNextHookEx.Call(0, code, wParam, lParam)
@@ -122,10 +195,10 @@ func (h *windowsInputHooks) run(keys chan<- keyboardHookEvent, mice chan<- mouse
 			switch uint32(wParam) {
 			case 0x0201, 0x0202, 0x0204, 0x0205, 0x0207, 0x0208, 0x020B, 0x020C:
 				event := (*lowLevelMouseEvent)(unsafe.Pointer(lParam))
-				select {
-				case mice <- mouseHookEvent{Message: uint32(wParam), MouseData: event.MouseData}:
-				default:
-				}
+				events.push(windowsInputEvent{
+					kind: windowsInputMouse,
+					mouse: mouseHookEvent{Message: uint32(wParam), MouseData: event.MouseData},
+				})
 			}
 		}
 		result, _, _ := callNextHookEx.Call(0, code, wParam, lParam)

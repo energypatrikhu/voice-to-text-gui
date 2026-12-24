@@ -94,8 +94,7 @@ type windowsPlatform struct {
 	shortcutCapture        bool
 	shortcutCaptureKeys    map[string]bool
 	cancel            context.CancelFunc
-	keys             chan keyboardHookEvent
-	mice             chan mouseHookEvent
+	inputEvents      *windowsInputEventQueue
 	hooks            *windowsInputHooks
 	pressed          map[string]bool
 	active           bool
@@ -131,17 +130,18 @@ func (p *windowsPlatform) Start() error {
 		return nil
 	}
 	p.active = true
-	p.keys = make(chan keyboardHookEvent, 4096)
-	p.mice = make(chan mouseHookEvent, 1024)
+	inputEvents := newWindowsInputEventQueue()
+	p.inputEvents = inputEvents
 	ctx, cancel := context.WithCancel(context.Background())
 	p.cancel = cancel
 	p.mu.Unlock()
 
-	hooks, err := startWindowsInputHooks(p.keys, p.mice)
+	hooks, err := startWindowsInputHooks(inputEvents)
 	if err != nil {
 		cancel()
 		p.mu.Lock()
 		p.active = false
+		p.inputEvents = nil
 		p.cancel = nil
 		p.mu.Unlock()
 		return fmt.Errorf("install global keyboard/mouse hooks: %w", err)
@@ -150,7 +150,7 @@ func (p *windowsPlatform) Start() error {
 	p.mu.Lock()
 	p.hooks = hooks
 	p.mu.Unlock()
-	go p.inputLoop(ctx)
+	go p.inputLoop(ctx, inputEvents)
 
 	others := nestedMap(p.service.configSnapshot(), "others")
 	backend := normalizeKeyboardBackend(others["keyboardBackend"])
@@ -171,6 +171,7 @@ func (p *windowsPlatform) Close() {
 	cancel := p.cancel
 	hooks := p.hooks
 	p.active = false
+	p.inputEvents = nil
 	p.hooks = nil
 	p.cancel = nil
 	p.mu.Unlock()
@@ -299,7 +300,7 @@ func (p *windowsPlatform) findInterceptionDLL() (string, error) {
 }
 
 
-func (p *windowsPlatform) inputLoop(ctx context.Context) {
+func (p *windowsPlatform) inputLoop(ctx context.Context, events *windowsInputEventQueue) {
 	var wasMatched bool
 	var autoReleaseTimer *time.Timer
 
@@ -310,18 +311,27 @@ func (p *windowsPlatform) inputLoop(ctx context.Context) {
 				autoReleaseTimer.Stop()
 			}
 			return
-		case event := <-p.keys:
-			key := keyName(event.VKCode, event.ScanCode)
-			switch event.Message {
-			case wmKeyDown, wmSysKeyDown:
-				p.handleInput(key, true, &wasMatched, &autoReleaseTimer)
-			case wmKeyUp, wmSysKeyUp:
-				p.handleInput(key, false, &wasMatched, &autoReleaseTimer)
-			}
-		case event := <-p.mice:
-			key, down, ok := mouseKey(event)
-			if ok {
-				p.handleInput(key, down, &wasMatched, &autoReleaseTimer)
+		case <-events.wake:
+			for {
+				event, ok := events.pop()
+				if !ok {
+					break
+				}
+				switch event.kind {
+				case windowsInputKeyboard:
+					key := keyName(event.keyboard.VKCode, event.keyboard.ScanCode)
+					switch event.keyboard.Message {
+					case wmKeyDown, wmSysKeyDown:
+						p.handleInput(key, true, &wasMatched, &autoReleaseTimer)
+					case wmKeyUp, wmSysKeyUp:
+						p.handleInput(key, false, &wasMatched, &autoReleaseTimer)
+					}
+				case windowsInputMouse:
+					key, down, ok := mouseKey(event.mouse)
+					if ok {
+						p.handleInput(key, down, &wasMatched, &autoReleaseTimer)
+					}
+				}
 			}
 		}
 	}
