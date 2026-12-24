@@ -47,6 +47,17 @@ type BootstrapData struct {
 	InterceptionDriverInstalled bool           "json:\"interceptionDriverInstalled\""
 }
 
+type BootstrapData struct {
+	Config                      map[string]any "json:\"config\""
+	Macros                      []Macro        "json:\"macros\""
+	Translations                map[string]any "json:\"translations\""
+	AppVersion                  string         "json:\"appVersion\""
+	WailsVersion                string         "json:\"wailsVersion\""
+	StartupDate                 string         "json:\"startupDate\""
+	Mode                        string         "json:\"mode\""
+	InterceptionDriverInstalled bool           "json:\"interceptionDriverInstalled\""
+}
+
 type DesktopService struct {
 	mu sync.RWMutex
 
