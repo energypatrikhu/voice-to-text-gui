@@ -30,9 +30,35 @@ function Test-CMakeVersion {
         return $false
     }
 
-    $versionLine = & $Executable --version 2>$null | Select-Object -First 1
-    if ($LASTEXITCODE -ne 0) {
+    try {
+        $startInfo = New-Object System.Diagnostics.ProcessStartInfo
+        $startInfo.FileName = $Executable
+        $startInfo.Arguments = "--version"
+        $startInfo.UseShellExecute = $false
+        $startInfo.CreateNoWindow = $true
+        $startInfo.RedirectStandardOutput = $true
+        $startInfo.RedirectStandardError = $true
+
+        $process = New-Object System.Diagnostics.Process
+        $process.StartInfo = $startInfo
+        if (-not $process.Start()) {
+            return $false
+        }
+
+        $versionOutput = $process.StandardOutput.ReadToEnd()
+        $process.WaitForExit()
+        if ($process.ExitCode -ne 0) {
+            return $false
+        }
+        $versionLine = ($versionOutput -split "\r?\n" | Select-Object -First 1)
+    }
+    catch {
         return $false
+    }
+    finally {
+        if ($null -ne $process) {
+            $process.Dispose()
+        }
     }
 
     $match = [regex]::Match([string]$versionLine, "^cmake version (?<version>\d+\.\d+(?:\.\d+)?)")
