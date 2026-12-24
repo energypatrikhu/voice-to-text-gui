@@ -210,14 +210,24 @@ function Ensure-InterceptionAssets {
             throw "Interception $($release.tag_name) must contain exactly one x64 interception.dll; found $($dllEntries.Count)."
         }
 
-        $installerEntryName = "command line installer/install-interception.exe"
+        # The release ZIP may include an extra top-level folder. Match the
+        # installer by its known command-line installer directory and filename.
+        $installerEntryPattern = '(?i)(^|/)command line installer/install-interception\.exe$'
         $installerEntries = @(
             $archive.Entries | Where-Object {
-                $_.FullName.Replace("\", "/").TrimStart("./") -ieq $installerEntryName
+                $_.FullName.Replace("\", "/") -match $installerEntryPattern
             }
         )
-        if ($installerEntries.Count -ne 1 -or $installerEntries[0].Length -le 0 -or $installerEntries[0].Length -gt 8MB) {
-            throw "Interception $($release.tag_name) does not contain a valid '$installerEntryName' entry."
+        if ($installerEntries.Count -ne 1) {
+            $installerCandidates = @(
+                $archive.Entries | Where-Object {
+                    [System.IO.Path]::GetFileName($_.FullName) -ieq "install-interception.exe"
+                } | ForEach-Object { $_.FullName }
+            )
+            throw "Interception $($release.tag_name) must contain exactly one command line installer. Installer candidates: $($installerCandidates -join '; ')"
+        }
+        if ($installerEntries[0].Length -le 0 -or $installerEntries[0].Length -gt 32MB) {
+            throw "The Interception $($release.tag_name) command line installer has an invalid size: $($installerEntries[0].Length) bytes."
         }
 
         Copy-ZipEntryToFile $dllEntries[0] $temporaryDLL
