@@ -3,10 +3,8 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/binary"
-	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -266,14 +264,8 @@ func (p *windowsPlatform) SetKeyboardBackend(backend string) error {
 			p.keyboardBackendError = err.Error()
 			return err
 		}
-		dllPath, err := p.findInterceptionDLL()
+		backendInstance, err := newInterceptionKeyboardBackend()
 		if err != nil {
-			p.keyboardBackendError = err.Error()
-			return err
-		}
-		backendInstance, err := newInterceptionKeyboardBackend(dllPath)
-		if err != nil {
-			err = fmt.Errorf("initialize Interception through %s: %w", dllPath, err)
 			p.keyboardBackendError = err.Error()
 			return err
 		}
@@ -289,33 +281,6 @@ func (p *windowsPlatform) SetKeyboardBackend(backend string) error {
 		return err
 	}
 }
-
-func (p *windowsPlatform) findInterceptionDLL() (string, error) {
-	// The DLL is embedded in the executable. Extract it to the app's writable
-	// per-user runtime directory because the Interception package loads it by path.
-	dllPath := filepath.Join(p.service.dataDir, "runtime", "interception.dll")
-	if err := os.MkdirAll(filepath.Dir(dllPath), 0o700); err != nil {
-		return "", fmt.Errorf("create Interception runtime directory: %w", err)
-	}
-
-	if existing, err := os.ReadFile(dllPath); err == nil && bytes.Equal(existing, bundledInterceptionDLL) {
-		return filepath.Abs(dllPath)
-	}
-
-	tempPath := dllPath + ".tmp"
-	if err := os.WriteFile(tempPath, bundledInterceptionDLL, 0o600); err != nil {
-		return "", fmt.Errorf("extract bundled interception.dll: %w", err)
-	}
-	if err := os.Rename(tempPath, dllPath); err != nil {
-		_ = os.Remove(dllPath)
-		if retryErr := os.Rename(tempPath, dllPath); retryErr != nil {
-			_ = os.Remove(tempPath)
-			return "", fmt.Errorf("install bundled interception.dll: %w", errors.Join(err, retryErr))
-		}
-	}
-	return filepath.Abs(dllPath)
-}
-
 
 func (p *windowsPlatform) inputLoop(ctx context.Context, events *windowsInputEventQueue) {
 	var wasMatched bool

@@ -56,11 +56,11 @@ func (p *windowsPlatform) TypeText(text string, delay time.Duration) error {
 }
 
 func (p *windowsPlatform) typeTextInterception(text string, delay time.Duration) error {
-	mapper, err := newWindowsInterceptionKeyMapper()
+	typer, err := p.interceptionBackend.typer()
 	if err != nil {
-		return fmt.Errorf("resolve foreground keyboard layout: %w", err)
+		return err
 	}
-	return sendInterceptionText(p.interceptionBackend, text, delay, mapper)
+	return typer.Text(text, delay)
 }
 
 func (p *windowsPlatform) SendKey(key string) error {
@@ -72,15 +72,11 @@ func (p *windowsPlatform) SendKey(key string) error {
 		if !p.interceptionActive || p.interceptionBackend == nil {
 			return fmt.Errorf("Interception is selected but its driver is unavailable; install the driver and restart Windows if requested")
 		}
-		mapper, err := newWindowsInterceptionKeyMapper()
-		if err != nil {
-			return fmt.Errorf("resolve foreground keyboard layout: %w", err)
-		}
-		strokes, err := interceptionStrokesForKey(key, mapper)
+		typer, err := p.interceptionBackend.typer()
 		if err != nil {
 			return err
 		}
-		return p.interceptionBackend.SendStrokes(strokes)
+		return typer.Key(key)
 	case "winapi":
 		return p.sendInputKey(key)
 	default:
