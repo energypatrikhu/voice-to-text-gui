@@ -834,9 +834,6 @@ func sendUnicodeText(text string, delay time.Duration) error {
 	return nil
 }
 
-// sendInterceptionStrokes mirrors node-hardware: press every stroke in the
-// sequence, then release every stroke in the same order. Modifier sequences
-// therefore keep Shift/AltGr held while the character key is pressed.
 // waitInterceptionSync mirrors node-hardware's waitSync implementation.
 // The legacy sender busy-waits when the inter-character delay is zero; using
 // time.Sleep here yields the OS thread and changes the no-animation cadence.
@@ -846,6 +843,9 @@ func waitInterceptionSync(duration time.Duration) {
 	}
 }
 
+// sendInterceptionStrokes mirrors node-hardware: press every stroke in the
+// sequence, then release every stroke in the same order. Modifier sequences
+// therefore keep Shift/AltGr held while the character key is pressed.
 func sendInterceptionStrokes(strokes []uint16, delayAfterPress, delayAfterRelease time.Duration) error {
 	if len(strokes) == 0 {
 		return nil
