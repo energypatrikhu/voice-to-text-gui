@@ -111,7 +111,8 @@ if ($null -eq $cmakeExecutable) {
 
         New-Item -ItemType Directory -Force -Path $portableDirectory | Out-Null
         Write-Host "Extracting portable CMake $cmakeVersion..."
-        Expand-Archive -LiteralPath $archivePath -DestinationPath $portableDirectory -Force
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        [System.IO.Compression.ZipFile]::ExtractToDirectory($archivePath, $portableDirectory)
     }
 
     if (-not (Test-CMakeVersion -Executable $portableExecutable)) {
