@@ -13,7 +13,10 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-const sherpaASRSampleRate = 16000
+const (
+	sherpaASRSampleRate = 16000
+	sherpaASRLanguage = "Hungarian"
+)
 
 // sherpaASREngine owns one resident Sherpa-ONNX Qwen3-ASR offline recognizer.
 // Qwen3 is non-streaming: each push-to-talk recording is submitted as one
@@ -30,6 +33,7 @@ type sherpaASREngine struct {
 	decode            func(uintptr, uintptr)
 	getResult         func(uintptr) uintptr
 	destroyResult     func(uintptr)
+	setOption         func(uintptr, *byte, *byte)
 }
 
 func newSherpaASREngine(libraryPath, convFrontendPath, encoderPath, decoderPath, tokenizerDir string) (_ *sherpaASREngine, err error) {
@@ -73,6 +77,7 @@ func newSherpaASREngine(libraryPath, convFrontendPath, encoderPath, decoderPath,
 		{&engine.decode, "SherpaOnnxDecodeOfflineStream"},
 		{&engine.getResult, "SherpaOnnxGetOfflineStreamResult"},
 		{&engine.destroyResult, "SherpaOnnxDestroyOfflineRecognizerResult"},
+		{&engine.setOption, "SherpaOnnxOfflineStreamSetOption"},
 	} {
 		if err := bind(item.target, item.name); err != nil {
 			return nil, err
@@ -157,6 +162,14 @@ func (e *sherpaASREngine) Transcribe(samples []float32) (string, error) {
 		return "", fmt.Errorf("Sherpa-ONNX could not create an offline ASR stream")
 	}
 	defer e.destroyStream(stream)
+
+	// Qwen3-ASR otherwise performs language detection on every short clip.
+	// Force Hungarian so brief phrases are not misclassified as other languages.
+	languageKey := []byte("language\\x00")
+	languageValue := []byte(sherpaASRLanguage + "\\x00")
+	e.setOption(stream, &languageKey[0], &languageValue[0])
+	runtime.KeepAlive(languageKey)
+	runtime.KeepAlive(languageValue)
 
 	e.acceptWaveform(stream, sherpaASRSampleRate, &samples[0], int32(len(samples)))
 	runtime.KeepAlive(samples)

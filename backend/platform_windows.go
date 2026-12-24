@@ -728,7 +728,17 @@ func (p *windowsPlatform) TypeText(text string, delay time.Duration) error {
 		for _, character := range text {
 			strokes, err := interceptionStrokesForRune(character)
 			if err != nil {
-				return err
+				// Interception injects physical scan codes and cannot represent
+				// every Unicode character (for example Cyrillic output). Fall
+				// back to Windows Unicode input for that character only.
+				if unicodeErr := sendUnicodeRune(character, delay); unicodeErr != nil {
+					return errors.Join(
+						fmt.Errorf("Interception mapping failed: %w", err),
+						fmt.Errorf("Unicode SendInput fallback failed: %w", unicodeErr),
+					)
+				}
+				p.service.log(fmt.Sprintf("Used Unicode SendInput fallback for U+%04X", character), "Warning", false)
+				continue
 			}
 			if err := sendInterceptionStrokes(strokes, delay, delay); err != nil {
 				return err
@@ -737,19 +747,30 @@ func (p *windowsPlatform) TypeText(text string, delay time.Duration) error {
 		return nil
 	}
 
-	for _, r := range text {
-		for _, unit := range utf16.Encode([]rune{r}) {
-			inputs := []keyboardInput{
-				{Scan: unit, Flags: keyeventUnicode},
-				{Scan: unit, Flags: keyeventUnicode | keyeventKeyup},
-			}
-			if err := sendKeyboardInputs(inputs); err != nil {
-				return err
-			}
+	for _, character := range text {
+		if err := sendUnicodeRune(character, delay); err != nil {
+			return err
 		}
-		if delay > 0 {
-			time.Sleep(delay)
-		}
+	}
+	return nil
+}
+
+// sendUnicodeRune sends one Unicode scalar as a complete KEYEVENTF_UNICODE
+// sequence. UTF-16 surrogate pairs are submitted together for non-BMP text.
+func sendUnicodeRune(character rune, delay time.Duration) error {
+	units := utf16.Encode([]rune{character})
+	inputs := make([]keyboardInput, 0, len(units)*2)
+	for _, unit := range units {
+		inputs = append(inputs,
+			keyboardInput{Scan: unit, Flags: keyeventUnicode},
+			keyboardInput{Scan: unit, Flags: keyeventUnicode | keyeventKeyup},
+		)
+	}
+	if err := sendKeyboardInputs(inputs); err != nil {
+		return err
+	}
+	if delay > 0 {
+		time.Sleep(delay)
 	}
 	return nil
 }
