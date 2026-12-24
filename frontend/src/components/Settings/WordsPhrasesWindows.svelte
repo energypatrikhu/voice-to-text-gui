@@ -32,6 +32,8 @@
   $: removeLabel = itemName === "customWordsAndPhrases"
     ? $translations.settings.speechRecognition.customWordsAndPhrases.modal.titles["remove-item"]
     : $translations.settings.windowAllowList.windows.modal.titles["remove-item"];
+  $: selectedWindow = availableWindows.find((window) => window.executablePath === selectedWindowPath);
+  $: selectedWindowAlreadyAllowed = selectedWindow ? isWindowAlreadyAllowed(selectedWindow) : true;
 
   onMount(() => {
     if (itemName === "windows") void refreshAvailableWindows();
@@ -61,7 +63,11 @@
   function addWindowExecutable(executablePath: string) {
     const value = executablePath.trim();
     if (!value) return;
-    const exists = items.some((item) => item.toLowerCase() === value.toLowerCase());
+    const executableName = displayExecutable(value).toLowerCase();
+    const exists = items.some((item) =>
+      item.toLowerCase() === value.toLowerCase() ||
+      displayExecutable(item).toLowerCase() === executableName,
+    );
     if (!exists) items = [...items, value];
   }
 
@@ -136,7 +142,7 @@
         <Button
           class="list-add-button"
           type="button"
-          disabled={!selectedWindowPath || windowsLoading}
+          disabled={!selectedWindowPath || windowsLoading || selectedWindowAlreadyAllowed}
           on:click={addSelectedWindow}
         >
           {isHungarian ? "Ablak hozzáadása" : "Add window"}
