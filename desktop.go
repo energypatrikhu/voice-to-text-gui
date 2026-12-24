@@ -1,0 +1,808 @@
+package main
+
+import (
+	"embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
+)
+
+//go:embed resources/extraResources/translations/*.json
+var translationFiles embed.FS
+
+type platformRuntime interface {
+	Start() error
+	Close()
+	Speak(text string) error
+	TypeText(text string, delay time.Duration) error
+	SendKey(key string) error
+	ActiveWindowName() string
+}
+
+type Macro struct {
+	Handler string "json:\"handler\""
+	Prefix  string "json:\"prefix\""
+	Text    string "json:\"text\""
+}
+
+type DesktopService struct {
+	mu sync.RWMutex
+
+	app          *application.App
+	platform     platformRuntime
+	config       map[string]any
+	macros       []Macro
+	translations map[string]any
+	dataDir      string
+	startupDate  string
+	initialized  bool
+}
+
+func NewDesktopService() *DesktopService {
+	configDir, err := os.UserConfigDir()
+	if err != nil || configDir == "" {
+		configDir, _ = os.UserHomeDir()
+	}
+	dataDir := filepath.Join(configDir, "voice-to-text")
+	_ = os.MkdirAll(dataDir, 0o755)
+
+	s := &DesktopService{
+		dataDir:     dataDir,
+		startupDate: localeStartupDate(),
+		config:      defaultConfig(),
+		macros:      defaultMacros(),
+	}
+	s.loadState()
+	s.platform = newPlatformRuntime(s)
+	return s
+}
+
+func (s *DesktopService) SetApplication(app *application.App) {
+	s.mu.Lock()
+	s.app = app
+	s.mu.Unlock()
+}
+
+func localeStartupDate() string {
+	loc, err := time.LoadLocation("Europe/Budapest")
+	if err != nil {
+		loc = time.Local
+	}
+	return time.Now().In(loc).Format("2006.01.02. 15-04-05")
+}
+
+func defaultConfig() map[string]any {
+	return map[string]any{
+		"logs": map[string]any{"debug": true, "saveToFile": true},
+		"input": map[string]any{
+			"holdToActivate": true,
+			"keyboardShortcuts": []any{
+				map[string]any{"outputPrefix": nil, "shortcut": []any{"win", "h"}},
+			},
+			"autoRelease": map[string]any{"enabled": false, "releaseTime": 60},
+		},
+		"output": map[string]any{"partial": false, "animated": false, "typingDelay": 50},
+		"feedback": map[string]any{
+			"sounds": map[string]any{
+				"enabled": true, "volume": 0.1, "mode": "default",
+				"file": map[string]any{"filepath": nil, "basepath": nil, "basename": nil},
+			},
+			"speech": map[string]any{"enabled": true, "volume": 0.5},
+			"language": "en",
+		},
+		"speechRecognition": map[string]any{
+			"language": "hu-HU", "customWordsAndPhrases": []any{},
+		},
+		"replacers": map[string]any{"punctuationMarks": true, "gameChatPrefixes": false},
+		"windowAllowList": map[string]any{"enabled": false, "windows": []any{}},
+		"macros": map[string]any{"enabled": true},
+		"commands": map[string]any{"enabled": true, "prefix": "!", "splitter": ":"},
+		"update": map[string]any{
+			"checkOnStartup": true, "allowPrerelease": false, "allowDowngrade": false,
+			"autoCheck": true, "checkInterval": 60, "checkChromeUpdates": false,
+		},
+		"others": map[string]any{
+			"mtaConsoleInputMode": false, "showActiveButtons": false, "useInterception": false,
+		},
+	}
+}
+
+func defaultMacros() []Macro {
+	return []Macro{
+		{
+			Handler: "teszt",
+			Prefix:  "",
+			Text:    "Ez egy teszt makró, mely kiírja a 'szépnapot' makrót: {!makró:szépnapot}",
+		},
+		{Handler: "szépnapot", Prefix: "", Text: "Szép napot kívánok, hogy tetszik lenni?"},
+	}
+}
+
+func (s *DesktopService) loadState() {
+	savedConfig := readJSON(filepath.Join(s.dataDir, "config.json"))
+	if savedConfig != nil {
+		s.config = mergeDefaults(defaultConfig(), savedConfig)
+	}
+	_ = writeJSON(filepath.Join(s.dataDir, "config.json"), s.config)
+
+	if savedMacros := readJSONSlice(filepath.Join(s.dataDir, "macros.json")); len(savedMacros) > 0 {
+		s.macros = savedMacros
+	}
+	_ = writeJSON(filepath.Join(s.dataDir, "macros.json"), s.macros)
+	s.translations = loadTranslation(languageFromConfig(s.config))
+}
+
+func readJSON(path string) map[string]any {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	var result map[string]any
+	if json.Unmarshal(data, &result) != nil {
+		return nil
+	}
+	return result
+}
+
+func readJSONSlice(path string) []Macro {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	var result []Macro
+	if json.Unmarshal(data, &result) != nil {
+		return nil
+	}
+	return result
+}
+
+func writeJSON(path string, value any) error {
+	data, err := json.MarshalIndent(value, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(path, data, 0o600)
+}
+
+func mergeDefaults(defaults, current map[string]any) map[string]any {
+	result := make(map[string]any, len(defaults))
+	for key, defaultValue := range defaults {
+		currentValue, exists := current[key]
+		if !exists {
+			result[key] = defaultValue
+			continue
+		}
+		defaultMap, defaultIsMap := defaultValue.(map[string]any)
+		currentMap, currentIsMap := currentValue.(map[string]any)
+		if defaultIsMap && currentIsMap {
+			result[key] = mergeDefaults(defaultMap, currentMap)
+		} else {
+			result[key] = currentValue
+		}
+	}
+	for key, value := range current {
+		if _, exists := result[key]; !exists {
+			result[key] = value
+		}
+	}
+	return result
+}
+
+func loadTranslation(language string) map[string]any {
+	path := "resources/extraResources/translations/en.json"
+	if language == "hu" {
+		path = "resources/extraResources/translations/hu.json"
+	}
+	data, err := translationFiles.ReadFile(path)
+	if err != nil {
+		return map[string]any{}
+	}
+	var result map[string]any
+	if json.Unmarshal(data, &result) != nil {
+		return map[string]any{}
+	}
+	return result
+}
+
+func languageFromConfig(config map[string]any) string {
+	feedback := nestedMap(config, "feedback")
+	if stringValue(feedback["language"]) == "hu" {
+		return "hu"
+	}
+	return "en"
+}
+
+func nestedMap(value map[string]any, key string) map[string]any {
+	result, _ := value[key].(map[string]any)
+	if result == nil {
+		return map[string]any{}
+	}
+	return result
+}
+
+func stringValue(value any) string {
+	result, _ := value.(string)
+	return result
+}
+
+func boolValue(value any) bool {
+	result, _ := value.(bool)
+	return result
+}
+
+func numberValue(value any, fallback float64) float64 {
+	switch v := value.(type) {
+	case float64:
+		return v
+	case int:
+		return float64(v)
+	case int64:
+		return float64(v)
+	default:
+		return fallback
+	}
+}
+
+func jsonClone[T any](value T) T {
+	data, err := json.Marshal(value)
+	if err != nil {
+		return value
+	}
+	var result T
+	if json.Unmarshal(data, &result) != nil {
+		return value
+	}
+	return result
+}
+
+func (s *DesktopService) configSnapshot() map[string]any {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return jsonClone(s.config)
+}
+
+func (s *DesktopService) macrosSnapshot() []Macro {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return append([]Macro(nil), s.macros...)
+}
+
+func (s *DesktopService) emit(channel string, payload any) {
+	s.mu.RLock()
+	app := s.app
+	s.mu.RUnlock()
+	if app != nil {
+		app.Event.Emit(channel, payload)
+	}
+}
+
+func (s *DesktopService) emitElectron(event string, data any) {
+	s.emit("electron", map[string]any{"event": event, "data": data})
+}
+
+func (s *DesktopService) log(message string, severity string, debug bool) {
+	config := s.configSnapshot()
+	logs := nestedMap(config, "logs")
+	if debug && !boolValue(logs["debug"]) {
+		return
+	}
+	now := time.Now()
+	entryType := "Normal"
+	if debug {
+		entryType = "Debug"
+	}
+	s.emitElectron("log", map[string]any{
+		"type":      entryType,
+		"severity":  severity,
+		"lang":      "txt",
+		"timestamp": now.UnixMilli(),
+		"dateTime":  now.Format(time.RFC3339),
+		"textArray": []any{message},
+	})
+}
+
+func (s *DesktopService) Handle(channel string, payload map[string]any) error {
+	if channel != "electron" {
+		return fmt.Errorf("unsupported IPC channel %q", channel)
+	}
+	event := stringValue(payload["event"])
+	data := payload["data"]
+
+	switch event {
+	case "ready":
+		return s.handleReady()
+	case "config":
+		return s.updateConfig(data)
+	case "macros":
+		return s.updateMacros(data)
+	case "log":
+		return s.appendLog(data)
+	case "textInput":
+		s.handleTextInput(stringValue(data))
+		return nil
+	case "selectAudioFile":
+		return s.selectAudioFile()
+	case "playTest":
+		s.playTest()
+		return nil
+	case "loaded":
+		return nil
+	default:
+		if event != "" {
+			s.log("Ignored unknown frontend event: "+event, "Warning", true)
+		}
+		return nil
+	}
+}
+
+func (s *DesktopService) handleReady() error {
+	s.mu.Lock()
+	if s.initialized {
+		s.mu.Unlock()
+		return nil
+	}
+	s.initialized = true
+	config := jsonClone(s.config)
+	macros := append([]Macro(nil), s.macros...)
+	translations := jsonClone(s.translations)
+	startupDate := s.startupDate
+	s.mu.Unlock()
+
+	if err := s.platform.Start(); err != nil {
+		s.log("Global input initialization failed: "+err.Error(), "Error", false)
+	}
+
+	s.emitElectron("ready", map[string]any{
+		"config": config,
+		"macros": macros,
+		"translations": translations,
+		"versions": map[string]any{
+			"appVersion": "1.4.13-wails3",
+			"electronVersion": "Wails 3.1.0",
+			"startupDate": startupDate,
+		},
+		"interceptionDriverInstalled": false,
+	})
+	s.emitElectron("loaded", map[string]any{"mode": "production"})
+	s.log("Wails 3 desktop backend ready", "Info", false)
+	return nil
+}
+
+func (s *DesktopService) updateConfig(value any) error {
+	data, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	var next map[string]any
+	if err := json.Unmarshal(data, &next); err != nil {
+		return err
+	}
+
+	s.mu.Lock()
+	oldLanguage := languageFromConfig(s.config)
+	s.config = mergeDefaults(defaultConfig(), next)
+	newLanguage := languageFromConfig(s.config)
+	s.translations = loadTranslation(newLanguage)
+	config := jsonClone(s.config)
+	translations := jsonClone(s.translations)
+	s.mu.Unlock()
+
+	if err := writeJSON(filepath.Join(s.dataDir, "config.json"), config); err != nil {
+		s.log("Could not save settings: "+err.Error(), "Error", false)
+	}
+	if oldLanguage != newLanguage {
+		s.emitElectron("translations", map[string]any{"translations": translations})
+	}
+	return nil
+}
+
+func (s *DesktopService) updateMacros(value any) error {
+	data, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	var next []Macro
+	if err := json.Unmarshal(data, &next); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.macros = next
+	macros := append([]Macro(nil), s.macros...)
+	s.mu.Unlock()
+	if err := writeJSON(filepath.Join(s.dataDir, "macros.json"), macros); err != nil {
+		s.log("Could not save macros: "+err.Error(), "Error", false)
+		return err
+	}
+	return nil
+}
+
+func (s *DesktopService) appendLog(value any) error {
+	config := s.configSnapshot()
+	if !boolValue(nestedMap(config, "logs")["saveToFile"]) {
+		return nil
+	}
+
+	data, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	var entry map[string]any
+	if err := json.Unmarshal(data, &entry); err != nil {
+		return err
+	}
+	filename := filepath.Base(stringValue(entry["filename"]))
+	if filename == "." || filename == string(filepath.Separator) || filename == "" {
+		filename = s.startupDate + ".log"
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	logDir := filepath.Join(home, "Documents", "Voice To Text Logs")
+	if err := os.MkdirAll(logDir, 0o755); err != nil {
+		return err
+	}
+
+	texts, _ := entry["textArray"].([]any)
+	var parts []string
+	for _, item := range texts {
+		parts = append(parts, fmt.Sprint(item))
+	}
+	line := fmt.Sprintf("[%v] [%v] [%v] %s\n",
+		entry["type"], entry["timestamp"], entry["severity"], strings.Join(parts, " "))
+	return appendFile(filepath.Join(logDir, filename), line)
+}
+
+func appendFile(path, line string) error {
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	_, err = file.WriteString(line)
+	return err
+}
+
+func (s *DesktopService) selectAudioFile() error {
+	s.mu.RLock()
+	app := s.app
+	s.mu.RUnlock()
+	if app == nil {
+		return errors.New("application is not ready")
+	}
+	path, err := app.Dialog.OpenFile().
+		CanChooseFiles(true).
+		AddFilter("Audio files", "*.mp3;*.wav;*.ogg;*.m4a").
+		PromptForSingleSelection()
+	if err != nil {
+		return err
+	}
+	if path == "" {
+		return nil
+	}
+	s.emitElectron("selectAudioFile", map[string]any{
+		"filepath": path,
+		"basepath": len(filepath.Dir(path)) + 1,
+		"basename": filepath.Base(path),
+	})
+	return nil
+}
+
+func (s *DesktopService) playTest() {
+	config := s.configSnapshot()
+	feedback := nestedMap(config, "feedback")
+	sounds := nestedMap(feedback, "sounds")
+	file := nestedMap(sounds, "file")
+	path := stringValue(file["filepath"])
+	volume := numberValue(sounds["volume"], 0.1)
+	if path == "" {
+		return
+	}
+	s.emitElectron("playAudio", map[string]any{"src": path, "volume": volume})
+}
+
+func (s *DesktopService) handleTextInput(input string) {
+	input = strings.TrimSpace(input)
+	if input == "" {
+		return
+	}
+	config := s.configSnapshot()
+	commands := nestedMap(config, "commands")
+	prefix := stringValue(commands["prefix"])
+	if prefix == "" {
+		prefix = "!"
+	}
+	if !strings.HasPrefix(input, prefix) {
+		input = prefix + input
+	}
+	s.executeCommand(input, false)
+}
+
+func (s *DesktopService) processTranscript(transcript, outputPrefix string) {
+	transcript = strings.TrimSpace(transcript)
+	if transcript == "" {
+		return
+	}
+	config := s.configSnapshot()
+
+	if boolValue(nestedMap(config, "replacers")["punctuationMarks"]) {
+		transcript = replacePunctuation(transcript)
+	}
+	if boolValue(nestedMap(config, "replacers")["gameChatPrefixes"]) {
+		transcript = replaceGameChatPrefix(transcript, boolValue(nestedMap(config, "others")["mtaConsoleInputMode"]))
+	}
+	if outputPrefix != "" {
+		transcript = strings.TrimSpace(outputPrefix + " " + transcript)
+	}
+
+	commands := nestedMap(config, "commands")
+	prefix := stringValue(commands["prefix"])
+	if prefix == "" {
+		prefix = "!"
+	}
+	if boolValue(commands["enabled"]) && strings.HasPrefix(transcript, prefix) {
+		s.executeCommand(transcript, true)
+		return
+	}
+
+	if boolValue(nestedMap(config, "others")["mtaConsoleInputMode"]) && !strings.HasPrefix(transcript, "/") {
+		transcript = "say " + transcript
+	}
+
+	s.log("Output: "+transcript, "Info", false)
+	if err := s.typeOutput(transcript, false); err != nil {
+		s.log("Text injection failed: "+err.Error(), "Error", false)
+	}
+}
+
+func replacePunctuation(text string) string {
+	replacements := map[string]string{
+		"felkiáltójel": "!", "kérdőjel": "?", "pontosvessző": ";",
+		"kettőspont": ":", "vessző": ",", "pont": ".", "perjel": "/",
+		"per": "/", "csillag": "*", "alsó kötőjel": "_", "kötőjel": "-",
+		"plusz": "+", "space": " ", "szóköz": " ",
+		"szögletes zárójel nyitás": "[", "szögletes zárójel nyit": "[",
+		"szögletes zárójel zárás": "]", "szögletes zárójel zár": "]",
+		"dupla szögletes zárójel": "[[]]", "szögletes zárójel": "[]",
+		"kapcsos zárójel nyitás": "{", "kapcsos zárójel nyit": "{",
+		"kapcsos zárójel zárás": "}", "kapcsos zárójel zár": "}",
+		"dupla kapcsos zárójel": "{{}}", "kapcsos zárójel": "{}",
+		"zárójel nyitás": "(", "zárójel nyit": "(",
+		"zárójel zárás": ")", "zárójel zár": ")",
+		"dupla zárójel": "(())", "zárójel": "()",
+	}
+	keys := make([]string, 0, len(replacements))
+	for key := range replacements {
+		keys = append(keys, key)
+	}
+	for i := 0; i < len(keys); i++ {
+		for j := i + 1; j < len(keys); j++ {
+			if len(keys[j]) > len(keys[i]) {
+				keys[i], keys[j] = keys[j], keys[i]
+			}
+		}
+	}
+	for _, key := range keys {
+		re := regexp.MustCompile("(?i)\\b" + regexp.QuoteMeta(key) + "\\b")
+		text = re.ReplaceAllString(text, replacements[key])
+	}
+	return text
+}
+
+func replaceGameChatPrefix(text string, mtaMode bool) string {
+	mapping := []struct {
+		prefix string
+		words  []string
+	}{
+		{"/r", []string{"rádió chat", "voki toki", "rádió"}},
+		{"/b", []string{"ócsai chat", "oké chat", "külső chat", "bécset", "pécsett"}},
+		{"/s", []string{"kiabáló chat", "ordító chat", "kiáltás chat", "felszólító chat"}},
+		{"/me", []string{"tevékenység", "cselekedet", "tett", "cselekvés", "me"}},
+		{"/do", []string{"történés", "eset", "esemény", "do"}},
+		{"/szint", []string{"szint"}},
+		{"/handsup", []string{"kezek fel"}},
+		{"/fallfront", []string{"hasra", "hasalás"}},
+		{"/fall", []string{"fekvés"}},
+	}
+	lower := strings.ToLower(text)
+	for _, item := range mapping {
+		for _, word := range item.words {
+			if strings.HasPrefix(lower, word+" ") {
+				prefix := item.prefix
+				if mtaMode {
+					prefix = strings.TrimPrefix(prefix, "/")
+				}
+				return prefix + text[len(word):]
+			}
+		}
+	}
+	if mtaMode {
+		if strings.HasPrefix(text, "/") {
+			return strings.TrimPrefix(text, "/")
+		}
+		return "say " + text
+	}
+	return text
+}
+
+func (s *DesktopService) executeCommand(command string, fromSpeech bool) {
+	config := s.configSnapshot()
+	options := nestedMap(config, "commands")
+	prefix := stringValue(options["prefix"])
+	splitter := stringValue(options["splitter"])
+	if prefix == "" {
+		prefix = "!"
+	}
+	if splitter == "" {
+		splitter = ":"
+	}
+	body := strings.TrimPrefix(command, prefix)
+	parts := strings.SplitN(body, splitter, 2)
+	handler := strings.ToLower(strings.TrimSpace(parts[0]))
+	argument := ""
+	if len(parts) == 2 {
+		argument = strings.TrimSpace(parts[1])
+	}
+	if handler == "makró" || handler == "makrók" || handler == "szöveg" ||
+		handler == "szövegek" || handler == "macro" || handler == "macros" ||
+		handler == "text" || handler == "texts" {
+		if !boolValue(nestedMap(config, "macros")["enabled"]) || argument == "" {
+			s.speakFeedback("Ismeretlen makró!")
+			return
+		}
+		for _, macro := range s.macrosSnapshot() {
+			if strings.EqualFold(macro.Handler, argument) {
+				text := s.expandInlineMacros(macro.Text, 0)
+				if macro.Prefix != "" {
+					text = strings.TrimSpace(macro.Prefix + " " + text)
+				}
+				if fromSpeech {
+					if boolValue(nestedMap(config, "others")["mtaConsoleInputMode"]) {
+						text = "say " + text
+					}
+					if err := s.typeOutput(text, false); err != nil {
+						s.log("Macro output failed: "+err.Error(), "Error", false)
+					}
+				} else {
+					s.log(text, "Info", false)
+				}
+				return
+			}
+		}
+		s.speakFeedback("Ismeretlen makró!")
+		return
+	}
+
+	switch handler {
+	case "activewindow", "aktívablak":
+		s.log("Active window: "+s.platform.ActiveWindowName(), "Info", false)
+	case "exit", "kilépés":
+		s.mu.RLock()
+		app := s.app
+		s.mu.RUnlock()
+		if app != nil {
+			app.Quit()
+		}
+	case "mta", "mtamode":
+		s.mu.Lock()
+		others := nestedMap(s.config, "others")
+		others["mtaConsoleInputMode"] = !boolValue(others["mtaConsoleInputMode"])
+		s.config["others"] = others
+		updated := jsonClone(s.config)
+		s.mu.Unlock()
+		_ = writeJSON(filepath.Join(s.dataDir, "config.json"), updated)
+		s.emitElectron("config", map[string]any{"config": updated})
+	case "showactivebuttons", "gombok":
+		s.log("Global key state is available in the Windows input hook.", "Info", false)
+	case "commands", "parancsok", "commandlist":
+		s.log("Supported commands: activeWindow, exit, mtaMode, macro:<handler>", "Info", false)
+	case "updateapp":
+		s.log("The Wails updater is not configured in this migration stage.", "Warning", false)
+	default:
+		s.speakFeedback("Ismeretlen parancs!")
+	}
+}
+
+func (s *DesktopService) expandInlineMacros(text string, depth int) string {
+	if depth >= 8 {
+		return text
+	}
+	config := s.configSnapshot()
+	prefix := stringValue(nestedMap(config, "commands")["prefix"])
+	splitter := stringValue(nestedMap(config, "commands")["splitter"])
+	if prefix == "" {
+		prefix = "!"
+	}
+	if splitter == "" {
+		splitter = ":"
+	}
+	pattern := "\\{" + regexp.QuoteMeta(prefix) + "(?:makró|macro)" + regexp.QuoteMeta(splitter) + "([^{}]+)\\}"
+	re := regexp.MustCompile("(?i)" + pattern)
+	return re.ReplaceAllStringFunc(text, func(match string) string {
+		parts := re.FindStringSubmatch(match)
+		if len(parts) < 2 {
+			return match
+		}
+		for _, macro := range s.macrosSnapshot() {
+			if strings.EqualFold(macro.Handler, strings.TrimSpace(parts[1])) {
+				return s.expandInlineMacros(macro.Text, depth+1)
+			}
+		}
+		return ""
+	})
+}
+
+func (s *DesktopService) typeOutput(text string, isCommand bool) error {
+	config := s.configSnapshot()
+	output := nestedMap(config, "output")
+	others := nestedMap(config, "others")
+	mtaMode := boolValue(others["mtaConsoleInputMode"])
+	delay := time.Duration(numberValue(output["typingDelay"], 50)) * time.Millisecond
+	if !boolValue(output["animated"]) {
+		delay = 0
+	}
+
+	segments := splitText(text, 90)
+	for _, segment := range segments {
+		if mtaMode || isCommand {
+			if err := s.platform.SendKey("f8"); err != nil {
+				return err
+			}
+		}
+		if err := s.platform.TypeText(segment, delay); err != nil {
+			return err
+		}
+		if mtaMode || isCommand {
+			if err := s.platform.SendKey("enter"); err != nil {
+				return err
+			}
+			if err := s.platform.SendKey("f8"); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func splitText(text string, maxRunes int) []string {
+	var result []string
+	for len([]rune(text)) > maxRunes {
+		runes := []rune(text)
+		cut := maxRunes
+		for cut > 1 && runes[cut] != ' ' {
+			cut--
+		}
+		if cut == 1 {
+			cut = maxRunes
+		}
+		result = append(result, strings.TrimSpace(string(runes[:cut])))
+		text = strings.TrimSpace(string(runes[cut:]))
+	}
+	if strings.TrimSpace(text) != "" {
+		result = append(result, strings.TrimSpace(text))
+	}
+	return result
+}
+
+func (s *DesktopService) speakFeedback(text string) {
+	config := s.configSnapshot()
+	feedback := nestedMap(config, "feedback")
+	speech := nestedMap(feedback, "speech")
+	if !boolValue(speech["enabled"]) {
+		return
+	}
+	if err := s.platform.Speak(text); err != nil {
+		s.log("Speech synthesis unavailable: "+err.Error(), "Warning", true)
+	}
+}

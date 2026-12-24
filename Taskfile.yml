@@ -1,0 +1,18 @@
+version: "3"
+
+tasks:
+  dev:
+    desc: Start the Wails 3 application
+    cmds:
+      - wails3 dev -config ./build/config.yml -port 9245
+
+  frontend:
+    desc: Build the static Svelte frontend
+    cmds:
+      - bun run build:frontend
+
+  build:
+    desc: Build the Windows amd64 Wails application
+    deps: [frontend]
+    cmds:
+      - wails3 build -config ./build/config.yml -platform windows/amd64

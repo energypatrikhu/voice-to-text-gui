@@ -10,6 +10,9 @@
 
   import { getLocaleTime } from "$libs/functions/getLocaleTime";
   import { updateConsoleStore } from "$stores/console";
+  import { installWailsElectronBridge } from "$libs/wails-bridge";
+
+  installWailsElectronBridge();
 
   window.audioPlayback = new Audio();
 
@@ -74,10 +77,10 @@
       }
 
       case "playAudio": {
-        if (data.src && data.volume) {
+        if (data.src && data.volume !== undefined) {
           window.audioPlayback.src = data.src;
           window.audioPlayback.volume = data.volume;
-          window.audioPlayback.play();
+          void window.audioPlayback.play().catch(console.error);
         }
         break;
       }

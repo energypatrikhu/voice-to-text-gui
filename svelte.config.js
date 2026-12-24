@@ -8,6 +8,8 @@ const config = {
 
   kit: {
     adapter: adapter({
+      pages: "frontend/dist",
+      assets: "frontend/dist",
       fallback: "index.html",
     }),
     alias: {

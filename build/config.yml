@@ -1,0 +1,30 @@
+version: "3"
+
+info:
+  companyName: "EnergyPatrikHU"
+  productName: "Voice To Text"
+  productIdentifier: "com.energypatrikhu.voice-to-text"
+  description: "System-wide Hungarian and English speech-to-text"
+  copyright: "(c) EnergyPatrikHU"
+  version: "1.4.13"
+
+dev_mode:
+  root_path: .
+  log_level: info
+  debounce: 1000
+  ignore:
+    dir: [.git, node_modules, frontend, bin, local]
+    file: [.DS_Store, .gitignore]
+    watched_extension: ["*.go"]
+    git_ignore: true
+  executes:
+    - cmd: bun install
+      type: once
+    - cmd: bun run dev:frontend
+      type: background
+    - cmd: go mod tidy
+      type: blocking
+    - cmd: bun run build:frontend
+      type: blocking
+    - cmd: go run .
+      type: primary
