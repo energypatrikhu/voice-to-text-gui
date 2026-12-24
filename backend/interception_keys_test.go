@@ -5,27 +5,37 @@ import (
 	"testing"
 )
 
-func TestInterceptionForegroundLayoutMappings(t *testing.T) {
+func TestInterceptionLegacyNodeHardwareRuneMappings(t *testing.T) {
 	tests := []struct {
-		name      string
-		scanCode  uint32
-		modifiers uint16
-		want      []uint16
+		name string
+		char rune
+		want []uint16
 	}{
-		{name: "plain letter", scanCode: 0x001E, want: []uint16{0x1E}},
-		{name: "uppercase letter", scanCode: 0x001E, modifiers: 1, want: []uint16{0x2A, 0x1E}},
-		{name: "AltGr character", scanCode: 0x0016, modifiers: 6, want: []uint16{0x1D, 0xE038, 0x16}},
-		{name: "shifted AltGr character", scanCode: 0x0016, modifiers: 7, want: []uint16{0x1D, 0xE038, 0x2A, 0x16}},
-		{name: "extended key", scanCode: 0xE04B, want: []uint16{0xE04B}},
+		{name: "plain letter", char: 'a', want: []uint16{0x1E}},
+		{name: "uppercase letter", char: 'A', want: []uint16{0x2A, 0x1E}},
+		{name: "Hungarian accented letter", char: 'ő', want: []uint16{0x1A}},
+		{name: "uppercase Hungarian accented letter", char: 'Ő', want: []uint16{0x2A, 0x1A}},
+		{name: "exclamation uses Shift plus physical 4 key", char: '!', want: []uint16{0x2A, 0x05}},
+		{name: "question mark", char: '?', want: []uint16{0x2A, 0x33}},
+		{name: "AltGr at sign", char: '@', want: []uint16{0xE038, 0x2F}},
+		{name: "AltGr euro", char: '€', want: []uint16{0xE038, 0x16}},
+		{name: "space", char: ' ', want: []uint16{0x39}},
+		{name: "tab", char: '\t', want: []uint16{0x0F}},
 	}
 	for _, test := range tests {
-		got, err := interceptionStrokesForLayout(test.scanCode, test.modifiers)
+		got, err := interceptionStrokesForRune(test.char)
 		if err != nil {
 			t.Fatalf("%s: unexpected error: %v", test.name, err)
 		}
 		if !reflect.DeepEqual(got, test.want) {
 			t.Errorf("%s: got %#v, want %#v", test.name, got, test.want)
 		}
+	}
+}
+
+func TestInterceptionUnsupportedLegacyRune(t *testing.T) {
+	if _, err := interceptionStrokesForRune('😀'); err == nil {
+		t.Fatal("expected unmapped rune to return an error")
 	}
 }
 
@@ -36,7 +46,7 @@ func TestInterceptionNamedKeys(t *testing.T) {
 	}{
 		{key: "f8", want: []uint16{0x42}},
 		{key: "enter", want: []uint16{0x1C}},
-		{key: "pageup", want: []uint16{0x49}},
+		{key: "pageup", want: []uint16{0xE049}},
 		{key: "pagedown", want: []uint16{0xE051}},
 		{key: "arrowleft", want: []uint16{0xE04B}},
 		{key: "numpaddivide", want: []uint16{0xE035}},
@@ -49,17 +59,5 @@ func TestInterceptionNamedKeys(t *testing.T) {
 		if !reflect.DeepEqual(got, test.want) {
 			t.Errorf("%s: got %#v, want %#v", test.key, got, test.want)
 		}
-	}
-}
-
-func TestInterceptionRejectsInvalidLayoutScanCode(t *testing.T) {
-	if _, err := interceptionStrokesForLayout(0, 0); err == nil {
-		t.Fatal("expected an empty scan code to return an error")
-	}
-	if _, err := interceptionStrokesForLayout(0x0102, 0); err == nil {
-		t.Fatal("expected an unsupported scan-code prefix to return an error")
-	}
-	if _, err := interceptionStrokesForLayout(0x001E, 0x08); err == nil {
-		t.Fatal("expected an unsupported modifier state to return an error")
 	}
 }
