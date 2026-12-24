@@ -79,9 +79,7 @@ Go tests:
 
 ## Interception keyboard output
 
-The selected Interception x64 user-mode DLL and matching command-line driver installer are fetched from the official upstream release during development/release preparation, SHA-256 verified as part of the release archive, and embedded into the application. The selected release version is embedded too, so the app never combines a DLL from one version with an installer from another. When Interception is enabled, the application extracts its embedded DLL to the per-user runtime directory because the native API loads the DLL from a filesystem path.
-
-The Interception kernel driver is separate and must be installed in Windows. The application can download and launch the upstream driver installer when requested; embedding the user-mode DLL does not install or replace the kernel driver. The required LGPL-3.0 license notice remains in backend/resources/licenses/Interception-LGPL-3.0.txt.
+The Interception output backend communicates with the installed kernel driver through its device objects and the same buffered IOCTL protocol used by the upstream user-mode API; it does not require interception.dll at runtime. The application embeds the matching upstream command-line driver installer and version, and can launch that installer with administrator approval when requested. The required LGPL-3.0 license notice remains in backend/resources/licenses/Interception-LGPL-3.0.txt.
 
 ## Speech engines and models
 
@@ -97,7 +95,7 @@ The prebuilt Whisper server archive is embedded from the ignored build cache and
 
 ## Unicode keyboard output
 
-The standard Windows backend uses UTF-16 KEYEVENTF_UNICODE input. Interception mode sends mapped physical scan codes through the Interception driver and remains strictly HID-based: if a character cannot be represented by the supported Hungarian keyboard mapping, the operation returns an explicit error. Interception mode does not silently fall back to Win32 Unicode SendInput.
+The standard Windows backend uses UTF-16 KEYEVENTF_UNICODE input. Under Settings > Output, **Type characters** sends key-down/key-up scan-code strokes through the selected backend; with Interception this is physical keyboard input mapped using the foreground window's keyboard layout. Characters that cannot be represented by that layout return an explicit error rather than falling back to Win32 Unicode SendInput. **Paste text** temporarily places the text on the clipboard and sends Ctrl+V through the selected backend.
 
 ## Current scope
 

@@ -350,6 +350,12 @@
       "partial": {
         "name": "Részleges",
         "description": "Részleges kimeneti szöveg használata"
+      },
+      "textMode": {
+        "name": "Szövegbevitel módja",
+        "description": "Válassz a különálló billentyűleütések és a vágólapról történő beillesztés között. A gépelés Interception módban fizikai scan code-okat küld; a kiosztáson nem elérhető karakterekhez a beillesztési mód szükséges.",
+        "typed": "Karakterek gépelése",
+        "pasted": "Szöveg beillesztése"
       }
     },
     "feedback": {

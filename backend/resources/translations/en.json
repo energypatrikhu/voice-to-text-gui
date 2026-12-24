@@ -350,6 +350,12 @@
       "partial": {
         "name": "Partial",
         "description": "Using partial output text"
+      },
+      "textMode": {
+        "name": "Text input method",
+        "description": "Choose between sending individual keystrokes or pasting through the clipboard. Typed mode uses physical scan codes with Interception; characters unavailable on the active keyboard layout require paste mode.",
+        "typed": "Type characters",
+        "pasted": "Paste text"
       }
     },
     "feedback": {
