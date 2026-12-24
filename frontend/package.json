@@ -10,11 +10,11 @@
     "url": "https://github.com/energypatrikhu/voice-to-text-gui.git"
   },
   "scripts": {
-    "dev": "wails3 dev -config ./build/config.yml -port 9245",
+    "dev": "cd .. && wails3 dev -config ./build/config.yml -port 9245",
     "dev:frontend": "svelte-kit sync && vite dev --host 127.0.0.1",
     "build:frontend": "svelte-kit sync && vite build",
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
-    "build": "bun run build:frontend && wails3 build -config ./build/config.yml -platform windows/amd64"
+    "build": "cd .. && task build"
   },
   "dependencies": {
     "@mdi/js": "7.4.47",
