@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -310,7 +311,7 @@ func extractTarBz2(archive, destination string) error {
 		return err
 	}
 	command := exec.Command("tar.exe", "-xjf", archive, "-C", destination, "--strip-components=1")
-	command.SysProcAttr = hideProcessWindow()
+	command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	output, err := command.CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("tar extraction failed: %w: %s", err, strings.TrimSpace(string(output)))
