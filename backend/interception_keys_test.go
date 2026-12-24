@@ -137,6 +137,23 @@ func TestInterceptionPartialBatchReleasesOnlyOutstandingKeys(t *testing.T) {
 	}
 }
 
+func TestInterceptionPartialRepeatedKeyBatchReleasesOnce(t *testing.T) {
+	strokes, err := interceptionStrokesForText("aa")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The first 'a' is complete; the second key-down was written but its
+	// key-up was not. Recovery must emit exactly one key-up.
+	got := interceptionKeyUpsForSentPrefix(strokes, 3)
+	want := []interceptionKeyboardStroke{
+		{Code: 0x1E, State: interceptionKeyUp, Information: interceptionSyntheticInputTag},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("repeated-key cleanup = %#v, want %#v", got, want)
+	}
+}
+
 func TestApplicationSyntheticInputTag(t *testing.T) {
 	if !isApplicationSyntheticInput(uintptr(interceptionSyntheticInputTag)) {
 		t.Fatal("application input tag was not recognized")

@@ -190,6 +190,7 @@ func interceptionKeyUpsForSentPrefix(strokes []interceptionKeyboardStroke, sent 
 		stroke.State |= interceptionKeyUp
 		stroke.Information = interceptionSyntheticInputTag
 		releases = append(releases, stroke)
+		delete(pressed, identity)
 	}
 	return releases
 }
