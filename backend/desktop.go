@@ -140,7 +140,7 @@ func defaultConfig() map[string]any {
 			},
 			"autoRelease": map[string]any{"enabled": false, "releaseTime": 60},
 		},
-		"output": map[string]any{"partial": false},
+		"output": map[string]any{"partial": false, "textMode": "typed"},
 		"feedback": map[string]any{
 			"sounds": map[string]any{
 				"enabled": true, "volume": 0.1, "mode": "default",
@@ -353,6 +353,13 @@ func normalizeKeyboardBackend(value any) string {
 	default:
 		return "winapi"
 	}
+}
+
+func normalizeTextInputMode(value any) string {
+	if stringValue(value) == "pasted" {
+		return "pasted"
+	}
+	return "typed"
 }
 
 func keyboardBackendActive(status KeyboardBackendStatus, backend string) bool {

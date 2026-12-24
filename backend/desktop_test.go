@@ -27,6 +27,33 @@ func TestNormalizeKeyboardBackend(t *testing.T) {
 	}
 }
 
+func TestNormalizeTextInputMode(t *testing.T) {
+	tests := []struct {
+		name  string
+		value any
+		want  string
+	}{
+		{name: "typed", value: "typed", want: "typed"},
+		{name: "pasted", value: "pasted", want: "pasted"},
+		{name: "unknown", value: "unknown", want: "typed"},
+		{name: "unset", value: nil, want: "typed"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := normalizeTextInputMode(test.value); got != test.want {
+				t.Fatalf("normalizeTextInputMode(%v) = %q, want %q", test.value, got, test.want)
+			}
+		})
+	}
+}
+
+func TestDefaultConfigUsesTypedTextMode(t *testing.T) {
+	output := nestedMap(defaultConfig(), "output")
+	if got := normalizeTextInputMode(output["textMode"]); got != "typed" {
+		t.Fatalf("default output text mode = %q, want typed", got)
+	}
+}
+
 func TestMergeDefaults(t *testing.T) {
 	defaults := map[string]any{
 		"logs": map[string]any{"debug": true, "saveToFile": true},
