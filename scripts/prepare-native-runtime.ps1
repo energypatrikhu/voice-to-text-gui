@@ -20,7 +20,20 @@ if (-not $versionMatch.Success) {
 $whisperRuntimeVersion = $versionMatch.Groups[1].Value
 
 function Get-Sha256([string] $Path) {
-    return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
+    $algorithm = [System.Security.Cryptography.SHA256]::Create()
+    $fileStream = $null
+
+    try {
+        $fileStream = [System.IO.File]::OpenRead($Path)
+        $hashBytes = $algorithm.ComputeHash($fileStream)
+        return [BitConverter]::ToString($hashBytes).Replace("-", "").ToLowerInvariant()
+    }
+    finally {
+        if ($null -ne $fileStream) {
+            $fileStream.Dispose()
+        }
+        $algorithm.Dispose()
+    }
 }
 
 function Ensure-InterceptionDLL {

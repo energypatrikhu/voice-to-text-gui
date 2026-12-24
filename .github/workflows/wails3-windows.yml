@@ -71,7 +71,11 @@ jobs:
         with:
           bun-version: latest
 
-      - name: Prepare embedded native runtimes
+      - name: Prepare embedded native runtimes (Windows PowerShell 5.1)
+        shell: powershell
+        run: ./scripts/prepare-native-runtime.ps1
+
+      - name: Verify native runtime cache under PowerShell 7
         shell: pwsh
         run: ./scripts/prepare-native-runtime.ps1
 
