@@ -41,13 +41,26 @@ func (p *windowsPlatform) TypeText(text string) error {
 	p.outputMu.Lock()
 	defer p.outputMu.Unlock()
 
+	output := nestedMap(p.service.configSnapshot(), "output")
+	textMode := normalizeTextInputMode(output["textMode"])
+
 	switch p.keyboardBackend {
 	case "interception":
 		if !p.interceptionActive || p.interceptionBackend == nil {
 			return fmt.Errorf("Interception is selected but its driver is unavailable; install the driver and restart Windows if requested")
 		}
-		return p.pasteTextInterception(text)
+		if textMode == "pasted" {
+			return p.pasteTextInterception(text)
+		}
+		typer, err := p.interceptionBackend.typer()
+		if err != nil {
+			return err
+		}
+		return typer.Text(text)
 	case "winapi":
+		if textMode == "pasted" {
+			return p.pasteTextWinAPI(text)
+		}
 		return sendUnicodeText(text)
 	default:
 		return fmt.Errorf("unknown keyboard backend %q", p.keyboardBackend)

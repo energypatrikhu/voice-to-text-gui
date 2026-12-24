@@ -11,12 +11,7 @@ import (
 // the previous content too early would paste that instead.
 const pasteSettle = 300 * time.Millisecond
 
-func (p *windowsPlatform) pasteTextInterception(text string) error {
-	typer, err := p.interceptionBackend.typer()
-	if err != nil {
-		return err
-	}
-
+func (p *windowsPlatform) withClipboardText(text string, paste func() error) error {
 	p.service.mu.RLock()
 	app := p.service.app
 	p.service.mu.RUnlock()
@@ -29,10 +24,32 @@ func (p *windowsPlatform) pasteTextInterception(text string) error {
 		return fmt.Errorf("could not write to the clipboard")
 	}
 	defer func() {
+		if !hadText {
+			return
+		}
 		time.Sleep(pasteSettle)
-		if hadText && !app.Clipboard.SetText(previous) {
+		if !app.Clipboard.SetText(previous) {
 			p.service.log("Could not restore the clipboard", "Warning", false)
 		}
 	}()
-	return typer.Paste()
+	return paste()
+}
+
+func (p *windowsPlatform) pasteTextInterception(text string) error {
+	typer, err := p.interceptionBackend.typer()
+	if err != nil {
+		return err
+	}
+	return p.withClipboardText(text, typer.Paste)
+}
+
+func (p *windowsPlatform) pasteTextWinAPI(text string) error {
+	return p.withClipboardText(text, func() error {
+		return sendKeyboardInputs([]keyboardInput{
+			keyInput(vkLControl, true),
+			keyInput('V', true),
+			keyInput('V', false),
+			keyInput(vkLControl, false),
+		})
+	})
 }
