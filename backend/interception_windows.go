@@ -22,7 +22,6 @@ const (
 var (
 	procVkKeyScanExW     = user32.NewProc("VkKeyScanExW")
 	procMapVirtualKeyEx  = user32.NewProc("MapVirtualKeyExW")
-	procToUnicodeEx      = user32.NewProc("ToUnicodeEx")
 	procGetAsyncKeyState = user32.NewProc("GetAsyncKeyState")
 )
 
@@ -107,7 +106,7 @@ func (b *interceptionKeyboardBackend) typer() (*interceptionTyper, error) {
 		write:   b.write,
 		layout:  windowsLayout(layout),
 		ready:   waitModifiersReleased,
-		unicode: func(text string) error { return sendUnicodeText(text, 0) },
+		unicode: func(text string) error { return sendUnicodeText(text) },
 		sleep:   time.Sleep,
 	}, nil
 }

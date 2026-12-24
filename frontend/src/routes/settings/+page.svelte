@@ -366,40 +366,6 @@
             <Option value="{false}">{$translations.states.disable}</Option>
           </Select>
         </SubSection>
-
-        <SubSection>
-          <span slot="title">{$translations.settings.output.animated.name}</span
-          >
-          <span slot="description"
-            >{$translations.settings.output.animated.description}</span
-          >
-
-          <Select
-            slot="content"
-            bind:value="{$config.output.animated}"
-          >
-            <Option value="{true}">{$translations.states.enable}</Option>
-            <Option value="{false}">{$translations.states.disable}</Option>
-          </Select>
-        </SubSection>
-
-        <SubSection>
-          <span slot="title"
-            >{$translations.settings.output.typingDelay.name}</span
-          >
-          <span slot="description"
-            >{$translations.settings.output.typingDelay.description}</span
-          >
-
-          <Input
-            bind:value="{$config.output.typingDelay}"
-            slot="content"
-            type="number"
-            text="{$translations.time.normal.ms}"
-            textPos="after"
-            disabled="{!$config.output.animated}"
-          />
-        </SubSection>
       </div>
     </Section>
 

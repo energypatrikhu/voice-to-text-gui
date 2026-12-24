@@ -9,7 +9,6 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
-	"time"
 	"unicode/utf16"
 	"unsafe"
 )
@@ -35,7 +34,7 @@ type winInput struct {
 	Data [32]byte
 }
 
-func (p *windowsPlatform) TypeText(text string, delay time.Duration) error {
+func (p *windowsPlatform) TypeText(text string) error {
 	if text == "" {
 		return nil
 	}
@@ -47,20 +46,12 @@ func (p *windowsPlatform) TypeText(text string, delay time.Duration) error {
 		if !p.interceptionActive || p.interceptionBackend == nil {
 			return fmt.Errorf("Interception is selected but its driver is unavailable; install the driver and restart Windows if requested")
 		}
-		return p.typeTextInterception(text, delay)
+		return p.pasteTextInterception(text)
 	case "winapi":
-		return sendUnicodeText(text, delay)
+		return sendUnicodeText(text)
 	default:
 		return fmt.Errorf("unknown keyboard backend %q", p.keyboardBackend)
 	}
-}
-
-func (p *windowsPlatform) typeTextInterception(text string, delay time.Duration) error {
-	typer, err := p.interceptionBackend.typer()
-	if err != nil {
-		return err
-	}
-	return typer.Text(text, delay)
 }
 
 func (p *windowsPlatform) SendKey(key string) error {
@@ -160,23 +151,8 @@ func unicodeKeyboardInputs(text string) []keyboardInput {
 	return inputs
 }
 
-func sendUnicodeText(text string, delay time.Duration) error {
-	if text == "" {
-		return nil
-	}
-	if delay <= 0 {
-		return sendKeyboardInputs(unicodeKeyboardInputs(text))
-	}
-	runes := []rune(text)
-	for i, character := range runes {
-		if err := sendKeyboardInputs(unicodeKeyboardInputs(string(character))); err != nil {
-			return fmt.Errorf("send Unicode character U+%04X: %w", character, err)
-		}
-		if i+1 < len(runes) {
-			time.Sleep(delay)
-		}
-	}
-	return nil
+func sendUnicodeText(text string) error {
+	return sendKeyboardInputs(unicodeKeyboardInputs(text))
 }
 
 func sendKeyboardInputs(inputs []keyboardInput) error {

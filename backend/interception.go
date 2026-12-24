@@ -22,9 +22,9 @@ const (
 	keyE0 = uint16(0x02)
 	keyE1 = uint16(0x04)
 
-	// Pause between strokes. Games that poll once per frame can miss a key
-	// that goes down and up with no gap, and bursts can overflow input queues.
-	strokeGap    = 5 * time.Millisecond
+	// Time between strokes. Targets that sample input once per frame miss
+	// shorter presses and modifiers.
+	keyGap       = 30 * time.Millisecond
 	writeRetries = 5
 )
 
@@ -54,16 +54,13 @@ type interceptionTyper struct {
 	sleep   func(time.Duration)
 }
 
-func (t *interceptionTyper) Text(text string, delay time.Duration) error {
-	for i, r := range []rune(strings.ReplaceAll(text, "\r\n", "\n")) {
-		if i > 0 {
-			t.sleep(max(delay, strokeGap))
-		}
-		if err := t.char(r); err != nil {
-			return fmt.Errorf("type %q: %w", r, err)
-		}
+// Paste presses Ctrl+V. Text is pasted instead of typed: a target that misses
+// keystrokes then cannot drop characters or lose AltGr.
+func (t *interceptionTyper) Paste() error {
+	if err := t.ready(); err != nil {
+		return err
 	}
-	return nil
+	return t.tap(0xA2, 'V')
 }
 
 func (t *interceptionTyper) char(r rune) error {
@@ -145,13 +142,13 @@ func (t *interceptionTyper) tap(vks ...uint16) (err error) {
 	pressed := 0
 	defer func() {
 		for i := pressed - 1; i >= 0; i-- {
-			t.sleep(strokeGap)
+			t.sleep(keyGap)
 			err = errors.Join(err, t.send(keys[i], keyUp))
 		}
 	}()
 	for i, key := range keys {
 		if i > 0 {
-			t.sleep(strokeGap)
+			t.sleep(keyGap)
 		}
 		if err := t.send(key, 0); err != nil {
 			return err
@@ -168,7 +165,7 @@ func (t *interceptionTyper) send(key scanKey, state uint16) error {
 		if err != nil || ok {
 			return err
 		}
-		t.sleep(strokeGap)
+		t.sleep(keyGap)
 	}
 	return fmt.Errorf("driver did not accept scan code 0x%02X", key.code)
 }

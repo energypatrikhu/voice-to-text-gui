@@ -350,14 +350,6 @@
       "partial": {
         "name": "Partial",
         "description": "Using partial output text"
-      },
-      "animated": {
-        "name": "Animated",
-        "description": "Animated printout of the output text"
-      },
-      "typingDelay": {
-        "name": "Typing delay",
-        "description": "The delay between letters in animated spelling"
       }
     },
     "feedback": {

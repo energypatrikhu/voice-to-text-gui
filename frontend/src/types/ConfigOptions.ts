@@ -15,8 +15,6 @@ export interface ConfigOptions {
   };
   output: {
     partial: boolean;
-    animated: boolean;
-    typingDelay: number;
   };
   feedback: {
     sounds: {

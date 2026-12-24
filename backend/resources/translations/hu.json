@@ -350,14 +350,6 @@
       "partial": {
         "name": "Részleges",
         "description": "Részleges kimeneti szöveg használata"
-      },
-      "animated": {
-        "name": "Animált",
-        "description": "A kimeneti szöveg animált kiíratása"
-      },
-      "typingDelay": {
-        "name": "Gépelési késleltetés",
-        "description": "Az animált kiíratásban a betűk közötti késleltetés"
       }
     },
     "feedback": {

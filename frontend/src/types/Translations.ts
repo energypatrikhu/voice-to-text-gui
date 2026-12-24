@@ -200,8 +200,6 @@ export interface Others {
 export interface Output {
   this: Prefix;
   partial: Prefix;
-  animated: Prefix;
-  typingDelay: Prefix;
 }
 
 export interface Replacers {

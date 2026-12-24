@@ -40,7 +40,7 @@ type platformRuntime interface {
 	Start() error
 	Close()
 	Speak(text string) error
-	TypeText(text string, delay time.Duration) error
+	TypeText(text string) error
 	SendKey(key string) error
 	ActiveWindowName() string
 	KeyboardBackendStatus() KeyboardBackendStatus
@@ -140,7 +140,7 @@ func defaultConfig() map[string]any {
 			},
 			"autoRelease": map[string]any{"enabled": false, "releaseTime": 60},
 		},
-		"output": map[string]any{"partial": false, "animated": false, "typingDelay": 50},
+		"output": map[string]any{"partial": false},
 		"feedback": map[string]any{
 			"sounds": map[string]any{
 				"enabled": true, "volume": 0.1, "mode": "default",
@@ -199,6 +199,7 @@ func (s *DesktopService) loadState() {
 	others["keyboardBackend"] = normalizeKeyboardBackend(others["keyboardBackend"])
 	delete(others, "useVirtualHID")
 	delete(others, "useInterception")
+	deleteRemovedOutputOptions(s.config)
 	s.config["others"] = others
 	// Whisper ASR is a Hungarian-specific fine-tune. Migrate older saved
 	// English recognition selections so the UI and decoder stay consistent.
@@ -645,6 +646,7 @@ func (s *DesktopService) updateConfig(value any) error {
 	others["keyboardBackend"] = newKeyboardBackend
 	delete(others, "useVirtualHID")
 	delete(others, "useInterception")
+	deleteRemovedOutputOptions(s.config)
 	s.config["others"] = others
 	s.translations = loadTranslation(newLanguage)
 	config := jsonClone(s.config)
@@ -1202,15 +1204,17 @@ func (s *DesktopService) expandInlineMacros(text string, depth int) string {
 	})
 }
 
+// deleteRemovedOutputOptions drops settings left in older config files.
+func deleteRemovedOutputOptions(config map[string]any) {
+	output := nestedMap(config, "output")
+	delete(output, "animated")
+	delete(output, "typingDelay")
+}
+
 func (s *DesktopService) typeOutput(text string, isCommand bool) error {
 	config := s.configSnapshot()
-	output := nestedMap(config, "output")
 	others := nestedMap(config, "others")
 	mtaMode := boolValue(others["mtaConsoleInputMode"])
-	delay := time.Duration(numberValue(output["typingDelay"], 50)) * time.Millisecond
-	if !boolValue(output["animated"]) {
-		delay = 0
-	}
 
 	segments := splitText(text, 90)
 	for _, segment := range segments {
@@ -1219,7 +1223,7 @@ func (s *DesktopService) typeOutput(text string, isCommand bool) error {
 				return err
 			}
 		}
-		if err := s.platform.TypeText(segment, delay); err != nil {
+		if err := s.platform.TypeText(segment); err != nil {
 			return err
 		}
 		if mtaMode || isCommand {
@@ -1236,14 +1240,9 @@ func (s *DesktopService) typeOutput(text string, isCommand bool) error {
 
 func (s *DesktopService) typeMacroText(text string) error {
 	config := s.configSnapshot()
-	output := nestedMap(config, "output")
 	others := nestedMap(config, "others")
 	mtaMode := boolValue(others["mtaConsoleInputMode"])
 
-	delay := time.Duration(numberValue(output["typingDelay"], 50)) * time.Millisecond
-	if !boolValue(output["animated"]) {
-		delay = 0
-	}
 
 	if mtaMode {
 		if err := s.platform.SendKey("f8"); err != nil {
@@ -1255,20 +1254,20 @@ func (s *DesktopService) typeMacroText(text string) error {
 	last := 0
 	for _, match := range tokenPattern.FindAllStringSubmatchIndex(text, -1) {
 		if match[0] > last {
-			if err := s.typeMacroLiteral(text[last:match[0]], delay); err != nil {
+			if err := s.typeMacroLiteral(text[last:match[0]]); err != nil {
 				return err
 			}
 		}
 
 		token := text[match[2]:match[3]]
-		if err := s.typeMacroToken(token, delay); err != nil {
+		if err := s.typeMacroToken(token); err != nil {
 			return err
 		}
 		last = match[1]
 	}
 
 	if last < len(text) {
-		if err := s.typeMacroLiteral(text[last:], delay); err != nil {
+		if err := s.typeMacroLiteral(text[last:]); err != nil {
 			return err
 		}
 	}
@@ -1282,16 +1281,16 @@ func (s *DesktopService) typeMacroText(text string) error {
 	return nil
 }
 
-func (s *DesktopService) typeMacroLiteral(text string, delay time.Duration) error {
+func (s *DesktopService) typeMacroLiteral(text string) error {
 	for _, segment := range splitText(text, 90) {
-		if err := s.platform.TypeText(segment, delay); err != nil {
+		if err := s.platform.TypeText(segment); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (s *DesktopService) typeMacroToken(token string, delay time.Duration) error {
+func (s *DesktopService) typeMacroToken(token string) error {
 	name := strings.ToLower(token)
 
 	literals := map[string]string{
@@ -1310,7 +1309,7 @@ func (s *DesktopService) typeMacroToken(token string, delay time.Duration) error
 		"squarebracketclosed": "]",
 	}
 	if literal, ok := literals[name]; ok {
-		return s.typeMacroLiteral(literal, delay)
+		return s.typeMacroLiteral(literal)
 	}
 
 	config := s.configSnapshot()
@@ -1362,7 +1361,7 @@ func (s *DesktopService) typeMacroToken(token string, delay time.Duration) error
 
 	switch name {
 	case "é", "ó", "ü", "ö", "ő", "ű", "ú", "á", "í":
-		return s.typeMacroLiteral(name, delay)
+		return s.typeMacroLiteral(name)
 	}
 	return nil
 }

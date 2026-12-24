@@ -50,11 +50,14 @@ func TestKeyboardInputDataSize(t *testing.T) {
 	}
 }
 
-func TestTextBalancesModifiersAndFallsBack(t *testing.T) {
+func TestKeyBalancesModifiersAndFallsBack(t *testing.T) {
 	var sent []keyboardInputData
 	var unicode string
-	if err := testTyper(&sent, &unicode).Text("A@€", 0); err != nil {
-		t.Fatal(err)
+	typer := testTyper(&sent, &unicode)
+	for _, key := range []string{"A", "@", "€"} {
+		if err := typer.Key(key); err != nil {
+			t.Fatal(err)
+		}
 	}
 	want := [][2]uint16{
 		{0xA0, 0}, {'A', 0}, {'A', keyUp}, {0xA0, keyUp},
@@ -76,7 +79,7 @@ func TestFailedPressStillReleasesModifier(t *testing.T) {
 		sent = append(sent, d)
 		return true, nil
 	}
-	if err := typer.Text("A", 0); err == nil {
+	if err := typer.Key("A"); err == nil {
 		t.Fatal("expected an error")
 	}
 	if got := strokes(sent); !slices.Equal(got, [][2]uint16{{0xA0, 0}, {0xA0, keyUp}}) {
@@ -90,7 +93,7 @@ func TestRejectedStrokeIsRetried(t *testing.T) {
 	typer := testTyper(&sent, &unicode)
 	calls := 0
 	typer.write = func(keyboardInputData) (bool, error) { calls++; return calls > 2, nil }
-	if err := typer.Text("a", 0); err != nil || calls != 4 {
+	if err := typer.Key("a"); err != nil || calls != 4 {
 		t.Fatalf("calls = %d, err = %v", calls, err)
 	}
 }
@@ -115,5 +118,17 @@ func TestVirtualKeyNames(t *testing.T) {
 	}
 	if _, ok := virtualKeyForName("f"); ok {
 		t.Error(`"f" is a character, not a function key`)
+	}
+}
+
+func TestPasteSendsControlV(t *testing.T) {
+	var sent []keyboardInputData
+	var unicode string
+	if err := testTyper(&sent, &unicode).Paste(); err != nil {
+		t.Fatal(err)
+	}
+	want := [][2]uint16{{0xA2, 0}, {'V', 0}, {'V', keyUp}, {0xA2, keyUp}}
+	if got := strokes(sent); !slices.Equal(got, want) {
+		t.Fatalf("got %v", got)
 	}
 }
