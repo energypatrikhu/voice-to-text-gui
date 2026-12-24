@@ -3,6 +3,8 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"math"
 	"os"
 	"path/filepath"
@@ -35,6 +37,20 @@ func TestMissingSherpaCUDADependenciesAreReported(t *testing.T) {
 	missing := missingSherpaCUDADependencies([]string{t.TempDir()})
 	if len(missing) == 0 || missing[0] != "cublasLt64_12.dll" {
 		t.Fatalf("missing dependencies = %v, want first missing DLL cublasLt64_12.dll", missing)
+	}
+}
+
+func TestSHA256DigestPrefix(t *testing.T) {
+	digest := sha256.Sum256([]byte("voice-to-text model"))
+	full := hex.EncodeToString(digest[:])
+	if !sha256Matches(digest[:], full) {
+		t.Fatal("full SHA-256 digest should match")
+	}
+	if !sha256Matches(digest[:], full[:16]) {
+		t.Fatal("published 16-character SHA-256 prefix should match")
+	}
+	if sha256Matches(digest[:], "0000000000000000") {
+		t.Fatal("unrelated SHA-256 prefix should not match")
 	}
 }
 

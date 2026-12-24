@@ -425,6 +425,10 @@ func completePiperVoice(model, tokens, dataDir string) bool {
 	return true
 }
 
+func sha256Matches(digest []byte, expected string) bool {
+	return expected != "" && strings.HasPrefix(hex.EncodeToString(digest), strings.ToLower(expected))
+}
+
 func verifiedFile(path, expectedSHA string) bool {
 	if expectedSHA == "" {
 		info, err := os.Stat(path)
@@ -439,7 +443,7 @@ func verifiedFile(path, expectedSHA string) bool {
 	if _, err := io.Copy(hash, file); err != nil {
 		return false
 	}
-	return hex.EncodeToString(hash.Sum(nil)) == strings.ToLower(expectedSHA)
+	return sha256Matches(hash.Sum(nil), expectedSHA)
 }
 
 func downloadSpeechAsset(url, destination, expectedSHA string, progress speechAssetProgress) error {
@@ -482,7 +486,7 @@ func downloadSpeechAsset(url, destination, expectedSHA string, progress speechAs
 		_ = os.Remove(temp)
 		return closeErr
 	}
-	if expectedSHA != "" && hex.EncodeToString(hash.Sum(nil)) != strings.ToLower(expectedSHA) {
+	if expectedSHA != "" && !sha256Matches(hash.Sum(nil), expectedSHA) {
 		_ = os.Remove(temp)
 		return fmt.Errorf("SHA-256 verification failed for %s", filepath.Base(destination))
 	}

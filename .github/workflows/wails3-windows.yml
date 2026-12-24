@@ -4,6 +4,8 @@ on:
   push:
     branches:
       - wails3-port
+    paths-ignore:
+      - "backend/resources/native/windows/amd64/whisper-runtime.zip"
   pull_request:
     branches:
       - main
@@ -13,13 +15,14 @@ on:
       - "go.sum"
       - "frontend/**"
       - "backend/**"
+      - "native/**"
       - "build/**"
       - "Taskfile.yml"
       - ".github/workflows/wails3-windows.yml"
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: wails3-windows-${{ github.ref }}
@@ -82,6 +85,25 @@ jobs:
           Compress-Archive -Path (Join-Path $package "*") -DestinationPath $destination -CompressionLevel Optimal
           Get-ChildItem $package | Select-Object Name, Length
           Get-Item $destination | Select-Object FullName, Length
+
+      - name: Persist bundled Whisper runtime
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/wails3-port'
+        shell: pwsh
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add --force backend/resources/native/windows/amd64/whisper-runtime.zip
+          git diff --cached --quiet
+          if ($LASTEXITCODE -eq 1) {
+            git commit -m "Bundle Windows whisper.cpp Vulkan runtime"
+            if ($LASTEXITCODE -ne 0) { throw "Could not commit the Whisper runtime archive" }
+            git push origin HEAD:wails3-port
+            if ($LASTEXITCODE -ne 0) { throw "Could not push the Whisper runtime archive" }
+          } elseif ($LASTEXITCODE -ne 0) {
+            throw "Could not inspect staged Whisper runtime changes"
+          } else {
+            Write-Host "Bundled Whisper runtime is already current."
+          }
 
       - name: Download Go dependencies
         run: go mod download

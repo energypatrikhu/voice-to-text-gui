@@ -17,11 +17,6 @@ const (
 	loadLibrarySearchDefaultDirs = 0x00001000
 )
 
-var (
-	whisperKernel32 = windows.NewLazySystemDLL("kernel32.dll")
-	procSetDefaultDllDirectories = whisperKernel32.NewProc("SetDefaultDllDirectories")
-)
-
 type whisperASREngine struct {
 	library windows.Handle
 	handle uintptr
@@ -59,15 +54,6 @@ func whisperBufferString(value []byte) string {
 
 func newWhisperASREngine(libraryPath, modelPath, runtimeDir string) (_ *whisperASREngine, err error) {
 	engine := &whisperASREngine{threads: int32(max(1, min(8, runtime.NumCPU())))}
-	if err := whisperKernel32.Load(); err != nil {
-		return nil, fmt.Errorf("load kernel32: %w", err)
-	}
-	if err := procSetDefaultDllDirectories.Find(); err != nil {
-		return nil, fmt.Errorf("resolve SetDefaultDllDirectories: %w", err)
-	}
-	if result, _, callErr := procSetDefaultDllDirectories.Call(uintptr(loadLibrarySearchDefaultDirs)); result == 0 {
-		return nil, fmt.Errorf("configure Windows DLL search directories: %w", callErr)
-	}
 	runtimePathUTF16, err := windows.UTF16PtrFromString(runtimeDir)
 	if err != nil {
 		return nil, fmt.Errorf("encode Whisper runtime directory: %w", err)

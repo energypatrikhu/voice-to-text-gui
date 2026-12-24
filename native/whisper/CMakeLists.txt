@@ -26,6 +26,26 @@ set(WHISPER_BUILD_IS_DEV OFF CACHE BOOL "" FORCE)
 set(WHISPER_CURL OFF CACHE BOOL "" FORCE)
 set(WHISPER_SDL2 OFF CACHE BOOL "" FORCE)
 
+set(SPIRV_HEADERS_ENABLE_TESTS OFF CACHE BOOL "" FORCE)
+set(SPIRV_HEADERS_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(
+    spirv_headers
+    GIT_REPOSITORY https://github.com/KhronosGroup/SPIRV-Headers.git
+    GIT_TAG ce4f29cd5a7b810166292fcf2bb0f7fb9918c60e
+    GIT_SHALLOW FALSE
+)
+FetchContent_MakeAvailable(spirv_headers)
+
+# ggml 1.9.5 asks for the installed package config even though the interface
+# target has already been created by FetchContent above.
+set(_spirv_headers_config_dir "${CMAKE_BINARY_DIR}/spirv-headers-config")
+file(MAKE_DIRECTORY "${_spirv_headers_config_dir}")
+file(WRITE "${_spirv_headers_config_dir}/SPIRV-HeadersConfig.cmake"
+    "set(SPIRV-Headers_FOUND TRUE)\n"
+    "set(SPIRV-Headers_INCLUDE_DIRS \"${spirv_headers_SOURCE_DIR}/include\")\n"
+)
+set(SPIRV-Headers_DIR "${_spirv_headers_config_dir}" CACHE PATH "" FORCE)
+
 FetchContent_Declare(
     whisper_cpp
     GIT_REPOSITORY https://github.com/ggml-org/whisper.cpp.git

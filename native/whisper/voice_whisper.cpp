@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <cstring>
 #include <exception>
+#include <memory>
 #include <string>
 
 struct voice_whisper_context {
@@ -24,6 +25,17 @@ static void write_error(char * output, int32_t capacity, const char * message) {
     write_text(output, capacity, message == nullptr ? "Unknown native Whisper error" : message);
 }
 
+static whisper_context * load_whisper_model(const char * model_path, bool use_gpu) noexcept {
+    try {
+        whisper_context_params parameters = whisper_context_default_params();
+        parameters.use_gpu = use_gpu;
+        parameters.gpu_device = 0;
+        return whisper_init_from_file_with_params(model_path, parameters);
+    } catch (...) {
+        return nullptr;
+    }
+}
+
 extern "C" __declspec(dllexport) uintptr_t __cdecl voice_whisper_create(
     const char * model_path, const char * runtime_path, int32_t threads,
     char * provider_output, int32_t provider_capacity,
@@ -33,44 +45,73 @@ extern "C" __declspec(dllexport) uintptr_t __cdecl voice_whisper_create(
         write_error(error_output, error_capacity, "Whisper model path is empty");
         return 0;
     }
+
     try {
         if (runtime_path != nullptr && runtime_path[0] != '\0') {
-            ggml_backend_load_all_from_path(runtime_path);
+            try {
+                ggml_backend_load_all_from_path(runtime_path);
+            } catch (...) {
+                // Vulkan is optional. A failed Vulkan backend must not block
+                // the CPU recognizer from loading.
+            }
         }
-        auto * result = new voice_whisper_context();
+
+        auto result = std::make_unique<voice_whisper_context>();
         result->threads = std::max(1, std::min(threads, 16));
 
-        ggml_backend_reg_t vulkan = ggml_backend_reg_by_name("Vulkan");
-        const size_t gpu_count = vulkan == nullptr ? 0 : ggml_backend_reg_dev_count(vulkan);
-        const bool try_gpu = gpu_count > 0;
+        // Do not infer GPU support from a DLL or registry entry alone. Probe a
+        // real Vulkan device before asking Whisper to place model tensors on it.
+        bool gpu_ready = false;
         std::string gpu_name;
-        if (try_gpu) {
-            ggml_backend_dev_t device = ggml_backend_reg_dev_get(vulkan, 0);
-            const char * name = device == nullptr ? nullptr : ggml_backend_dev_name(device);
-            gpu_name = name == nullptr || name[0] == '\0' ? "Vulkan device" : name;
+        ggml_backend_reg_t vulkan = ggml_backend_reg_by_name("Vulkan");
+        if (vulkan != nullptr) {
+            const size_t device_count = ggml_backend_reg_dev_count(vulkan);
+            for (size_t i = 0; i < device_count; ++i) {
+                ggml_backend_dev_t device = ggml_backend_reg_dev_get(vulkan, i);
+                if (device == nullptr) continue;
+
+                const auto type = ggml_backend_dev_type(device);
+                if (type != GGML_BACKEND_DEVICE_TYPE_GPU &&
+                    type != GGML_BACKEND_DEVICE_TYPE_IGPU) {
+                    continue;
+                }
+
+                try {
+                    ggml_backend_t probe = ggml_backend_dev_init(device, nullptr);
+                    if (probe == nullptr) continue;
+                    ggml_backend_free(probe);
+
+                    const char * name = ggml_backend_dev_name(device);
+                    gpu_name = name == nullptr || name[0] == '\0' ? "Vulkan device" : name;
+                    gpu_ready = true;
+                    break;
+                } catch (...) {
+                    // Try another Vulkan GPU; if none initializes, use CPU.
+                }
+            }
         }
 
-        whisper_context_params parameters = whisper_context_default_params();
-        parameters.use_gpu = try_gpu;
-        parameters.gpu_device = 0;
-        result->context = whisper_init_from_file_with_params(model_path, parameters);
-        if (result->context != nullptr && try_gpu) {
-            result->provider = "Vulkan";
-            if (!gpu_name.empty()) result->provider += ": " + gpu_name;
+        if (gpu_ready) {
+            result->context = load_whisper_model(model_path, true);
+            if (result->context != nullptr) {
+                result->provider = "Vulkan: " + gpu_name;
+            }
         }
-        if (result->context == nullptr && try_gpu) {
-            parameters = whisper_context_default_params();
-            parameters.use_gpu = false;
-            result->context = whisper_init_from_file_with_params(model_path, parameters);
-            result->provider = "CPU (Vulkan initialization failed)";
-        }
+
         if (result->context == nullptr) {
-            delete result;
+            result->context = load_whisper_model(model_path, false);
+            result->provider = gpu_ready
+                ? "CPU (Vulkan model initialization failed)"
+                : "CPU (Vulkan device unavailable)";
+        }
+
+        if (result->context == nullptr) {
             write_error(error_output, error_capacity, "whisper.cpp could not load the model with either Vulkan or CPU");
             return 0;
         }
+
         write_text(provider_output, provider_capacity, result->provider);
-        return reinterpret_cast<uintptr_t>(result);
+        return reinterpret_cast<uintptr_t>(result.release());
     } catch (const std::exception & exception) {
         write_error(error_output, error_capacity, exception.what());
         return 0;
@@ -95,6 +136,7 @@ extern "C" __declspec(dllexport) int32_t __cdecl voice_whisper_transcribe(
         write_error(error_output, error_capacity, "Whisper audio buffer is empty");
         return -1;
     }
+
     try {
         whisper_full_params parameters = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
         parameters.n_threads = engine->threads;
@@ -117,6 +159,7 @@ extern "C" __declspec(dllexport) int32_t __cdecl voice_whisper_transcribe(
             write_error(error_output, error_capacity, "whisper.cpp failed to decode the recording");
             return status;
         }
+
         std::string transcript;
         const int segment_count = whisper_full_n_segments(engine->context);
         for (int i = 0; i < segment_count; ++i) {
