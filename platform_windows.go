@@ -256,38 +256,29 @@ func (p *windowsPlatform) SetInterception(enabled bool) error {
 }
 
 func (p *windowsPlatform) findInterceptionDLL() (string, error) {
-	var candidates []string
-	if configured := strings.TrimSpace(os.Getenv("VOICE_TO_TEXT_INTERCEPTION_DLL")); configured != "" {
-		candidates = append(candidates, configured)
+	// The DLL is embedded in the executable. Extract it to the app's writable
+	// per-user runtime directory because the Interception package loads it by path.
+	dllPath := filepath.Join(p.service.dataDir, "runtime", "interception.dll")
+	if err := os.MkdirAll(filepath.Dir(dllPath), 0o700); err != nil {
+		return "", fmt.Errorf("create Interception runtime directory: %w", err)
 	}
-	if executable, err := os.Executable(); err == nil {
-		dir := filepath.Dir(executable)
-		candidates = append(candidates,
-			filepath.Join(dir, "interception.dll"),
-			filepath.Join(dir, "libs", "interception.dll"),
-			filepath.Join(dir, "build", "native", "interception.dll"),
-		)
-	}
-	if workingDir, err := os.Getwd(); err == nil {
-		candidates = append(candidates,
-			filepath.Join(workingDir, "interception.dll"),
-			filepath.Join(workingDir, "libs", "interception.dll"),
-			filepath.Join(workingDir, "build", "native", "interception.dll"),
-		)
-	}
-	candidates = append(candidates, filepath.Join(p.service.dataDir, "interception.dll"))
 
-	for _, candidate := range candidates {
-		info, err := os.Stat(candidate)
-		if err == nil && info.Mode().IsRegular() {
-			absolute, absErr := filepath.Abs(candidate)
-			if absErr == nil {
-				return absolute, nil
-			}
-			return candidate, nil
+	if existing, err := os.ReadFile(dllPath); err == nil && bytes.Equal(existing, bundledInterceptionDLL) {
+		return filepath.Abs(dllPath)
+	}
+
+	tempPath := dllPath + ".tmp"
+	if err := os.WriteFile(tempPath, bundledInterceptionDLL, 0o600); err != nil {
+		return "", fmt.Errorf("extract bundled interception.dll: %w", err)
+	}
+	if err := os.Rename(tempPath, dllPath); err != nil {
+		_ = os.Remove(dllPath)
+		if retryErr := os.Rename(tempPath, dllPath); retryErr != nil {
+			_ = os.Remove(tempPath)
+			return "", fmt.Errorf("install bundled interception.dll: %w", errors.Join(err, retryErr))
 		}
 	}
-	return "", fmt.Errorf("interception.dll was not found. Run scripts/download-interception-runtime.ps1 or set VOICE_TO_TEXT_INTERCEPTION_DLL")
+	return filepath.Abs(dllPath)
 }
 
 

@@ -35,15 +35,9 @@ Or run `task build` on Windows.
 
 ## Interception keyboard output
 
-The optional Interception backend requires the Interception driver to be installed in Windows and its matching `interception.dll` beside the application executable. Download the pinned x64 runtime after building the frontend and before building the executable:
+The x64 `interception.dll` runtime is embedded directly in `voice-to-text.exe`. No separate DLL needs to be copied or distributed. When the Interception backend is enabled, the application extracts its embedded copy to `%APPDATA%\\voice-to-text\\runtime\\interception.dll` because the native Interception library requires a filesystem path. The extracted file is managed automatically.
 
-```powershell
-bun run build:frontend
-./scripts/download-interception-runtime.ps1 -Destination bin
-go build -tags production -trimpath -buildvcs=false -ldflags="-w -s -H windowsgui" -o bin/voice-to-text.exe .
-```
-
-The settings page enables the Interception option only when `keyboard.sys` and `mouse.sys` are present in `%SystemRoot%\\System32\\drivers`. The application initializes the DLL only when the setting is enabled; otherwise it uses `SendInput`. `VOICE_TO_TEXT_INTERCEPTION_DLL` can override the DLL path.
+The Interception driver itself is a separate Windows kernel driver and must already be installed in Windows; bundling the user-mode DLL does not install or replace that driver. The settings page enables the Interception option only when `keyboard.sys` and `mouse.sys` are present in `%SystemRoot%\\System32\\drivers`. Otherwise the application uses the built-in `SendInput` backend.
 
 ## Speech engine files
 
