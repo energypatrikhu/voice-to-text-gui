@@ -294,6 +294,18 @@
           </Select>
         </SubSection>
 
+        <SubSection>
+          <span slot="title">{$translations.settings.input.delay.name}</span>
+          <span slot="description">{$translations.settings.input.delay.description}</span>
+          <Input
+            slot="content"
+            bind:value="{$config.input.delay}"
+            type="number"
+            text="{$translations.time.normal.ms}"
+            textPos="after"
+          />
+        </SubSection>
+
         <SubSection wide>
           <span slot="title"
             >{$translations.settings.input.keyboardShortcuts.name}</span
@@ -380,6 +392,19 @@
             <Option value="typed">{$translations.settings.output.textMode.typed}</Option>
             <Option value="pasted">{$translations.settings.output.textMode.pasted}</Option>
           </Select>
+        </SubSection>
+
+        <SubSection>
+          <span slot="title">{$translations.settings.output.typingDelay.name}</span>
+          <span slot="description">{$translations.settings.output.typingDelay.description}</span>
+          <Input
+            slot="content"
+            bind:value="{$config.output.typingDelay}"
+            type="number"
+            text="{$translations.time.normal.ms}"
+            textPos="after"
+            disabled="{$config.output.textMode !== 'typed'}"
+          />
         </SubSection>
       </div>
     </Section>

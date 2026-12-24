@@ -94,6 +94,25 @@ func TestInterceptionTextTypesCharactersAsScanCodes(t *testing.T) {
 	}
 }
 
+func TestInterceptionTextHonorsConfiguredDelays(t *testing.T) {
+	var sent []keyboardInputData
+	typer := testTyper(&sent)
+	typer.inputDelay = 5 * time.Millisecond
+	typer.typingDelay = 7 * time.Millisecond
+	var delays []time.Duration
+	typer.sleep = func(delay time.Duration) {
+		delays = append(delays, delay)
+	}
+
+	if err := typer.Text("aa"); err != nil {
+		t.Fatal(err)
+	}
+	want := []time.Duration{5 * time.Millisecond, 7 * time.Millisecond, 5 * time.Millisecond}
+	if !slices.Equal(delays, want) {
+		t.Fatalf("delays = %v, want %v", delays, want)
+	}
+}
+
 func TestInterceptionTextNormalizesLineEndings(t *testing.T) {
 	var sent []keyboardInputData
 	typer := testTyper(&sent)

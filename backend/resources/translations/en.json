@@ -340,6 +340,10 @@
       "releaseTime": {
         "name": "Automatic release time",
         "description": "Automatic release after the specified time"
+      },
+      "delay": {
+        "name": "Key input delay",
+        "description": "How long each simulated key remains pressed before it is released. Set to 0 ms to remove the pause."
       }
     },
     "output": {
@@ -356,6 +360,10 @@
         "description": "Choose between sending individual keystrokes or pasting through the clipboard. Typed mode uses physical scan codes with Interception; characters unavailable on the active keyboard layout require paste mode.",
         "typed": "Type characters",
         "pasted": "Paste text"
+      },
+      "typingDelay": {
+        "name": "Typing delay",
+        "description": "Additional pause between characters in typed mode. Set to 0 ms for no extra pause; this does not affect pasted text."
       }
     },
     "feedback": {

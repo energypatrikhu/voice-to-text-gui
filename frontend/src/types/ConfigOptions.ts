@@ -7,6 +7,7 @@ export interface ConfigOptions {
   };
   input: {
     holdToActivate: boolean;
+    delay: number;
     keyboardShortcuts: Array<KeyboardShortcut>;
     autoRelease: {
       enabled: boolean;
@@ -16,6 +17,7 @@ export interface ConfigOptions {
   output: {
     partial: boolean;
     textMode: "typed" | "pasted";
+    typingDelay: number;
   };
   feedback: {
     sounds: {

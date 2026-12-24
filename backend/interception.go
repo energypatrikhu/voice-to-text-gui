@@ -22,10 +22,9 @@ const (
 	keyE0 = uint16(0x02)
 	keyE1 = uint16(0x04)
 
-	// Time between strokes. Targets that sample input once per frame miss
-	// shorter presses and modifiers.
-	keyGap       = 30 * time.Millisecond
-	writeRetries = 5
+	// Retain a small retry backoff when the driver declines a stroke.
+	writeRetryDelay = 30 * time.Millisecond
+	writeRetries    = 5
 )
 
 // keyboardInputData mirrors the driver's KEYBOARD_INPUT_DATA (12 bytes).
@@ -47,10 +46,18 @@ type layoutMapper interface {
 }
 
 type interceptionTyper struct {
-	write  func(keyboardInputData) (bool, error) // false: not accepted, retry
-	layout layoutMapper
-	ready  func() error // blocks until no modifier is held
-	sleep  func(time.Duration)
+	write       func(keyboardInputData) (bool, error) // false: not accepted, retry
+	layout      layoutMapper
+	ready       func() error // blocks until no modifier is held
+	sleep       func(time.Duration)
+	inputDelay  time.Duration // duration of each simulated key-down
+	typingDelay time.Duration // pause between typed characters
+}
+
+func (t *interceptionTyper) pause(delay time.Duration) {
+	if delay > 0 && t.sleep != nil {
+		t.sleep(delay)
+	}
 }
 
 // Paste presses Ctrl+V. Text is pasted instead of typed: a target that misses
@@ -77,10 +84,14 @@ func (t *interceptionTyper) Text(text string) error {
 	text = strings.ReplaceAll(text, "\r\n", "\n")
 	text = strings.ReplaceAll(text, "\r", "\n")
 
-	for index, character := range []rune(text) {
+	characters := []rune(text)
+	for index, character := range characters {
 		if err := t.typeRune(character); err != nil {
 			return fmt.Errorf("type character %d %q (U+%04X): %w",
 				index+1, string(character), character, err)
+		}
+		if index+1 < len(characters) {
+			t.pause(t.typingDelay)
 		}
 	}
 	return nil
@@ -170,13 +181,13 @@ func (t *interceptionTyper) tap(vks ...uint16) (err error) {
 	pressed := 0
 	defer func() {
 		for i := pressed - 1; i >= 0; i-- {
-			t.sleep(keyGap)
+			t.pause(t.inputDelay)
 			err = errors.Join(err, t.send(keys[i], keyUp))
 		}
 	}()
 	for i, key := range keys {
 		if i > 0 {
-			t.sleep(keyGap)
+			t.pause(t.inputDelay)
 		}
 		if err := t.send(key, 0); err != nil {
 			return err
@@ -193,7 +204,7 @@ func (t *interceptionTyper) send(key scanKey, state uint16) error {
 		if err != nil || ok {
 			return err
 		}
-		t.sleep(keyGap)
+		t.pause(writeRetryDelay)
 	}
 	return fmt.Errorf("driver did not accept scan code 0x%02X", key.code)
 }

@@ -35,21 +35,21 @@ func (p *windowsPlatform) withClipboardText(text string, paste func() error) err
 	return paste()
 }
 
-func (p *windowsPlatform) pasteTextInterception(text string) error {
-	typer, err := p.interceptionBackend.typer()
+func (p *windowsPlatform) pasteTextInterception(text string, inputDelay time.Duration) error {
+	typer, err := p.interceptionBackend.typer(inputDelay, 0)
 	if err != nil {
 		return err
 	}
 	return p.withClipboardText(text, typer.Paste)
 }
 
-func (p *windowsPlatform) pasteTextWinAPI(text string) error {
+func (p *windowsPlatform) pasteTextWinAPI(text string, inputDelay time.Duration) error {
 	return p.withClipboardText(text, func() error {
-		return sendKeyboardInputs([]keyboardInput{
+		return sendKeyboardInputsWithDelay([]keyboardInput{
 			keyInput(vkLControl, true),
 			keyInput('V', true),
 			keyInput('V', false),
 			keyInput(vkLControl, false),
-		})
+		}, inputDelay)
 	})
 }

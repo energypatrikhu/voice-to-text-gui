@@ -41,7 +41,7 @@ func (b *interceptionKeyboardBackend) write(data keyboardInputData) (bool, error
 
 // typer binds character-to-scan-code conversion to the active foreground
 // window's keyboard layout.
-func (b *interceptionKeyboardBackend) typer() (*interceptionTyper, error) {
+func (b *interceptionKeyboardBackend) typer(inputDelay, typingDelay time.Duration) (*interceptionTyper, error) {
 	if b == nil || b.keyboard == nil {
 		return nil, fmt.Errorf("Interception keyboard is closed")
 	}
@@ -54,10 +54,12 @@ func (b *interceptionKeyboardBackend) typer() (*interceptionTyper, error) {
 		layout, _, _ = procGetKeyboardLayout.Call(0)
 	}
 	return &interceptionTyper{
-		write:  b.write,
-		layout: windowsLayout(layout),
-		ready:  waitModifiersReleased,
-		sleep:  time.Sleep,
+		write:       b.write,
+		layout:      windowsLayout(layout),
+		ready:       waitModifiersReleased,
+		sleep:       time.Sleep,
+		inputDelay:  inputDelay,
+		typingDelay: typingDelay,
 	}, nil
 }
 

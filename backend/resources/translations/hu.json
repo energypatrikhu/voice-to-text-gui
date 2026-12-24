@@ -340,6 +340,10 @@
       "releaseTime": {
         "name": "Automatikus felengedés idő",
         "description": "A megadott idő után való automatikus felengedés"
+      },
+      "delay": {
+        "name": "Billentyűleütés késleltetése",
+        "description": "Mennyi ideig marad lenyomva egy szimulált billentyű a felengedés előtt. 0 ms esetén nincs késleltetés."
       }
     },
     "output": {
@@ -356,6 +360,10 @@
         "description": "Válassz a különálló billentyűleütések és a vágólapról történő beillesztés között. A gépelés Interception módban fizikai scan code-okat küld; a kiosztáson nem elérhető karakterekhez a beillesztési mód szükséges.",
         "typed": "Karakterek gépelése",
         "pasted": "Szöveg beillesztése"
+      },
+      "typingDelay": {
+        "name": "Gépelési késleltetés",
+        "description": "További szünet a karakterek között gépelési módban. 0 ms esetén nincs extra szünet; a beillesztést nem érinti."
       }
     },
     "feedback": {

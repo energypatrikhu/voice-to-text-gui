@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 	"unicode/utf16"
 	"unsafe"
 )
@@ -41,8 +42,10 @@ func (p *windowsPlatform) TypeText(text string) error {
 	p.outputMu.Lock()
 	defer p.outputMu.Unlock()
 
-	output := nestedMap(p.service.configSnapshot(), "output")
+	config := p.service.configSnapshot()
+	output := nestedMap(config, "output")
 	textMode := normalizeTextInputMode(output["textMode"])
+	inputDelay, typingDelay := keyboardOutputDelays(config)
 
 	switch p.keyboardBackend {
 	case "interception":
@@ -50,18 +53,18 @@ func (p *windowsPlatform) TypeText(text string) error {
 			return fmt.Errorf("Interception is selected but its driver is unavailable; install the driver and restart Windows if requested")
 		}
 		if textMode == "pasted" {
-			return p.pasteTextInterception(text)
+			return p.pasteTextInterception(text, inputDelay)
 		}
-		typer, err := p.interceptionBackend.typer()
+		typer, err := p.interceptionBackend.typer(inputDelay, typingDelay)
 		if err != nil {
 			return err
 		}
 		return typer.Text(text)
 	case "winapi":
 		if textMode == "pasted" {
-			return p.pasteTextWinAPI(text)
+			return p.pasteTextWinAPI(text, inputDelay)
 		}
-		return sendUnicodeText(text)
+		return sendUnicodeText(text, inputDelay, typingDelay)
 	default:
 		return fmt.Errorf("unknown keyboard backend %q", p.keyboardBackend)
 	}
@@ -71,24 +74,25 @@ func (p *windowsPlatform) SendKey(key string) error {
 	p.outputMu.Lock()
 	defer p.outputMu.Unlock()
 
+	inputDelay, _ := keyboardOutputDelays(p.service.configSnapshot())
 	switch p.keyboardBackend {
 	case "interception":
 		if !p.interceptionActive || p.interceptionBackend == nil {
 			return fmt.Errorf("Interception is selected but its driver is unavailable; install the driver and restart Windows if requested")
 		}
-		typer, err := p.interceptionBackend.typer()
+		typer, err := p.interceptionBackend.typer(inputDelay, 0)
 		if err != nil {
 			return err
 		}
 		return typer.Key(key)
 	case "winapi":
-		return p.sendInputKey(key)
+		return p.sendInputKey(key, inputDelay)
 	default:
 		return fmt.Errorf("unknown keyboard backend %q", p.keyboardBackend)
 	}
 }
 
-func (p *windowsPlatform) sendInputKey(key string) error {
+func (p *windowsPlatform) sendInputKey(key string, inputDelay time.Duration) error {
 	name := strings.ToLower(strings.TrimSpace(key))
 	vk, ok := map[string]uint16{
 		"enter": vkReturn, "escape": vkEscape, "space": vkSpace,
@@ -126,10 +130,10 @@ func (p *windowsPlatform) sendInputKey(key string) error {
 			ok = true
 		} else if character >= 'A' && character <= 'Z' {
 			vk = uint16(character)
-			return sendKeyboardInputs([]keyboardInput{
+			return sendKeyboardInputsWithDelay([]keyboardInput{
 				keyInput(vkShift, true), keyInput(vk, true),
 				keyInput(vk, false), keyInput(vkShift, false),
-			})
+			}, inputDelay)
 		} else if character >= '0' && character <= '9' {
 			vk = uint16(character)
 			ok = true
@@ -138,7 +142,7 @@ func (p *windowsPlatform) sendInputKey(key string) error {
 	if !ok {
 		return fmt.Errorf("unsupported key %q", key)
 	}
-	return sendKeyboardInputs([]keyboardInput{keyInput(vk, true), keyInput(vk, false)})
+	return sendKeyboardInputsWithDelay([]keyboardInput{keyInput(vk, true), keyInput(vk, false)}, inputDelay)
 }
 
 func keyInput(vk uint16, down bool) keyboardInput {
@@ -164,8 +168,40 @@ func unicodeKeyboardInputs(text string) []keyboardInput {
 	return inputs
 }
 
-func sendUnicodeText(text string) error {
-	return sendKeyboardInputs(unicodeKeyboardInputs(text))
+func sendUnicodeText(text string, inputDelay, typingDelay time.Duration) error {
+	characters := []rune(text)
+	for index, character := range characters {
+		// Unicode input is emitted as complete UTF-16 code units. Surrogate
+		// pairs remain adjacent and share the same per-character typing delay.
+		for _, unit := range utf16.Encode([]rune{character}) {
+			inputs := []keyboardInput{
+				{Scan: unit, Flags: keyeventUnicode, Extra: uintptr(interceptionSyntheticInputTag)},
+				{Scan: unit, Flags: keyeventUnicode | keyeventKeyup, Extra: uintptr(interceptionSyntheticInputTag)},
+			}
+			if err := sendKeyboardInputsWithDelay(inputs, inputDelay); err != nil {
+				return err
+			}
+		}
+		if index+1 < len(characters) && typingDelay > 0 {
+			time.Sleep(typingDelay)
+		}
+	}
+	return nil
+}
+
+func sendKeyboardInputsWithDelay(inputs []keyboardInput, delay time.Duration) error {
+	if delay <= 0 {
+		return sendKeyboardInputs(inputs)
+	}
+	for index, input := range inputs {
+		if err := sendKeyboardInputs([]keyboardInput{input}); err != nil {
+			return err
+		}
+		if index+1 < len(inputs) {
+			time.Sleep(delay)
+		}
+	}
+	return nil
 }
 
 func sendKeyboardInputs(inputs []keyboardInput) error {

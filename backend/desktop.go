@@ -135,12 +135,13 @@ func defaultConfig() map[string]any {
 		"logs": map[string]any{"debug": true, "saveToFile": true},
 		"input": map[string]any{
 			"holdToActivate": true,
+			"delay": 30,
 			"keyboardShortcuts": []any{
 				map[string]any{"outputPrefix": nil, "shortcut": []any{"win", "h"}},
 			},
 			"autoRelease": map[string]any{"enabled": false, "releaseTime": 60},
 		},
-		"output": map[string]any{"partial": false, "textMode": "typed"},
+		"output": map[string]any{"partial": false, "textMode": "typed", "typingDelay": 0},
 		"feedback": map[string]any{
 			"sounds": map[string]any{
 				"enabled": true, "volume": 0.1, "mode": "default",
@@ -195,6 +196,7 @@ func (s *DesktopService) loadState() {
 		}
 		s.config = mergeDefaults(defaultConfig(), savedConfig)
 	}
+	normalizeKeyboardTimingConfig(s.config)
 	output := nestedMap(s.config, "output")
 	output["textMode"] = normalizeTextInputMode(output["textMode"])
 	s.config["output"] = output
@@ -416,6 +418,39 @@ func interpolate(text string, values ...string) string {
 func boolValue(value any) bool {
 	result, _ := value.(bool)
 	return result
+}
+
+const maximumKeyboardDelayMS = 2000
+
+// Keyboard delays are stored in milliseconds and clamped so malformed config
+// values cannot stall the output worker for an unbounded amount of time.
+func normalizeDelayMS(value any, fallback float64) float64 {
+	delay := numberValue(value, fallback)
+	if delay < 0 {
+		return 0
+	}
+	if delay > maximumKeyboardDelayMS {
+		return maximumKeyboardDelayMS
+	}
+	return delay
+}
+
+func normalizeKeyboardTimingConfig(config map[string]any) {
+	input := nestedMap(config, "input")
+	input["delay"] = normalizeDelayMS(input["delay"], 30)
+	config["input"] = input
+
+	output := nestedMap(config, "output")
+	output["typingDelay"] = normalizeDelayMS(output["typingDelay"], 0)
+	config["output"] = output
+}
+
+func keyboardOutputDelays(config map[string]any) (inputDelay, typingDelay time.Duration) {
+	input := nestedMap(config, "input")
+	output := nestedMap(config, "output")
+	inputDelay = time.Duration(normalizeDelayMS(input["delay"], 30) * float64(time.Millisecond))
+	typingDelay = time.Duration(normalizeDelayMS(output["typingDelay"], 0) * float64(time.Millisecond))
+	return inputDelay, typingDelay
 }
 
 func numberValue(value any, fallback float64) float64 {
@@ -648,6 +683,7 @@ func (s *DesktopService) updateConfig(value any) error {
 	oldSpeechEnabled := boolValue(nestedMap(nestedMap(s.config, "feedback"), "speech")["enabled"])
 	oldKeyboardBackend := normalizeKeyboardBackend(nestedMap(s.config, "others")["keyboardBackend"])
 	s.config = mergeDefaults(defaultConfig(), next)
+	normalizeKeyboardTimingConfig(s.config)
 	output := nestedMap(s.config, "output")
 	output["textMode"] = normalizeTextInputMode(output["textMode"])
 	s.config["output"] = output

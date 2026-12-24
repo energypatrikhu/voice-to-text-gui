@@ -104,6 +104,7 @@ export interface CustomAudioFile {
 export interface SettingsInput {
   this: Prefix;
   holdToActivate: Prefix;
+  delay: Prefix;
   keyboardShortcuts: KeyboardShortcuts;
   autoRelease: Prefix;
   releaseTime: Prefix;
@@ -201,6 +202,7 @@ export interface Output {
   this: Prefix;
   partial: Prefix;
   textMode: OutputTextMode;
+  typingDelay: Prefix;
 }
 
 export interface OutputTextMode extends Prefix {
