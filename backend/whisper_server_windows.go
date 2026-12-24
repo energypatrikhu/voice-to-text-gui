@@ -33,68 +33,68 @@ func whisperServerThreadCount() int {
 }
 
 func (p *windowsPlatform) ensureWhisperServer(language string) error {
-	explicitServer := os.Getenv("VOICE_TO_TEXT_WHISPER_SERVER")
+	explicitServer := strings.TrimSpace(os.Getenv("VOICE_TO_TEXT_WHISPER_SERVER"))
 	if explicitServer == "" {
-		explicitServer = os.Getenv("VOICE_TO_TEXT_WHISPER_BIN")
+		explicitServer = strings.TrimSpace(os.Getenv("VOICE_TO_TEXT_WHISPER_BIN"))
 	}
-	runtimeSpec := preferredWhisperRuntime()
 	if explicitServer != "" {
-		// A caller-supplied server does not benefit from downloading the bundled
-		// CUDA executable and its dependencies.
-		runtimeSpec = whisperBLASRuntime
-	}
-	server, model, err := ensureWhisperAssetsWithRuntime(p.service.dataDir, language, func(message string) {
-		p.service.log("Speech assets: "+message, "Info", false)
-	}, runtimeSpec)
-	if err != nil && runtimeSpec.accelerated && explicitServer == "" {
-		p.service.log("NVIDIA CUDA Whisper runtime could not be prepared; using OpenBLAS CPU runtime: "+err.Error(), "Warning", false)
-		preferWhisperCPUForSession()
-		runtimeSpec = whisperBLASRuntime
-		server, model, err = ensureWhisperAssetsWithRuntime(p.service.dataDir, language, func(message string) {
+		server, model, err := ensureWhisperAssetsWithRuntime(p.service.dataDir, language, func(message string) {
 			p.service.log("Speech assets: "+message, "Info", false)
-		}, runtimeSpec)
-	}
-	if err != nil {
-		return fmt.Errorf("speech recognition assets unavailable: %w", err)
-	}
-
-	if explicitServer != "" {
-		server = explicitServer
-	}
-	if strings.HasPrefix(strings.ToLower(language), "en") {
-		if override := os.Getenv("VOICE_TO_TEXT_WHISPER_MODEL_EN"); override != "" {
+		}, whisperBLASRuntime)
+		if err != nil {
+			return err
+		}
+		if strings.HasPrefix(strings.ToLower(language), "en") {
+			if override := os.Getenv("VOICE_TO_TEXT_WHISPER_MODEL_EN"); override != "" {
+				model = override
+			}
+		} else if override := os.Getenv("VOICE_TO_TEXT_WHISPER_MODEL_HU"); override != "" {
 			model = override
 		}
-	} else if override := os.Getenv("VOICE_TO_TEXT_WHISPER_MODEL_HU"); override != "" {
-		model = override
+		return p.startWhisperServer(explicitServer, model, language, whisperBLASRuntime)
 	}
 
-	if err := p.startWhisperServer(server, model, language); err == nil {
-		return nil
-	} else if !runtimeSpec.accelerated || explicitServer != "" {
-		return err
-	} else {
-		p.service.log("NVIDIA CUDA Whisper runtime failed; falling back to OpenBLAS CPU runtime: "+err.Error(), "Warning", false)
-		preferWhisperCPUForSession()
-	}
-
-	cpuServer, cpuModel, err := ensureWhisperAssetsWithRuntime(p.service.dataDir, language, func(message string) {
-		p.service.log("Speech assets: "+message, "Info", false)
-	}, whisperBLASRuntime)
-	if err != nil {
-		return fmt.Errorf("CUDA failed and CPU fallback could not be prepared: %w", err)
-	}
-	if strings.HasPrefix(strings.ToLower(language), "en") {
-		if override := os.Getenv("VOICE_TO_TEXT_WHISPER_MODEL_EN"); override != "" {
-			cpuModel = override
+	var lastErr error
+	for _, runtimeSpec := range whisperRuntimeCandidates() {
+		server, model, err := ensureWhisperAssetsWithRuntime(p.service.dataDir, language, func(message string) {
+			p.service.log("Speech assets: "+message, "Info", false)
+		}, runtimeSpec)
+		if err != nil {
+			lastErr = err
+			p.service.log(fmt.Sprintf("Could not prepare speech backend %s: %v", runtimeSpec.name, err), "Warning", false)
+			if runtimeSpec.accelerated {
+				continue
+			}
+			break
 		}
-	} else if override := os.Getenv("VOICE_TO_TEXT_WHISPER_MODEL_HU"); override != "" {
-		cpuModel = override
+
+		if strings.HasPrefix(strings.ToLower(language), "en") {
+			if override := os.Getenv("VOICE_TO_TEXT_WHISPER_MODEL_EN"); override != "" {
+				model = override
+			}
+		} else if override := os.Getenv("VOICE_TO_TEXT_WHISPER_MODEL_HU"); override != "" {
+			model = override
+		}
+
+		if err := p.startWhisperServer(server, model, language, runtimeSpec); err != nil {
+			lastErr = err
+			if runtimeSpec.accelerated {
+				p.service.log(fmt.Sprintf("%s could not initialize on this NVIDIA driver/GPU; trying the next backend: %v", runtimeSpec.name, err), "Warning", false)
+				continue
+			}
+			break
+		}
+		rememberWhisperRuntime(runtimeSpec)
+		return nil
 	}
-	return p.startWhisperServer(cpuServer, cpuModel, language)
+
+	if lastErr == nil {
+		lastErr = fmt.Errorf("no speech runtime candidates were available")
+	}
+	return fmt.Errorf("speech recognition backend initialization failed: %w", lastErr)
 }
 
-func (p *windowsPlatform) startWhisperServer(server, model, language string) error {
+func (p *windowsPlatform) startWhisperServer(server, model, language string, runtimeSpec whisperRuntimeSpec) error {
 	if _, err := os.Stat(server); err != nil {
 		return fmt.Errorf("whisper-server.exe missing: %s", server)
 	}
@@ -116,6 +116,8 @@ func (p *windowsPlatform) startWhisperServer(server, model, language string) err
 			p.whisperURL = ""
 			p.whisperModel = ""
 			p.whisperServer = ""
+			p.whisperBackend = ""
+			p.whisperDevice = ""
 			if processErr != nil {
 				p.service.log("Whisper server exited: "+processErr.Error(), "Warning", false)
 			}
@@ -135,7 +137,7 @@ func (p *windowsPlatform) startWhisperServer(server, model, language string) err
 	root := filepath.Dir(server)
 	logPath := filepath.Join(p.service.dataDir, "speech", "whisper-server.log")
 	_ = os.MkdirAll(filepath.Dir(logPath), 0o700)
-	logFile, err := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	logFile, err := os.OpenFile(logPath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 	if err != nil {
 		return fmt.Errorf("open Whisper server log: %w", err)
 	}
@@ -152,6 +154,7 @@ func (p *windowsPlatform) startWhisperServer(server, model, language string) err
 		"-bo", "1",
 		"-bs", "1",
 		"-nf",
+		"-mc", "0",
 		"--host", "127.0.0.1",
 		"--port", strconv.Itoa(port),
 	}
@@ -190,6 +193,8 @@ func (p *windowsPlatform) startWhisperServer(server, model, language string) err
 			p.whisperURL = ""
 			p.whisperModel = ""
 			p.whisperServer = ""
+			p.whisperBackend = ""
+			p.whisperDevice = ""
 			logTail, _ := os.ReadFile(logPath)
 			if len(logTail) > 4000 {
 				logTail = logTail[len(logTail)-4000:]
@@ -202,7 +207,18 @@ func (p *windowsPlatform) startWhisperServer(server, model, language string) err
 		if requestErr == nil {
 			_ = response.Body.Close()
 			if response.StatusCode == http.StatusOK {
-				p.service.log(fmt.Sprintf("Whisper model loaded and ready (%s, %d CPU threads, %s)", language, threads, filepath.Base(root)), "Info", false)
+				backend, device := readWhisperBackend(logPath)
+				if runtimeSpec.accelerated && backend != "CUDA" {
+					p.stopWhisperServerLocked()
+					return fmt.Errorf("the CUDA runtime started, but whisper.cpp did not activate a CUDA backend; the installed driver may be too old or no supported NVIDIA GPU is available (see %s)", logPath)
+				}
+				p.whisperBackend = backend
+				p.whisperDevice = device
+				if backend == "CUDA" {
+					p.service.log(fmt.Sprintf("Speech recognition ready (language=%s, backend=CUDA, GPU=%s, model=%s)", language, device, filepath.Base(model)), "Info", false)
+				} else {
+					p.service.log(fmt.Sprintf("Speech recognition ready (language=%s, backend=CPU/OpenBLAS, model=%s, threads=%d)", language, filepath.Base(model), threads), "Info", false)
+				}
 				return nil
 			}
 		}
@@ -225,6 +241,8 @@ func (p *windowsPlatform) stopWhisperServerLocked() {
 	p.whisperURL = ""
 	p.whisperModel = ""
 	p.whisperServer = ""
+	p.whisperBackend = ""
+	p.whisperDevice = ""
 	if command == nil || command.Process == nil {
 		return
 	}
@@ -337,3 +355,43 @@ func (p *windowsPlatform) closeWhisperServer() {
 	p.stopWhisperServerLocked()
 	p.asrMu.Unlock()
 }
+
+
+// readWhisperBackend reports the backend that was actually initialized by
+// whisper.cpp. Merely having a CUDA-enabled executable is not enough: the
+// server must report that the model is using a CUDA backend.
+func readWhisperBackend(logPath string) (string, string) {
+	data, err := os.ReadFile(logPath)
+	if err != nil {
+		return "CPU", "CPU"
+	}
+	return detectWhisperBackend(string(data))
+}
+
+func detectWhisperBackend(logText string) (string, string) {
+	backend := "CPU"
+	device := "CPU"
+	for _, line := range strings.Split(logText, "\n") {
+		lower := strings.ToLower(line)
+		if strings.Contains(lower, "whisper_backend_init_gpu: using cuda") ||
+			strings.Contains(lower, "whisper_backend_init: using cuda backend") ||
+			strings.Contains(lower, "cuda0 total size") ||
+			strings.Contains(lower, "load_backend: loaded cuda backend") {
+			backend = "CUDA"
+		}
+		if index := strings.Index(lower, "device 0:"); index >= 0 {
+			name := strings.TrimSpace(line[index+len("device 0:"):])
+			if comma := strings.IndexByte(name, ','); comma >= 0 {
+				name = name[:comma]
+			}
+			if name != "" {
+				device = name
+			}
+		}
+	}
+	if backend == "CUDA" && device == "CPU" {
+		device = "NVIDIA GPU"
+	}
+	return backend, device
+}
+

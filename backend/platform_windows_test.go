@@ -106,3 +106,23 @@ func TestMouseKey(t *testing.T) {
 		}
 	}
 }
+
+func TestDetectWhisperBackend(t *testing.T) {
+	cudaLog := `ggml_cuda_init: found 1 CUDA devices (Total VRAM: 12281 MiB):
+  Device 0: NVIDIA GeForce RTX 4070, compute capability 8.9, VMM: yes
+whisper_backend_init_gpu: using CUDA0 backend`
+	backend, device := detectWhisperBackend(cudaLog)
+	if backend != "CUDA" {
+		t.Fatalf("backend = %q, want CUDA", backend)
+	}
+	if device != "NVIDIA GeForce RTX 4070" {
+		t.Fatalf("device = %q, want NVIDIA GeForce RTX 4070", device)
+	}
+
+	cpuLog := `load_backend: loaded CPU backend from whisper-cpu.dll
+whisper_init_with_params_no_state: use gpu = 0`
+	backend, device = detectWhisperBackend(cpuLog)
+	if backend != "CPU" || device != "CPU" {
+		t.Fatalf("CPU log detected as backend=%q device=%q", backend, device)
+	}
+}

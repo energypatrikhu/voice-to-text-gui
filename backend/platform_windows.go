@@ -114,6 +114,8 @@ type windowsPlatform struct {
 	whisperURL        string
 	whisperModel      string
 	whisperServer     string
+	whisperBackend    string
+	whisperDevice     string
 	interceptionActive bool
 	cancel            context.CancelFunc
 	keys             chan keyboardHookEvent

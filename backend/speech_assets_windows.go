@@ -11,12 +11,9 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
-	"strconv"
 	"sync"
-	"syscall"
 	"time"
 )
 
@@ -28,8 +25,9 @@ const (
 	whisperCUDA124RuntimeURL = "https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-win-cuda-12.4.0-x64.zip"
 	whisperCUDA124RuntimeSHA = "34f872ce724ca1ff0a4afca481853e5ee74250f8cb22153e499f953562846039"
 
-	whisperHungarianURL = "https://huggingface.co/vatsonai/pusmogo-hu-001/resolve/main/ggml-pusmogo-hu-q5_0.bin"
-	whisperHungarianSHA = "29a3c2a308a663f8d432d62225f41dfd6e10f79ed7856728eea18f7cdaf0b953"
+	whisperHungarianURL = "https://huggingface.co/sarpba/whisper-hu-large-v3-turbo-finetuned-GGML/resolve/a36b8ee/ggml-hu-whisper-large-v3-turbo-finetuned-q8_0.bin"
+	whisperHungarianSHA = "a58bba3e071213649f22337ade61fa50a1e0912dbd24b62cc9743db5c3423f60"
+	whisperHungarianSize int64 = 874188075
 	whisperEnglishURL   = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin"
 	whisperEnglishSHA   = "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2"
 
@@ -42,7 +40,6 @@ const (
 
 var (
 	speechProvisionMu sync.Mutex
-	whisperRuntimeDetectOnce sync.Once
 	whisperRuntimeMu sync.RWMutex
 	whisperRuntimeDetected whisperRuntimeSpec
 )
@@ -81,106 +78,51 @@ var (
 )
 
 func preferredWhisperRuntime() whisperRuntimeSpec {
-	whisperRuntimeDetectOnce.Do(func() {
-		backend := strings.ToLower(strings.TrimSpace(os.Getenv("VOICE_TO_TEXT_WHISPER_BACKEND")))
-		selected := whisperBLASRuntime
-		if backend == "cuda" || backend == "" || backend == "auto" {
-			if detected, ok := detectNVIDIAWhisperRuntime(); ok {
-				selected = detected
-			}
-		}
-		whisperRuntimeMu.Lock()
-		whisperRuntimeDetected = selected
-		whisperRuntimeMu.Unlock()
-	})
+	backend := strings.ToLower(strings.TrimSpace(os.Getenv("VOICE_TO_TEXT_WHISPER_BACKEND")))
+	if backend == "cpu" {
+		return whisperBLASRuntime
+	}
+	if backend == "cuda" {
+		return whisperCUDA124Runtime
+	}
+
 	whisperRuntimeMu.RLock()
-	defer whisperRuntimeMu.RUnlock()
-	return whisperRuntimeDetected
+	selected := whisperRuntimeDetected
+	whisperRuntimeMu.RUnlock()
+	if selected.name != "" {
+		return selected
+	}
+	// Do not depend on nvidia-smi or the CUDA Toolkit being installed.
+	// The bundled CUDA runtime is probed by actually starting whisper-server.
+	return whisperCUDA124Runtime
 }
 
-func preferWhisperCPUForSession() {
+func rememberWhisperRuntime(runtimeSpec whisperRuntimeSpec) {
 	whisperRuntimeMu.Lock()
-	whisperRuntimeDetected = whisperBLASRuntime
+	whisperRuntimeDetected = runtimeSpec
 	whisperRuntimeMu.Unlock()
 }
 
-func detectNVIDIAWhisperRuntime() (whisperRuntimeSpec, bool) {
-	nvidiaSMI := ""
-	if path, err := exec.LookPath("nvidia-smi.exe"); err == nil {
-		nvidiaSMI = path
-	} else if path, err := exec.LookPath("nvidia-smi"); err == nil {
-		nvidiaSMI = path
-	} else {
-		for _, path := range []string{
-			`C:\Windows\System32\nvidia-smi.exe`,
-				`C:\Program Files\NVIDIA Corporation\NVSMI\nvidia-smi.exe`,
-		} {
-			if regularSpeechFile(path) {
-				nvidiaSMI = path
-				break
-			}
-		}
+func preferWhisperCPUForSession() {
+	rememberWhisperRuntime(whisperBLASRuntime)
+}
+
+func whisperRuntimeCandidates() []whisperRuntimeSpec {
+	backend := strings.ToLower(strings.TrimSpace(os.Getenv("VOICE_TO_TEXT_WHISPER_BACKEND")))
+	if backend == "cpu" {
+		return []whisperRuntimeSpec{whisperBLASRuntime}
 	}
-	if nvidiaSMI == "" {
-		return whisperRuntimeSpec{}, false
+	if backend == "cuda" {
+		return []whisperRuntimeSpec{whisperCUDA124Runtime, whisperCUDA118Runtime, whisperBLASRuntime}
 	}
 
-	query := exec.Command(nvidiaSMI, "--query-gpu=name,memory.total", "--format=csv,noheader,nounits")
-	query.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-	gpuOutput, err := query.CombinedOutput()
-	if err != nil || len(strings.TrimSpace(string(gpuOutput))) == 0 {
-		return whisperRuntimeSpec{}, false
+	whisperRuntimeMu.RLock()
+	selected := whisperRuntimeDetected
+	whisperRuntimeMu.RUnlock()
+	if selected.name != "" {
+		return []whisperRuntimeSpec{selected}
 	}
-	gpuAvailable := false
-	for _, line := range strings.Split(strings.TrimSpace(string(gpuOutput)), "\n") {
-		fields := strings.Split(line, ",")
-		if len(fields) == 0 || strings.TrimSpace(fields[0]) == "" {
-			continue
-		}
-		if len(fields) > 1 {
-			if memoryMiB, parseErr := strconv.Atoi(strings.TrimSpace(fields[1])); parseErr == nil && memoryMiB < 2048 {
-				continue
-			}
-		}
-		gpuAvailable = true
-		break
-	}
-	if !gpuAvailable {
-		return whisperRuntimeSpec{}, false
-	}
-
-	versionCommand := exec.Command(nvidiaSMI)
-	versionCommand.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-	versionOutput, _ := versionCommand.CombinedOutput()
-	for _, line := range strings.Split(string(versionOutput), "\n") {
-		marker := "CUDA Version:"
-		index := strings.Index(line, marker)
-		if index < 0 {
-			continue
-		}
-		version := strings.TrimSpace(strings.Trim(strings.TrimSpace(line[index+len(marker):]), "|"))
-		parts := strings.SplitN(version, ".", 2)
-		if len(parts) != 2 {
-			break
-		}
-		major, majorErr := strconv.Atoi(parts[0])
-		minorText := strings.FieldsFunc(parts[1], func(r rune) bool { return r < '0' || r > '9' })
-		if majorErr != nil || len(minorText) == 0 {
-			break
-		}
-		minor, minorErr := strconv.Atoi(minorText[0])
-		if minorErr != nil {
-			break
-		}
-		if major > 12 || (major == 12 && minor >= 4) {
-			return whisperCUDA124Runtime, true
-		}
-		if major > 11 || (major == 11 && minor >= 8) {
-			return whisperCUDA118Runtime, true
-		}
-		break
-	}
-	return whisperRuntimeSpec{}, false
+	return []whisperRuntimeSpec{whisperCUDA124Runtime, whisperCUDA118Runtime, whisperBLASRuntime}
 }
 
 func ensureWhisperAssets(dataDir, language string, progress speechAssetProgress) (string, string, error) {
@@ -233,8 +175,8 @@ func ensureWhisperAssetsWithRuntime(dataDir, language string, progress speechAss
 		_ = os.Remove(archive)
 	}
 
-	modelName, modelURL, modelSHA := "ggml-pusmogo-hu-q5_0.bin", whisperHungarianURL, whisperHungarianSHA
-	modelDescription := "Hungarian high-accuracy model (about 574 MB)"
+	modelName, modelURL, modelSHA := "ggml-hu-whisper-large-v3-turbo-finetuned-q8_0.bin", whisperHungarianURL, whisperHungarianSHA
+	modelDescription := "Hungarian Whisper large-v3-turbo fine-tune Q8_0 (834 MiB)"
 	if strings.HasPrefix(strings.ToLower(language), "en") {
 		modelName, modelURL, modelSHA = "ggml-large-v3-turbo-q5_0.bin", whisperEnglishURL, whisperEnglishSHA
 		modelDescription = "English high-accuracy model (about 574 MB)"
@@ -249,7 +191,11 @@ func ensureWhisperAssetsWithRuntime(dataDir, language string, progress speechAss
 		modelDescription = "fast multilingual CPU model (about 60 MB; lower accuracy than the CUDA model)"
 	}
 	model := filepath.Join(modelDir, modelName)
-	if !verifiedSpeechModel(model, modelSHA) {
+	expectedSize := int64(0)
+	if modelName == "ggml-hu-whisper-large-v3-turbo-finetuned-q8_0.bin" {
+		expectedSize = whisperHungarianSize
+	}
+	if !verifiedSpeechModel(model, modelSHA, expectedSize) {
 		// An existing but invalid file has already failed one full hash pass;
 		// remove it so downloadSpeechAsset does not hash it a second time.
 		_ = os.Remove(model)
@@ -378,9 +324,12 @@ func verifiedFile(path, expectedSHA string) bool {
  // The SHA-256 is checked once, then the sidecar binds that verification to the
  // exact file size and modification timestamp. Any file replacement/change
  // causes a fresh full verification.
-func verifiedSpeechModel(path, expectedSHA string) bool {
+func verifiedSpeechModel(path, expectedSHA string, expectedSize int64) bool {
 	info, err := os.Stat(path)
 	if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
+		return false
+	}
+	if expectedSize > 0 && info.Size() != expectedSize {
 		return false
 	}
 	marker := fmt.Sprintf("%s\n%d\n%d\n", expectedSHA, info.Size(), info.ModTime().UnixNano())
