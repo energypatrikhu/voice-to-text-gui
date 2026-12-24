@@ -558,6 +558,7 @@ func (p *windowsPlatform) transcribe(audio []float32, prefix string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
@@ -716,6 +717,9 @@ func sendKeyboardInputs(inputs []keyboardInput) error {
 }
 
 func (p *windowsPlatform) Speak(text string) error {
+	p.ttsMu.Lock()
+	defer p.ttsMu.Unlock()
+
 	config := p.service.configSnapshot()
 	language := languageFromConfig(config)
 	root := filepath.Join(p.service.dataDir, "speech")
@@ -770,7 +774,20 @@ func (p *windowsPlatform) Speak(text string) error {
 		}
 	}
 
-	out := filepath.Join(root, "feedback.wav")
+	tempFile, err := os.CreateTemp(root, "feedback-*.wav")
+	if err != nil {
+		return fmt.Errorf("create temporary TTS output: %w", err)
+	}
+	out := tempFile.Name()
+	if err := tempFile.Close(); err != nil {
+		_ = os.Remove(out)
+		return err
+	}
+	if err := os.Remove(out); err != nil {
+		return fmt.Errorf("prepare temporary TTS output: %w", err)
+	}
+	defer os.Remove(out)
+
 	args := []string{
 		"--vits-model=" + model,
 		"--vits-tokens=" + tokens,
@@ -780,13 +797,15 @@ func (p *windowsPlatform) Speak(text string) error {
 		"--num-threads=" + strconv.Itoa(max(1, runtime.NumCPU()/2)),
 		text,
 	}
-	cmd := exec.Command(bin, args...)
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("Sherpa-ONNX TTS failed: %w: %s", err, strings.TrimSpace(stderr.String()))
 	}
-	defer os.Remove(out)
 
 	speech := nestedMap(nestedMap(config, "feedback"), "speech")
 	return playWAV(out, numberValue(speech["volume"], 0.5))
