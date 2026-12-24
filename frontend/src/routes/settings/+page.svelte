@@ -67,38 +67,40 @@
 
 <Layout>
   <div class="settings-page">
-    <div class="settings-page-heading">
+    <header class="settings-page-heading">
       <div>
-        <p class="page-eyebrow">{$config.feedback.language === "hu" ? "PREFERENCIÁK" : "PREFERENCES"}</p>
+        <p class="eyebrow">
+          <span class="eyebrow-index">SETUP</span>
+          { $config.feedback.language === "hu" ? "RENDSZERBEÁLLÍTÁSOK" : "SYSTEM PREFERENCES" }
+        </p>
         <h1 class="page-title">{$translations.navigation.settings}</h1>
         <p class="page-description">
           {$config.feedback.language === "hu"
-            ? "Állítsd be a felismerést, a billentyűzetes bevitelt és a szövegfeldolgozást."
-            : "Configure recognition, keyboard output and text processing."}
+            ? "A felismerés, a billentyűzetes bevitel és a szövegfeldolgozás részletes beállításai."
+            : "Fine-tune speech recognition, keyboard input and text processing."}
         </p>
       </div>
-      <span class="status-pill">
-        <span class="processing-dot"></span>
-        {$config.feedback.language === "hu" ? "Automatikus mentés" : "Changes save automatically"}
-      </span>
-    </div>
+      <div class="settings-save-note">
+        <span></span>
+        {$config.feedback.language === "hu" ? "A módosítások automatikusan mentődnek" : "Changes are saved automatically"}
+      </div>
+    </header>
+
+    <nav class="settings-index" aria-label="Settings sections">
+      <a href="#updates">01 · {$translations.settings.update.this.name}</a>
+      <a href="#logs">02 · {$translations.settings.logs.this.name}</a>
+      <a href="#input">03 · {$translations.settings.input.this.name}</a>
+      <a href="#output">04 · {$translations.settings.output.this.name}</a>
+      <a href="#feedback">05 · {$translations.settings.feedback.this.name}</a>
+      <a href="#recognition">06 · {$translations.settings.speechRecognition.this.name}</a>
+      <a href="#replacers">07 · {$translations.settings.replacers.this.name}</a>
+      <a href="#windows">08 · {$translations.settings.windowAllowList.this.name}</a>
+      <a href="#commands">09 · {$translations.settings.commands.this.name}</a>
+      <a href="#macros">10 · {$translations.settings.macros.this.name}</a>
+      <a href="#others">11 · {$translations.settings.others.this.name}</a>
+    </nav>
 
     <div class="settings-layout">
-      <nav class="settings-nav" aria-label="Settings sections">
-        <span class="settings-nav-label">{$config.feedback.language === "hu" ? "UGRÁS IDE" : "JUMP TO"}</span>
-        <a href="#updates">{$translations.settings.update.this.name}</a>
-        <a href="#logs">{$translations.settings.logs.this.name}</a>
-        <a href="#input">{$translations.settings.input.this.name}</a>
-        <a href="#output">{$translations.settings.output.this.name}</a>
-        <a href="#feedback">{$translations.settings.feedback.this.name}</a>
-        <a href="#recognition">{$translations.settings.speechRecognition.this.name}</a>
-        <a href="#replacers">{$translations.settings.replacers.this.name}</a>
-        <a href="#windows">{$translations.settings.windowAllowList.this.name}</a>
-        <a href="#commands">{$translations.settings.commands.this.name}</a>
-        <a href="#macros">{$translations.settings.macros.this.name}</a>
-        <a href="#others">{$translations.settings.others.this.name}</a>
-      </nav>
-
       <div class="settings-content">
     <Section id="updates">
       <span slot="title">{$translations.settings.update.this.name}</span>

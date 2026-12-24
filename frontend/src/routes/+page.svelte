@@ -19,117 +19,132 @@
 
 <Layout transition={false}>
   <div class="home-page">
-    <div class="page-intro">
-      <div>
-        <p class="page-eyebrow">{isHungarian ? "HANGMUNKAFOLYAMAT" : "VOICE WORKSPACE"}</p>
-        <h1 class="page-title">{isHungarian ? "Munkaterület" : "Workspace"}</h1>
-        <p class="page-description">
-          {isHungarian
-            ? "Beszélj természetesen. A felismert szöveg közvetlenül az aktív alkalmazásba kerül."
-            : "Speak naturally. Recognized text is delivered directly to the application you're working in."}
+    <section class="home-hero">
+      <div class="hero-copy">
+        <p class="eyebrow">
+          <span class="eyebrow-index">01</span>
+          {isHungarian ? "HELYI HANGFELISMERÉS" : "LOCAL SPEECH INPUT"}
         </p>
+        <h1 class="hero-title">
+          {isHungarian ? "Beszélj." : "Speak."}
+          <br />
+          <em>{isHungarian ? "A többit intézi." : "We’ll handle the text."}</em>
+        </h1>
+        <p class="hero-description">
+          {isHungarian
+            ? "Diktálj bármelyik alkalmazásba. A felismerés a gépeden fut, a szöveg pedig közvetlenül az aktív ablakba kerül."
+            : "Dictate into any application. Recognition runs on this device and the finished text goes straight to the active window."}
+        </p>
+        <div class="hero-state">
+          <span class="hero-state-dot" class:offline={!$app.ready}></span>
+          <strong>
+            {#if $app.ready}
+              {isHungarian ? "Készen áll a diktálásra" : "Ready to dictate"}
+            {:else}
+              {isHungarian ? "Az alkalmazás indul" : "Application is starting"}
+            {/if}
+          </strong>
+          <span class="hero-state-detail">
+            {isHungarian ? "Nincs felhő · Nincs feltöltés" : "No cloud · No uploads"}
+          </span>
+        </div>
       </div>
-      <div class="status-pill">
-        <span class="processing-dot"></span>
-        {#if $app.ready}
-          {isHungarian ? "Alkalmazás kész" : "Application ready"}
-        {:else}
-          {isHungarian ? "Indítás…" : "Starting…"}
-        {/if}
-      </div>
-    </div>
 
-    <div class="overview-grid">
-      <article class="overview-card">
-        <div class="overview-icon" aria-hidden="true">文</div>
-        <div class="overview-copy">
-          <span>{isHungarian ? "Felismerési nyelv" : "Recognition language"}</span>
-          <strong>Hungarian · hu-HU</strong>
+      <div class="hero-visual" aria-hidden="true">
+        <div class="hero-visual-label">
+          <span>{isHungarian ? "HANGJEL" : "VOICE SIGNAL"}</span>
+          <span>HU / 01</span>
         </div>
-      </article>
-      <article class="overview-card">
-        <div class="overview-icon" aria-hidden="true">⌨</div>
-        <div class="overview-copy">
-          <span>{isHungarian ? "Billentyűzet-kimenet" : "Keyboard output"}</span>
-          <strong>{backendLabel}</strong>
-        </div>
-      </article>
-      <article class="overview-card">
-        <div class="overview-icon" aria-hidden="true">⌘</div>
-        <div class="overview-copy">
-          <span>{isHungarian ? "Aktiválási gyorsbillentyű" : "Activation shortcut"}</span>
-          <strong>{shortcut}</strong>
-        </div>
-      </article>
-    </div>
-
-    <div class="workspace-grid">
-      <div class="workspace-main-column">
-        <section class="surface-card activity-panel">
-          <div class="panel-heading">
-            <div>
-              <h2>{isHungarian ? "Legutóbbi aktivitás" : "Recent activity"}</h2>
-              <p>{isHungarian ? "Felismerési és rendszerüzenetek" : "Recognition events and system messages"}</p>
+        <div class="signal-orbit">
+          <div class="signal-orbit-inner">
+            <div class="signal-bars">
+              <span></span><span></span><span></span><span></span><span></span>
+              <span></span><span></span><span></span><span></span><span></span>
+              <span></span><span></span><span></span>
             </div>
-            <span class="panel-count">{isHungarian ? "ESEMÉNYEK" : "EVENTS"} · {$eConsole.length}</span>
           </div>
-          <Console />
-        </section>
-
-        <TextInput />
+          <span class="orbit-point"></span>
+        </div>
+        <div class="hero-visual-caption">
+          <span>{isHungarian ? "BESZÉD" : "SPEECH"}</span>
+          <span class="caption-rule"></span>
+          <span>{isHungarian ? "SZÖVEG" : "TEXT"}</span>
+        </div>
       </div>
+    </section>
 
-      <aside class="surface-card workflow-panel">
-        <h2>{isHungarian ? "Gyors útmutató" : "Quick guide"}</h2>
-        <p>
-          {isHungarian
-            ? "A hangból szöveg néhány egyszerű lépésben."
-            : "Turn speech into text in a few simple steps."}
-        </p>
-        <div class="workflow-item">
-          <span class="workflow-item-mark">01</span>
+    <section class="instrument-strip" aria-label={isHungarian ? "Aktuális beállítások" : "Current configuration"}>
+      <div class="instrument-value">
+        <span class="instrument-index">A / LANGUAGE</span>
+        <strong>Hungarian <small>hu-HU</small></strong>
+      </div>
+      <div class="instrument-value">
+        <span class="instrument-index">B / KEYBOARD OUTPUT</span>
+        <strong>{backendLabel}</strong>
+      </div>
+      <div class="instrument-value">
+        <span class="instrument-index">C / ACTIVATION</span>
+        <strong class="shortcut-value">{shortcut}</strong>
+      </div>
+    </section>
+
+    <div class="home-content-grid">
+      <section class="activity-panel">
+        <div class="section-heading">
           <div>
-            <strong>{isHungarian ? "Aktiválás" : "Activate"}</strong>
-            <span>
-              {#if $config.input.holdToActivate}
-                {isHungarian
-                  ? "Tartsd lenyomva a gyorsbillentyűt beszéd közben."
-                  : "Hold your configured shortcut while speaking."}
-              {:else}
-                {isHungarian
-                  ? "Nyomd meg a gyorsbillentyűt a rögzítés indításához."
-                  : "Press your shortcut to start capturing speech."}
-              {/if}
-            </span>
+            <p class="eyebrow"><span class="eyebrow-index">02</span> {isHungarian ? "RENDSZERNAPLÓ" : "SYSTEM FEED"}</p>
+            <h2>{isHungarian ? "Aktivitás" : "Activity"}</h2>
           </div>
+          <span class="event-count">{String($eConsole.length).padStart(2, "0")} {isHungarian ? "ESEMÉNY" : "EVENTS"}</span>
         </div>
-        <div class="workflow-item">
-          <span class="workflow-item-mark">02</span>
-          <div>
-            <strong>{isHungarian ? "Beszéd" : "Speak"}</strong>
-            <span>
-              {isHungarian
-                ? "Beszélj természetes tempóban, a felismerés helyben fut."
-                : "Speak at a natural pace; recognition runs locally."}
-            </span>
+        <Console />
+      </section>
+
+      <aside class="workflow-panel">
+        <p class="eyebrow"><span class="eyebrow-index">03</span> {isHungarian ? "HASZNÁLAT" : "THE PROCESS"}</p>
+        <h2>{isHungarian ? "Három lépés." : "Three steps."}</h2>
+        <div class="workflow-list">
+          <div class="workflow-item">
+            <span class="workflow-number">01</span>
+            <div>
+              <strong>{isHungarian ? "Aktiválás" : "Activate"}</strong>
+              <p>
+                {#if $config.input.holdToActivate}
+                  {isHungarian ? "Tartsd lenyomva a gyorsbillentyűt." : "Hold your configured shortcut."}
+                {:else}
+                  {isHungarian ? "Nyomd meg a gyorsbillentyűt." : "Press your configured shortcut."}
+                {/if}
+              </p>
+            </div>
           </div>
-        </div>
-        <div class="workflow-item">
-          <span class="workflow-item-mark">03</span>
-          <div>
-            <strong>{isHungarian ? "Beillesztés" : "Insert"}</strong>
-            <span>
-              {isHungarian
-                ? "A felismert szöveg az aktív ablakba kerül."
-                : "The recognized text is sent to the active window."}
-            </span>
+          <div class="workflow-item">
+            <span class="workflow-number">02</span>
+            <div>
+              <strong>{isHungarian ? "Diktálás" : "Dictate"}</strong>
+              <p>{isHungarian ? "Beszélj természetes tempóban." : "Speak at a natural pace."}</p>
+            </div>
+          </div>
+          <div class="workflow-item">
+            <span class="workflow-number">03</span>
+            <div>
+              <strong>{isHungarian ? "Beillesztés" : "Insert"}</strong>
+              <p>{isHungarian ? "A szöveg megjelenik az aktív ablakban." : "Text appears in the active window."}</p>
+            </div>
           </div>
         </div>
         <a class="workflow-settings-link" href="/settings">
-          <span>{isHungarian ? "Beállítások testreszabása" : "Customize settings"}</span>
-          <span aria-hidden="true">→</span>
+          {isHungarian ? "Beállítások megnyitása" : "Configure dictation"}
+          <span aria-hidden="true">↗</span>
         </a>
       </aside>
     </div>
+
+    <section class="manual-section">
+      <div class="manual-heading">
+        <p class="eyebrow"><span class="eyebrow-index">04</span> {isHungarian ? "KÉZI BEVITEL" : "MANUAL INPUT"}</p>
+        <span>{isHungarian ? "Közvetlen küldés az aktív ablakba" : "Send directly to the focused window"}</span>
+      </div>
+      <TextInput />
+    </section>
   </div>
 </Layout>
