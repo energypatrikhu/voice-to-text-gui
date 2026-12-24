@@ -303,10 +303,6 @@ func (p *windowsPlatform) prepareSpeechAssets(announceStartup bool) {
 	}
 
 	config := p.service.configSnapshot()
-	recognitionLanguage := stringValue(nestedMap(config, "speechRecognition")["language"])
-	if recognitionLanguage == "" {
-		recognitionLanguage = "hu-HU"
-	}
 	ttsLanguage := stringValue(nestedMap(config, "feedback")["language"])
 	if ttsLanguage == "" {
 		ttsLanguage = "hu"
