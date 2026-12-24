@@ -14,6 +14,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 	"unsafe"
@@ -87,7 +88,8 @@ func (p *windowsPlatform) installVirtualHIDDriver() error {
 	}
 
 	arguments := "/i \"" + strings.ReplaceAll(msiPath, "\"", "\"\"") + "\""
-	if _, err := runElevatedInstaller("msiexec.exe", arguments, tempDir); err != nil {
+	exitCode, err := runElevatedInstaller("msiexec.exe", arguments, tempDir)
+	if err != nil {
 		return fmt.Errorf("libvirtualhid driver installation was not completed: %w", err)
 	}
 	if !p.virtualHIDDriverInstalled() {
@@ -95,6 +97,9 @@ func (p *windowsPlatform) installVirtualHIDDriver() error {
 	}
 
 	p.service.log("libvirtualhid Windows driver installer completed", "Info", false)
+	if exitCode == 3010 {
+		p.service.log("Windows requires a restart to complete libvirtualhid installation.", "Warning", false)
+	}
 	if normalizeKeyboardBackend(nestedMap(p.service.configSnapshot(), "others")["keyboardBackend"]) == "virtualhid" {
 		if err := p.SetKeyboardBackend("virtualhid"); err != nil {
 			// The driver may be installed successfully while its separate
@@ -130,7 +135,8 @@ func (p *windowsPlatform) installInterceptionDriver() error {
 		return fmt.Errorf("extract Interception installer: %w", err)
 	}
 
-	if _, err := runElevatedInstaller(installerPath, "/install", tempDir); err != nil {
+	exitCode, err := runElevatedInstaller(installerPath, "/install", tempDir)
+	if err != nil {
 		return fmt.Errorf("Interception driver installation was not completed: %w", err)
 	}
 	if !p.interceptionDriverInstalled() {
@@ -138,6 +144,9 @@ func (p *windowsPlatform) installInterceptionDriver() error {
 	}
 
 	p.service.log("Interception driver installer completed. Restart Windows if the installer requests it.", "Info", false)
+	if exitCode == 3010 {
+		p.service.log("Windows requires a restart to complete Interception installation.", "Warning", false)
+	}
 	if normalizeKeyboardBackend(nestedMap(p.service.configSnapshot(), "others")["keyboardBackend"]) == "interception" {
 		if err := p.SetKeyboardBackend("interception"); err != nil {
 			p.service.log("Interception driver is installed, but the keyboard backend is not ready yet: "+err.Error(), "Warning", false)
@@ -245,6 +254,11 @@ func runElevatedInstaller(executable, arguments, workingDirectory string) (uint3
 	}
 
 	result, _, callErr := shellExecuteExProc.Call(uintptr(unsafe.Pointer(&info)))
+	runtime.KeepAlive(verb)
+	runtime.KeepAlive(file)
+	runtime.KeepAlive(params)
+	runtime.KeepAlive(directory)
+	runtime.KeepAlive(&info)
 	if result == 0 {
 		if callErr != nil && callErr != windows.ERROR_SUCCESS {
 			return 0, fmt.Errorf("request administrator permission to run %s: %w", filepath.Base(executable), callErr)
