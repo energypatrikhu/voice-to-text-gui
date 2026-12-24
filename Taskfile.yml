@@ -43,8 +43,7 @@ tasks:
     generates:
       - backend/resources/native/windows/amd64/libvirtualhid-bridge.dll
     cmds:
-      - cmake -S native/virtualhid -B build/native-virtualhid -A x64
-      - cmake --build build/native-virtualhid --config Release --target voice-virtualhid-bridge --parallel 4
+      - powershell -NoLogo -NoProfile -ExecutionPolicy Bypass -File scripts/build-virtualhid.ps1
 
   build:
     desc: Build the Windows amd64 Wails application with Sherpa-ONNX speech recognition and synthesis
