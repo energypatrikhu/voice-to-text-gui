@@ -33,7 +33,6 @@
     "src/**/*.js"
   ],
   "exclude": [
-    "src/electron/**",
     "node_modules/**"
   ]
 }
