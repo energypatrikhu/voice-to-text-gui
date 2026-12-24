@@ -21,7 +21,6 @@
 
   let installingBackend: "interception" | "virtualhid" | null = null;
   let backendInstallError = "";
-  let backendInstallInfo = "";
 
   function selectKeyboardBackend(backend: KeyboardBackend) {
     $config = {
@@ -32,7 +31,6 @@
       },
     };
     backendInstallError = "";
-    backendInstallInfo = "";
   }
 
   async function openVirtualHIDControl() {
@@ -50,7 +48,6 @@
 
     installingBackend = backend;
     backendInstallError = "";
-    backendInstallInfo = "";
 
     try {
       const status = await callDesktop<KeyboardBackendStatus>(
@@ -60,7 +57,6 @@
       $app.keyboardBackendStatus = status;
 
       if (backend === "interception" && !status.interceptionActive) {
-        backendInstallInfo = $translations.settings.others.keyboardBackend.restartNote;
       }
     } catch (error) {
       backendInstallError =
@@ -921,10 +917,6 @@
                   {$translations.settings.others.keyboardBackend.virtualHIDLicense}
                 </p>
               {/if}
-            {/if}
-
-            {#if backendInstallInfo}
-              <p class="text-sm text-neutral-300">{backendInstallInfo}</p>
             {/if}
             {#if backendInstallError}
               <p class="text-sm text-red-400">{backendInstallError}</p>
