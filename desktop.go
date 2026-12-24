@@ -48,6 +48,7 @@ type BootstrapData struct {
 	StartupDate                 string         "json:\"startupDate\""
 	Mode                        string         "json:\"mode\""
 	InterceptionDriverInstalled bool           "json:\"interceptionDriverInstalled\""
+	InterceptionActive          bool           "json:\"interceptionActive\""
 }
 
 
