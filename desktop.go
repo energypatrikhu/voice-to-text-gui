@@ -18,7 +18,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
-//go:embed resources/extraResources/translations/*.json
+//go:embed resources/translations/*.json
 var translationFiles embed.FS
 
 type platformRuntime interface {
