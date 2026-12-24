@@ -1,12 +1,12 @@
 <script lang="ts">
+  import { Events } from "@wailsio/runtime";
+  import { onMount } from "svelte";
   import Button from "$components/Modal/Button.svelte";
   import Input from "$components/Modal/Input.svelte";
   import Modal from "$components/Modal/Modal.svelte";
-  import Option from "$components/Modal/Option.svelte";
-  import Select from "$components/Modal/Select.svelte";
-  import { shortcutKeys } from "$libs/shortcutKeys";
   import config from "$stores/config";
   import translations from "$stores/translations";
+  import { invokeDesktop } from "$libs/backend";
 
   export let actionMode:
     | "add-shortcut"
@@ -15,44 +15,66 @@
     | "none";
   export let indexToModify: number;
 
-  let buttons: Array<string> =
-    indexToModify !== -1 ?
-      [...$config.input.keyboardShortcuts[indexToModify].shortcut]
-    : [shortcutKeys[0]];
-
+  let buttons: string[] =
+    indexToModify !== -1
+      ? [...$config.input.keyboardShortcuts[indexToModify].shortcut]
+      : [];
   let outputPrefix =
-    indexToModify !== -1 ?
-      $config.input.keyboardShortcuts[indexToModify].outputPrefix
+    (indexToModify !== -1
+      ? $config.input.keyboardShortcuts[indexToModify].outputPrefix
+      : "") ?? "";
+  let recording = false;
+  let captureError = "";
+
+  $: isHungarian = $config.feedback.language === "hu";
+  $: title = actionMode !== "none"
+    ? $translations.settings.input.keyboardShortcuts.modal.titles[actionMode]
     : "";
 
-  $: title =
-    actionMode !== "none" ?
-      (
-        actionMode in
-        $translations.settings.input.keyboardShortcuts.modal.titles
-      ) ?
-        $translations.settings.input.keyboardShortcuts.modal.titles[actionMode]
-      : ""
-    : "";
+  const modifierOrder = ["ctrl", "alt", "shift", "win"];
+
+  function orderedKeys(keys: string[]): string[] {
+    const unique = [...new Set(keys)];
+    return [
+      ...modifierOrder.filter((key) => unique.includes(key)),
+      ...unique.filter((key) => !modifierOrder.includes(key)).sort(),
+    ];
+  }
+
+  function startRecording() {
+    if (recording || actionMode === "remove-shortcut") return;
+    captureError = "";
+    recording = true;
+    invokeDesktop("SetShortcutRecording", true);
+  }
+
+  function stopRecording() {
+    if (!recording) return;
+    recording = false;
+    invokeDesktop("SetShortcutRecording", false);
+  }
+
+  function blockRecordedKeys(event: KeyboardEvent) {
+    if (!recording) return;
+    event.preventDefault();
+    event.stopPropagation();
+  }
+
   function saveShortcut() {
+    if (buttons.length === 0) return;
     const shortcut = {
-      outputPrefix: outputPrefix !== "" ? outputPrefix : null,
-      shortcut: [...buttons],
+      outputPrefix: outputPrefix.trim() !== "" ? outputPrefix.trim() : null,
+      shortcut: orderedKeys(buttons),
     };
 
     config.update((current) => {
       const currentShortcuts = current.input.keyboardShortcuts;
-      let keyboardShortcuts = currentShortcuts;
-
-      if (actionMode === "add-shortcut") {
-        if (buttons.length > 0) {
-          keyboardShortcuts = [...currentShortcuts, shortcut];
-        }
-      } else if (actionMode === "edit-shortcut") {
-        keyboardShortcuts = currentShortcuts.map((entry, index) =>
-          index === indexToModify ? shortcut : entry,
-        );
-      }
+      const keyboardShortcuts =
+        actionMode === "add-shortcut"
+          ? [...currentShortcuts, shortcut]
+          : currentShortcuts.map((entry, index) =>
+              index === indexToModify ? shortcut : entry,
+            );
 
       return {
         ...current,
@@ -79,110 +101,120 @@
     actionMode = "none";
   }
 
+  onMount(() => {
+    const unsubscribe = Events.On("shortcut:captured", (event) => {
+      if (!recording) return;
+      const captured = event.data as string[];
+      if (Array.isArray(captured) && captured.length > 0) {
+        buttons = orderedKeys(captured);
+      } else {
+        captureError = isHungarian
+          ? "Nem sikerült rögzíteni a billentyűkombinációt."
+          : "Could not capture that key combination.";
+      }
+      stopRecording();
+    });
+
+    return () => {
+      unsubscribe();
+      if (recording) {
+        invokeDesktop("SetShortcutRecording", false);
+      }
+    };
+  });
 </script>
+
+<svelte:window on:keydown={blockRecordedKeys} />
 
 <!-- svelte-ignore a11y-click-events-have-key-events -->
 <!-- svelte-ignore a11y-no-static-element-interactions -->
 <div
-  on:click|self="{() => (actionMode = 'none')}"
   class="modal-overlay"
+  on:click|self={() => {
+    stopRecording();
+    actionMode = "none";
+  }}
 >
-  <Modal header="{title}">
-    {#if actionMode === "remove-shortcut"}
-      <span>{$translations.settings.input.keyboardShortcuts.modal.prefix}:</span
-      >
+  <Modal header={title}>
+    <label class="modal-field">
+      <span>{$translations.settings.input.keyboardShortcuts.modal.prefix}</span>
       <Input
-        placeholder="{$translations.states.none}"
-        bind:value="{outputPrefix}"
-        disabled
+        placeholder={$translations.states.none}
+        bind:value={outputPrefix}
+        disabled={actionMode === "remove-shortcut"}
       />
+    </label>
 
-      <span
-        >{$translations.settings.input.keyboardShortcuts.modal.shortcut}:</span
-      >
-      <div class="flex flex-col gap-0">
-        {#each buttons as _button, index}
-          <Select
-            bind:value="{buttons[index]}"
-            disabled
-          >
-            {#each shortcutKeys as key}
-              <Option value="{key}">{key}</Option>
+    <div class="shortcut-recorder">
+      <span class="shortcut-recorder-label">
+        {$translations.settings.input.keyboardShortcuts.modal.shortcut}
+      </span>
+      <div class="shortcut-recorder-display">
+        {#if buttons.length > 0}
+          <div class="key-sequence">
+            {#each buttons as key, index}
+              {#if index > 0}<span class="key-separator">+</span>{/if}
+              <kbd>{key}</kbd>
             {/each}
-          </Select>
-        {/each}
-      </div>
-    {:else}
-      <span>{$translations.settings.input.keyboardShortcuts.modal.prefix}:</span
-      >
-      <Input
-        placeholder="{$translations.states.none}"
-        bind:value="{outputPrefix}"
-      />
-
-      <span
-        >{$translations.settings.input.keyboardShortcuts.modal.shortcut}{(
-          buttons.length > 1
-        ) ?
-          " (Combo)"
-        : ""}:</span
-      >
-      <div class="flex flex-col gap-0">
-        {#each buttons as _button, index}
-          <Select
-            bind:value="{buttons[index]}"
-            required
-          >
-            {#each shortcutKeys as key}
-              <Option value="{key}">{key}</Option>
-            {/each}
-          </Select>
-        {/each}
+          </div>
+        {:else}
+          <span class="shortcut-recorder-empty">
+            {isHungarian ? "Nincs hozzárendelve" : "No shortcut recorded"}
+          </span>
+        {/if}
       </div>
 
-      <div class="flex gap-4">
-        <Button
-          type="button"
-          disabled="{buttons.length > 3}"
-          on:click="{function () {
-            if (buttons.length < 4) buttons = [...buttons, shortcutKeys[0]];
-          }}"
-        >
-          {$translations.settings.input.keyboardShortcuts.modal.buttons[
-            "add-button"
-          ]}
-        </Button>
-
-        <Button
-          type="button"
-          btnType="cancel"
-          disabled="{buttons.length < 2}"
-          on:click="{function () {
-            if (buttons.length > 1) buttons = buttons.slice(0, -1);
-          }}"
-        >
-          {$translations.settings.input.keyboardShortcuts.modal.buttons[
-            "remove-button"
-          ]}
-        </Button>
-      </div>
-    {/if}
-
-    <div class="flex justify-around w-full">
       {#if actionMode !== "remove-shortcut"}
-        <Button type="button" on:click="{saveShortcut}">
-          {$translations.buttons.save}
+        <Button
+          class="shortcut-record-button"
+          type="button"
+          disabled={recording}
+          on:click={startRecording}
+        >
+          {isHungarian ? "Billentyű rögzítése" : "Record shortcut"}
         </Button>
-      {:else}
-        <Button type="button" on:click="{removeShortcut}">
+        {#if recording}
+          <Button
+            class="shortcut-cancel-recording"
+            type="button"
+            btnType="cancel"
+            on:click={stopRecording}
+          >
+            {isHungarian ? "Mégse" : "Cancel recording"}
+          </Button>
+        {/if}
+        <p class="shortcut-recorder-hint">
+          {recording
+            ? (isHungarian
+                ? "Nyomd le egyszerre a kívánt billentyűket."
+                : "Press the desired key or key combination.")
+            : (isHungarian
+                ? "A Rögzítés gombra kattintás után nyomd le a kombinációt."
+                : "Click Record, then press the key combination.")}
+        </p>
+        {#if captureError}
+          <p class="shortcut-recorder-error">{captureError}</p>
+        {/if}
+      {/if}
+    </div>
+
+    <div class="modal-actions">
+      {#if actionMode === "remove-shortcut"}
+        <Button type="button" on:click={removeShortcut}>
           {$translations.buttons.remove}
         </Button>
+      {:else}
+        <Button type="button" disabled={buttons.length === 0 || recording} on:click={saveShortcut}>
+          {$translations.buttons.save}
+        </Button>
       {/if}
-
       <Button
         type="button"
         btnType="cancel"
-        on:click="{() => (actionMode = 'none')}"
+        on:click={() => {
+          stopRecording();
+          actionMode = "none";
+        }}
       >
         {$translations.buttons.cancel}
       </Button>
