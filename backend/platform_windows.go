@@ -962,7 +962,13 @@ func waitInterceptionSync(duration time.Duration) {
 // sendInterceptionStrokes mirrors node-hardware: press every stroke in the
 // sequence, then release every stroke in the same order. Modifier sequences
 // therefore keep Shift/AltGr held while the character key is pressed.
-func sendInterceptionStrokes(backend *interceptionKeyboardBackend, strokes []uint16, delayAfterPress, delayAfterRelease time.Duration) error {
+type interceptionKeySender interface {
+	SendKey(code, state uint16) error
+}
+
+// sendInterceptionStrokes presses modifiers before the character and releases
+// them only after the character key-up. This is important for Shift+4 => "!".
+func sendInterceptionStrokes(backend interceptionKeySender, strokes []uint16, delayAfterPress, delayAfterRelease time.Duration) error {
 	if len(strokes) == 0 {
 		return nil
 	}
@@ -971,10 +977,8 @@ func sendInterceptionStrokes(backend *interceptionKeyboardBackend, strokes []uin
 	for _, key := range strokes {
 		if err := backend.SendKey(key, interceptionKeyDown); err != nil {
 			var cleanupErr error
-			// Match node-hardware: release any successfully pressed strokes
-			// in their original order if a later key-down fails.
-			for _, pressedKey := range pressed {
-				cleanupErr = errors.Join(cleanupErr, backend.SendKey(pressedKey, interceptionKeyUp))
+			for i := len(pressed) - 1; i >= 0; i-- {
+				cleanupErr = errors.Join(cleanupErr, backend.SendKey(pressed[i], interceptionKeyUp))
 			}
 			return errors.Join(fmt.Errorf("Interception key-down 0x%04X: %w", key, err), cleanupErr)
 		}
@@ -982,28 +986,24 @@ func sendInterceptionStrokes(backend *interceptionKeyboardBackend, strokes []uin
 	}
 	if delayAfterPress > 0 {
 		time.Sleep(delayAfterPress)
+	} else if len(strokes) > 1 {
+		// Make sure Windows observes Shift/AltGr before the character key-down,
+		// including when animated typing is disabled.
+		waitInterceptionSync(time.Millisecond)
 	}
 
-	// Reproduce node-hardware's two-phase send exactly: it presses all
-	// strokes in order, then releases all strokes in that same order.
 	var releaseErr error
-	for _, key := range strokes {
-		releaseErr = errors.Join(releaseErr, backend.SendKey(key, interceptionKeyUp))
+	for i := len(strokes) - 1; i >= 0; i-- {
+		releaseErr = errors.Join(releaseErr, backend.SendKey(strokes[i], interceptionKeyUp))
 	}
 	if releaseErr != nil {
-		// Best-effort retry uses the same ordering as the original sender.
-		for _, key := range strokes {
-			releaseErr = errors.Join(releaseErr, backend.SendKey(key, interceptionKeyUp))
+		for i := len(strokes) - 1; i >= 0; i-- {
+			releaseErr = errors.Join(releaseErr, backend.SendKey(strokes[i], interceptionKeyUp))
 		}
-	}
-	if delayAfterPress > 0 {
-		time.Sleep(delayAfterPress)
 	}
 	if delayAfterRelease > 0 {
 		time.Sleep(delayAfterRelease)
 	} else {
-		// node-hardware calls waitSync(1) after each character when animation
-		// is disabled; preserve its synchronous 1 ms busy-wait semantics.
 		waitInterceptionSync(time.Millisecond)
 	}
 	if releaseErr != nil {
@@ -1011,7 +1011,6 @@ func sendInterceptionStrokes(backend *interceptionKeyboardBackend, strokes []uin
 	}
 	return nil
 }
-
 
 func keyInput(vk uint16, down bool) keyboardInput {
 	flags := uint32(0)

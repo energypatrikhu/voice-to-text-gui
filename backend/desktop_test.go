@@ -174,6 +174,34 @@ func TestNormalizeTranscriptOutput(t *testing.T) {
 	}
 }
 
+func TestMacroHandlerMatchesWhitespaceAndCaseDifferences(t *testing.T) {
+	macros := defaultMacros()
+
+	macro, ok := findMacro(macros, "szép napot")
+	if !ok {
+		t.Fatal("spoken handler with a space should match the configured szépnapot macro")
+	}
+	if macro.Handler != "szépnapot" {
+		t.Fatalf("matched handler = %q, want szépnapot", macro.Handler)
+	}
+	if macroHandlerMatches("   ", "teszt") {
+		t.Fatal("an empty handler must never match")
+	}
+}
+
+func TestInlineMacroExpansionMatchesWhitespaceInHandler(t *testing.T) {
+	service := &DesktopService{
+		config: defaultConfig(),
+		macros: defaultMacros(),
+	}
+
+	got := service.expandInlineMacros("{!macro:szép napot}", 0)
+	want := "Szép napot kívánok, hogy tetszik lenni?"
+	if got != want {
+		t.Fatalf("expanded macro = %q, want %q", got, want)
+	}
+}
+
 func TestRecursiveMacroExpansionStopsAtDepthLimit(t *testing.T) {
 	service := &DesktopService{
 		config: defaultConfig(),

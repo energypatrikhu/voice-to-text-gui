@@ -8,6 +8,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"unicode/utf16"
 )
@@ -244,5 +245,50 @@ func TestCollectShortcutCaptureKeysIgnoresPrimaryMouseButtons(t *testing.T) {
 	got := collectShortcutCaptureKeys(captured, map[string]bool{}, "mouse5", false)
 	if len(got) != 1 || got[0] != "mouse5" {
 		t.Fatalf("side mouse button capture = %v, want [mouse5]", got)
+	}
+}
+
+
+type recordedInterceptionStroke struct {
+	code  uint16
+	state uint16
+}
+
+type recordingInterceptionSender struct {
+	strokes []recordedInterceptionStroke
+}
+
+func (sender *recordingInterceptionSender) SendKey(code, state uint16) error {
+	sender.strokes = append(sender.strokes, recordedInterceptionStroke{code: code, state: state})
+	return nil
+}
+
+func TestSendInterceptionStrokesKeepsShiftHeldForSpacedText(t *testing.T) {
+	sender := &recordingInterceptionSender{}
+	for _, character := range "Seven days!" {
+		strokes, err := interceptionStrokesForRune(character)
+		if err != nil {
+			t.Fatalf("map %q: %v", character, err)
+		}
+		if err := sendInterceptionStrokes(sender, strokes, 0, 0); err != nil {
+			t.Fatalf("send %q: %v", character, err)
+		}
+	}
+
+	if len(sender.strokes) < 4 {
+		t.Fatalf("recorded only %d strokes", len(sender.strokes))
+	}
+	got := sender.strokes[len(sender.strokes)-4:]
+	want := []recordedInterceptionStroke{
+		{code: 0x2A, state: interceptionKeyDown},
+		{code: 0x05, state: interceptionKeyDown},
+		{code: 0x05, state: interceptionKeyUp},
+		{code: 0x2A, state: interceptionKeyUp},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("final Interception strokes = %#v, want %#v", got, want)
+	}
+	if before := sender.strokes[len(sender.strokes)-5]; before.code != 0x1F || before.state != interceptionKeyUp {
+		t.Fatalf("character before ! ended with stroke %+v, want final 's' key-up", before)
 	}
 }

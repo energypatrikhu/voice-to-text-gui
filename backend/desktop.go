@@ -874,6 +874,7 @@ func (s *DesktopService) processTranscript(transcript, outputPrefix string) {
 	if transcript == "" {
 		return
 	}
+	s.log(fmt.Sprintf("Recognized speech: %q", transcript), "Info", false)
 	config := s.configSnapshot()
 
 	if boolValue(nestedMap(config, "replacers")["punctuationMarks"]) {
@@ -1019,32 +1020,35 @@ func (s *DesktopService) executeCommand(command string, fromSpeech bool) {
 	switch handler {
 	case "makró", "makrók", "szöveg", "szövegek", "macro", "macros", "text", "texts":
 		if !boolValue(nestedMap(config, "macros")["enabled"]) || argument == "" {
+			s.log("Macro command received without an enabled macro handler: "+argument, "Warning", false)
 			s.speakFeedback(s.translation("Unknown macro!", "speechFeedback", "commandHandler", "unknownMacro"))
 			return
 		}
-		for _, macro := range s.macrosSnapshot() {
-			if !strings.EqualFold(macro.Handler, argument) {
-				continue
-			}
 
-			text := s.expandInlineMacros(macro.Text, 0)
-			if boolValue(nestedMap(config, "others")["mtaConsoleInputMode"]) {
-				if macro.Prefix != "" {
-					text = strings.TrimSpace(strings.TrimPrefix(macro.Prefix, "/") + " " + text)
-				} else {
-					text = "say " + text
-				}
-			} else if macro.Prefix != "" {
-				text = strings.TrimSpace(macro.Prefix + " " + text)
-			}
-
-			// Text and voice commands both execute macros by typing their contents.
-			if err := s.typeMacroText(text); err != nil {
-				s.log("Macro output failed: "+err.Error(), "Error", false)
-			}
+		s.log("Macro requested: "+argument, "Info", false)
+		macro, found := findMacro(s.macrosSnapshot(), argument)
+		if !found {
+			s.log("Unknown macro: "+argument, "Warning", false)
+			s.speakFeedback(s.translation("Unknown macro!", "speechFeedback", "commandHandler", "unknownMacro"))
 			return
 		}
-		s.speakFeedback(s.translation("Unknown macro!", "speechFeedback", "commandHandler", "unknownMacro"))
+
+		text := s.expandInlineMacros(macro.Text, 0)
+		if boolValue(nestedMap(config, "others")["mtaConsoleInputMode"]) {
+			if macro.Prefix != "" {
+				text = strings.TrimSpace(strings.TrimPrefix(macro.Prefix, "/") + " " + text)
+			} else {
+				text = "say " + text
+			}
+		} else if macro.Prefix != "" {
+			text = strings.TrimSpace(macro.Prefix + " " + text)
+		}
+
+		s.log("Macro triggered: "+macro.Handler, "Info", false)
+		s.log("Macro output: "+text, "Info", false)
+		if err := s.typeMacroText(text); err != nil {
+			s.log("Macro output failed: "+err.Error(), "Error", false)
+		}
 		return
 	}
 
@@ -1145,6 +1149,24 @@ func (s *DesktopService) executeCommand(command string, fromSpeech bool) {
 		s.log(s.translation("Unknown command!", "textFeedback", "commandHandler", "unknownCommand"), "Warning", false)
 	}
 }
+func macroHandlerMatches(left, right string) bool {
+	normalize := func(value string) string {
+		return strings.Join(strings.Fields(strings.TrimSpace(value)), "")
+	}
+	left = normalize(left)
+	right = normalize(right)
+	return left != "" && strings.EqualFold(left, right)
+}
+
+func findMacro(macros []Macro, handler string) (Macro, bool) {
+	for _, macro := range macros {
+		if macroHandlerMatches(macro.Handler, handler) {
+			return macro, true
+		}
+	}
+	return Macro{}, false
+}
+
 func (s *DesktopService) expandInlineMacros(text string, depth int) string {
 	config := s.configSnapshot()
 	prefix := stringValue(nestedMap(config, "commands")["prefix"])
@@ -1166,10 +1188,8 @@ func (s *DesktopService) expandInlineMacros(text string, depth int) string {
 		if len(parts) < 2 {
 			return match
 		}
-		for _, macro := range s.macrosSnapshot() {
-			if strings.EqualFold(macro.Handler, strings.TrimSpace(parts[1])) {
-				return s.expandInlineMacros(macro.Text, depth+1)
-			}
+		if macro, found := findMacro(s.macrosSnapshot(), parts[1]); found {
+			return s.expandInlineMacros(macro.Text, depth+1)
 		}
 		return ""
 	})
