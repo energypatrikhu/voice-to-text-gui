@@ -66,12 +66,17 @@ type BootstrapData struct {
 	StartupDate           string                `json:"startupDate"`
 	Mode                  string                `json:"mode"`
 	KeyboardBackendStatus KeyboardBackendStatus `json:"keyboardBackendStatus"`
+	NativeRuntimeUpdates  NativeRuntimeUpdateStatus `json:"nativeRuntimeUpdates"`
 }
 
 
 type DesktopService struct {
-	mu           sync.RWMutex
-	initializeMu sync.Mutex
+	mu                      sync.RWMutex
+	initializeMu            sync.Mutex
+	nativeRuntimeUpdateMu   sync.RWMutex
+	nativeRuntimeUpdates    NativeRuntimeUpdateStatus
+	nativeRuntimeChecking   bool
+	nativeRuntimeChecked    bool
 
 	app          *application.App
 	platform     platformRuntime
@@ -486,6 +491,8 @@ func (s *DesktopService) Initialize() (BootstrapData, error) {
 	s.initializeMu.Lock()
 	defer s.initializeMu.Unlock()
 
+	s.startNativeRuntimeUpdateCheck()
+
 	s.mu.RLock()
 	alreadyInitialized := s.initialized
 	migratedFrom := s.migratedFrom
@@ -521,6 +528,7 @@ func (s *DesktopService) Initialize() (BootstrapData, error) {
 	}
 	s.mu.RUnlock()
 	data.KeyboardBackendStatus = s.keyboardBackendStatus()
+	data.NativeRuntimeUpdates = s.nativeRuntimeUpdateStatusSnapshot()
 	return data, nil
 }
 

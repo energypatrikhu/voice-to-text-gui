@@ -20,7 +20,7 @@ The frontend build is emitted to backend/frontend/dist, where the Wails entry po
 - Bun
 - Microsoft WebView2 Runtime
 
-The native runtime cache is populated on demand from the latest published stable prebuilt Windows x64 releases by default. Every run checks GitHub Releases and refreshes the ignored cache only when the selected release changes. No C++ compiler, CMake, Ninja, Git, Visual Studio Build Tools, or Vulkan SDK is needed. Vulkan acceleration requires a supported GPU driver; the prebuilt package also includes runtime-dispatched CPU backends. The x64 Microsoft Visual C++ 2015–2022 Redistributable is required by the prebuilt Whisper binaries.
+The native runtime cache is populated from pinned prebuilt Windows x64 releases: whisper.cpp Vulkan server v1.9.6 and Interception v1.0.1. The application checks GitHub Releases for newer stable versions and reports updates, but never downloads or switches runtime versions automatically. No C++ compiler, CMake, Ninja, Git, Visual Studio Build Tools, or Vulkan SDK is needed. Vulkan acceleration requires a supported GPU driver; the prebuilt package also includes runtime-dispatched CPU backends. The x64 Microsoft Visual C++ 2015–2022 Redistributable is required by the prebuilt Whisper binaries.
 
 ## Development
 
@@ -32,18 +32,19 @@ From the repository root:
     Pop-Location
     task dev
 
-The Wails development configuration runs scripts/prepare-native-runtime.ps1 before starting the Go process. This makes direct wails3 dev launches work as well as task dev. The script resolves the latest published stable Interception and whisper.cpp Windows x64 Vulkan releases from GitHub, verifies release checksums, and caches the selected archives and embedded files under the ignored backend/cache/native/windows/amd64 directory. The Interception DLL and matching driver installer are taken from the same release. Go embeds the cached assets and their resolved version identifiers into the application at compile time.
+The Wails development configuration runs scripts/prepare-native-runtime.ps1 before starting the Go process. This makes direct wails3 dev launches work as well as task dev. The script resolves the exact pinned Interception v1.0.1 and whisper.cpp Windows x64 Vulkan v1.9.6 releases from GitHub, verifies release checksums, and caches the selected archives and embedded files under the ignored backend/cache/native/windows/amd64 directory. The Interception DLL and matching driver installer are taken from the same release. Go embeds the cached assets and their resolved version identifiers into the application at compile time.
 
-**Latest is the default.** The script queries GitHub on every preparation run and reuses a local archive only when its checksum still matches the selected release. You can pin either release without editing files:
+**Pinned versions are the default.** The script always resolves exact release tags and reuses a local archive only when its checksum matches the selected release. The current pins are Whisper v1.9.6 and Interception v1.0.1. You can override either pin for a test build without editing the script:
 
-    $env:WHISPER_VERSION = "v1.9.5"
+    $env:WHISPER_VERSION = "v1.9.6"
     $env:INTERCEPTION_VERSION = "v1.0.1"
     task dev
 
-Use `latest` to return to the newest published stable release, or pass exact versions directly to the script:
+Or pass exact versions directly to the script:
 
-    powershell -NoProfile -ExecutionPolicy Bypass -File scripts/prepare-native-runtime.ps1 -WhisperVersion latest -InterceptionVersion latest
-    powershell -NoProfile -ExecutionPolicy Bypass -File scripts/prepare-native-runtime.ps1 -WhisperVersion v1.9.5 -InterceptionVersion v1.0.1
+    powershell -NoProfile -ExecutionPolicy Bypass -File scripts/prepare-native-runtime.ps1 -WhisperVersion v1.9.6 -InterceptionVersion v1.0.1
+
+The special `latest` selector is deliberately rejected. Use the in-app **Runtime Versions** section or the startup log to see whether upstream has published a newer stable release. The app only reports availability; updating a runtime requires deliberately changing its pin and rebuilding.
 
 The Interception v1.0.1 release does not publish a checksum alongside its archive, so its known SHA-256 is kept as a verification fallback. If a future Interception release does not publish a GitHub asset digest or SHA256SUMS.txt, supply its verified archive digest using `$env:INTERCEPTION_SHA256` or `-InterceptionSha256`; the script fails closed instead of downloading an unverified archive. Whisper releases publish a release asset digest or checksum file.
 
@@ -86,7 +87,7 @@ The Interception kernel driver is separate and must be installed in Windows. The
 
 Speech recognition and synthesis assets are provisioned automatically. Models and Sherpa-ONNX runtime files are downloaded into the user's application data directory on first use; they are not stored in the repository.
 
-- **Recognition:** the selected prebuilt whisper.cpp Windows Vulkan release (latest stable by default) using the Hungarian fine-tuned Whisper Large-v3 Turbo Q5_0 GGML model. The model is downloaded and SHA-256 verified on first use.
+- **Recognition:** the pinned prebuilt whisper.cpp Windows Vulkan v1.9.6 runtime using the Hungarian fine-tuned Whisper Large-v3 Turbo Q5_0 GGML model. The model is downloaded and SHA-256 verified on first use.
 - **GPU acceleration:** the prebuilt Windows runtime includes the GGML Vulkan backend and runtime-dispatched CPU backend variants. Vulkan works with supported NVIDIA, AMD, and Intel GPU drivers; if no Vulkan device is available, GGML can use its CPU backend. No Vulkan SDK is needed on the target machine.
 - **Recognition mode:** audio is captured as mono 16 kHz float32 and decoded locally after push-to-talk recording ends. The model stays loaded between recordings. Transcription is not streamed while the user is speaking.
 - **Recognition language:** Hungarian, matching the fine-tuned model.
@@ -111,4 +112,4 @@ The standard Windows backend uses UTF-16 KEYEVENTF_UNICODE input. Interception m
 - Activation/deactivation sounds, including user-selected audio.
 - Windows CI for frontend validation, Go tests, and executable packaging.
 
-Streaming/partial recognition, updater integration, release packaging, and end-to-end testing against real microphones and target applications remain to be completed.
+Streaming/partial recognition, application self-updating, release packaging, and end-to-end testing against real microphones and target applications remain to be completed. Native runtime update checks are informational only and do not modify installed or embedded binaries.

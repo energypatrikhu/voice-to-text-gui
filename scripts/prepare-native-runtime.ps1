@@ -10,6 +10,9 @@ Set-StrictMode -Version Latest
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $cacheRoot = Join-Path $repoRoot "backend/cache/native/windows/amd64"
 
+$defaultWhisperVersion = "v1.9.6"
+$defaultInterceptionVersion = "v1.0.1"
+
 $interceptionArchivePath = Join-Path $cacheRoot "interception-runtime.zip"
 $interceptionVersionPath = Join-Path $cacheRoot "interception-version.txt"
 $interceptionPath = Join-Path $cacheRoot "interception.dll"
@@ -23,18 +26,22 @@ $interceptionKnownArchiveHashes = @{
 }
 $utf8NoBom = New-Object System.Text.UTF8Encoding -ArgumentList $false
 
-function Resolve-VersionSelector([string] $Value, [string] $EnvironmentValue) {
-    if (-not [string]::IsNullOrWhiteSpace($Value)) {
-        return $Value.Trim()
-    }
+function Resolve-VersionSelector([string] $Value, [string] $EnvironmentValue, [string] $DefaultValue) {
+    $selected = $DefaultValue
     if (-not [string]::IsNullOrWhiteSpace($EnvironmentValue)) {
-        return $EnvironmentValue.Trim()
+        $selected = $EnvironmentValue.Trim()
     }
-    return "latest"
+    if (-not [string]::IsNullOrWhiteSpace($Value)) {
+        $selected = $Value.Trim()
+    }
+    if ($selected -eq "latest") {
+        throw "Dynamic latest-version downloads are disabled. Use an exact published release tag instead."
+    }
+    return $selected
 }
 
-$WhisperVersion = Resolve-VersionSelector $WhisperVersion $env:WHISPER_VERSION
-$InterceptionVersion = Resolve-VersionSelector $InterceptionVersion $env:INTERCEPTION_VERSION
+$WhisperVersion = Resolve-VersionSelector $WhisperVersion $env:WHISPER_VERSION $defaultWhisperVersion
+$InterceptionVersion = Resolve-VersionSelector $InterceptionVersion $env:INTERCEPTION_VERSION $defaultInterceptionVersion
 if ([string]::IsNullOrWhiteSpace($InterceptionSha256)) {
     $InterceptionSha256 = $env:INTERCEPTION_SHA256
 }
@@ -57,16 +64,11 @@ function Get-Sha256([string] $Path) {
 
 function Get-GitHubRelease([string] $Owner, [string] $Repository, [string] $Version) {
     $baseUrl = "https://api.github.com/repos/$Owner/$Repository/releases"
-    if ($Version -eq "latest") {
-        $uri = "$baseUrl/latest"
+    $tag = $Version
+    if (-not $tag.StartsWith("v", [System.StringComparison]::OrdinalIgnoreCase)) {
+        $tag = "v$tag"
     }
-    else {
-        $tag = $Version
-        if (-not $tag.StartsWith("v", [System.StringComparison]::OrdinalIgnoreCase)) {
-            $tag = "v$tag"
-        }
-        $uri = "$baseUrl/tags/$([uri]::EscapeDataString($tag))"
-    }
+    $uri = "$baseUrl/tags/$([uri]::EscapeDataString($tag))"
 
     $headers = @{
         Accept = "application/vnd.github+json"

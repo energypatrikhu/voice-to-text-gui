@@ -11,7 +11,7 @@
   import { callDesktop, invokeDesktop } from "$libs/backend";
   import { updateConsoleStore } from "$stores/console";
   import type { BootstrapData } from "$types/BootstrapData";
-  import type { KeyboardBackendStatus } from "$types/App";
+  import type { KeyboardBackendStatus, NativeRuntimeUpdateStatus } from "$types/App";
   import type { ConfigOptions } from "$types/ConfigOptions";
   import type { Translations } from "$types/Translations";
   import "../app.css";
@@ -71,6 +71,10 @@
       $app.keyboardBackendStatus = event.data as KeyboardBackendStatus;
     });
 
+    Events.On("native-runtime:updates", (event) => {
+      $app.nativeRuntimeUpdates = event.data as NativeRuntimeUpdateStatus;
+    });
+
     Events.On("audio:selected", (event) => {
       const selected = event.data as ConfigOptions["feedback"]["sounds"]["file"];
       if (selected) {
@@ -109,6 +113,7 @@
         startupDate: data.startupDate,
         mode: data.mode,
         keyboardBackendStatus: data.keyboardBackendStatus,
+        nativeRuntimeUpdates: $app.nativeRuntimeUpdates ?? data.nativeRuntimeUpdates,
         ready: true,
       };
       ready = true;
@@ -161,6 +166,22 @@
           <button class="startup-retry" type="button" on:click={() => void initialize()}>
             Retry initialization
           </button>
+        {/if}
+        {#if $app.nativeRuntimeUpdates?.updateAvailable}
+          <p class="startup-runtime-update">
+            Native runtime update available:
+            {#if $app.nativeRuntimeUpdates.whisper.updateAvailable}
+              Whisper {$app.nativeRuntimeUpdates.whisper.installedVersion} → {$app.nativeRuntimeUpdates.whisper.latestVersion}
+            {/if}
+            {#if $app.nativeRuntimeUpdates.interception.updateAvailable}
+              Interception {$app.nativeRuntimeUpdates.interception.installedVersion} → {$app.nativeRuntimeUpdates.interception.latestVersion}
+            {/if}
+            . Runtime files remain pinned until deliberately updated and rebuilt.
+          </p>
+        {:else if $app.nativeRuntimeUpdates?.error}
+          <p class="startup-runtime-update">
+            Could not check native runtime updates: {$app.nativeRuntimeUpdates.error}
+          </p>
         {/if}
       </div>
     </section>

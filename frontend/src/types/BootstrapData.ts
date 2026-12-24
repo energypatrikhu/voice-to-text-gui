@@ -1,7 +1,7 @@
 import type { ConfigOptions } from "$types/ConfigOptions";
 import type { Macro } from "$types/Macro";
 import type { Translations } from "$types/Translations";
-import type { KeyboardBackendStatus } from "$types/App";
+import type { KeyboardBackendStatus, NativeRuntimeUpdateStatus } from "$types/App";
 
 export interface BootstrapData {
   config: ConfigOptions;
@@ -12,4 +12,5 @@ export interface BootstrapData {
   startupDate: string;
   mode: "development" | "production";
   keyboardBackendStatus: KeyboardBackendStatus;
+  nativeRuntimeUpdates: NativeRuntimeUpdateStatus;
 }
