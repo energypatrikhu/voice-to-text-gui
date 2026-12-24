@@ -23,7 +23,10 @@ Build a Windows x64 executable:
     go mod tidy
     bun install
     bun run build:frontend
-    wails3 build -config ./build/config.yml -platform windows/amd64
+    wails3 generate icons -input build/appicon.png -macfilename build/darwin/icon.icns -windowsfilename build/windows/icon.ico
+    wails3 generate syso -arch amd64 -icon build/windows/icon.ico -manifest build/windows/wails.exe.manifest -out wails_windows_amd64.syso
+    New-Item -ItemType Directory -Force bin | Out-Null
+    go build -tags production -trimpath -buildvcs=false -ldflags="-w -s -H windowsgui" -o bin/voice-to-text.exe .
 
 ## Local speech engine files
 

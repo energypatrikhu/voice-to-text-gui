@@ -26,4 +26,7 @@ tasks:
     desc: Build the Windows amd64 Wails application
     deps: [frontend, icons]
     cmds:
-      - wails3 build -config ./build/config.yml -platform windows/amd64
+      - wails3 generate syso -arch amd64 -icon build/windows/icon.ico -manifest build/windows/wails.exe.manifest -out wails_windows_amd64.syso
+      - cmd: mkdir bin 2>NUL
+        platforms: [windows]
+      - go build -tags production -trimpath -buildvcs=false -ldflags="-w -s -H windowsgui" -o bin/voice-to-text.exe .

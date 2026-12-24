@@ -64,14 +64,18 @@ jobs:
       - name: Generate Windows application icon
         run: wails3 generate icons -input ./build/appicon.png -macfilename ./build/darwin/icon.icns -windowsfilename ./build/windows/icon.ico
 
+      - name: Generate Windows application resources
+        run: |
+          wails3 generate syso -arch amd64 -icon build/windows/icon.ico -manifest build/windows/wails.exe.manifest -out wails_windows_amd64.syso
+
       - name: Build Wails application
-        run: wails3 build -config ./build/config.yml -platform windows/amd64
+        run: |
+          New-Item -ItemType Directory -Force bin | Out-Null
+          go build -tags production -trimpath -buildvcs=false -ldflags="-w -s -H windowsgui" -o bin/voice-to-text.exe .
 
       - name: Upload Windows build
         uses: actions/upload-artifact@v4
         with:
           name: voice-to-text-wails3-windows-amd64
-          path: |
-            bin/**/*.exe
-            build/bin/**/*.exe
-          if-no-files-found: warn
+          path: bin/voice-to-text.exe
+          if-no-files-found: error
