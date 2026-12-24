@@ -16,7 +16,7 @@ The frontend build is emitted to `backend/frontend/dist`, where the Wails entry 
 - Windows 10/11 x64
 - Administrator approval for the packaged application and for installing the separate virtual HID driver
 - The official libvirtualhid Windows AMD64 driver package and an activated machine license when Virtual HID output is enabled
-- CMake 3.24+, Git, and the Visual Studio 2022 C++ build tools for the native Virtual HID bridge
+- CMake 3.24+, Git, and Visual Studio C++ build tools for the native Virtual HID bridge
 - Go 1.26+
 - Wails 3.1.0 CLI
 - Bun

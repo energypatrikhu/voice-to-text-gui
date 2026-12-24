@@ -42,7 +42,7 @@ jobs:
       - name: Build libvirtualhid keyboard bridge
         shell: pwsh
         run: |
-          cmake -S native/virtualhid -B build/native-virtualhid -G "Visual Studio 17 2022" -A x64
+          cmake -S native/virtualhid -B build/native-virtualhid -A x64
           if ($LASTEXITCODE -ne 0) { throw "libvirtualhid bridge CMake configuration failed" }
 
           cmake --build build/native-virtualhid --config Release --target voice-virtualhid-bridge --parallel 4
