@@ -48,11 +48,40 @@ func TestKeyNameModifiers(t *testing.T) {
 		{types.VK_LWIN, "win"},
 		{types.VK_RWIN, "win"},
 		{types.VK_F8, "f8"},
+		{types.VK_NUMLOCK, "numLock"},
+		{types.VK_SCROLL, "scrollLock"},
+		{types.VK_SNAPSHOT, "printScreen"},
+		{types.VK_PAUSE, "pauseBreak"},
 	}
 	for _, test := range tests {
-		if got := keyName(test.code); got != test.want {
+		if got := keyName(test.code, 0); got != test.want {
 			t.Errorf("keyName(%d) = %q, want %q", test.code, got, test.want)
 		}
+	}
+}
+
+func TestMatchShortcutUsesOriginalKeyNames(t *testing.T) {
+	input := map[string]any{
+		"keyboardShortcuts": []any{
+			map[string]any{
+				"outputPrefix": "teszt",
+				"shortcut": []any{"win", "pageUp", "capsLock"},
+			},
+		},
+	}
+
+	matched, prefix := matchShortcut(input, map[string]bool{
+		"win": true, "pageUp": true, "capsLock": true,
+	})
+	if !matched || prefix != "teszt" {
+		t.Fatalf("matchShortcut() = (%t, %q), want (true, teszt)", matched, prefix)
+	}
+
+	matched, _ = matchShortcut(input, map[string]bool{
+		"win": true, "pageup": true, "capslock": true,
+	})
+	if matched {
+		t.Fatal("shortcut matching should preserve the original key-name casing")
 	}
 }
 
