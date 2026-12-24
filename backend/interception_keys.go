@@ -8,6 +8,10 @@ import (
 
 const interceptionSyntheticInputTag uint32 = 0x56545447
 
+func isApplicationSyntheticInput(extra uintptr) bool {
+	return uint32(extra) == interceptionSyntheticInputTag
+}
+
 const (
 	interceptionKeyDown = uint16(0x00)
 	interceptionKeyUp   = uint16(0x01)
