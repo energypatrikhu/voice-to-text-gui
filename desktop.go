@@ -271,9 +271,9 @@ func mergeDefaults(defaults, current map[string]any) map[string]any {
 }
 
 func loadTranslation(language string) map[string]any {
-	path := "resources/extraResources/translations/en.json"
+	path := "resources/translations/en.json"
 	if language == "hu" {
-		path = "resources/extraResources/translations/hu.json"
+		path = "resources/translations/hu.json"
 	}
 	data, err := translationFiles.ReadFile(path)
 	if err != nil {
