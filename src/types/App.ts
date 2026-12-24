@@ -1,6 +1,6 @@
 export interface App {
-  electronVersion: string;
   appVersion: string;
+  wailsVersion: string;
   startupDate: string;
   ready: boolean;
   mode: "development" | "production";

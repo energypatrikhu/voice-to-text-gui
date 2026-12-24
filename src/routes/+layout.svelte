@@ -1,115 +1,96 @@
 <script lang="ts">
+  import { Events } from "@wailsio/runtime";
+  import { onMount } from "svelte";
   import Loading from "$components/Loading.svelte";
-  import "../app.css";
-
   import app from "$stores/app";
   import config from "$stores/config";
   import macros from "$stores/macros";
   import translations from "$stores/translations";
-  import { onMount } from "svelte";
-
-  import { getLocaleTime } from "$libs/functions/getLocaleTime";
+  import { callDesktop, invokeDesktop } from "$libs/backend";
   import { updateConsoleStore } from "$stores/console";
-  import { installWailsElectronBridge } from "$libs/wails-bridge";
-
-  installWailsElectronBridge();
-
-  window.audioPlayback = new Audio();
-
-  window.addEventListener("mouseup", function (mouseEvent) {
-    if ([1, 3, 4].includes(mouseEvent.button)) {
-      mouseEvent.preventDefault();
-      mouseEvent.stopPropagation();
-    }
-  });
-
-  document.addEventListener("auxclick", function (mouseEvent) {
-    mouseEvent.preventDefault();
-    mouseEvent.stopPropagation();
-  });
+  import type { BootstrapData } from "$types/BootstrapData";
+  import type { ConfigOptions } from "$types/ConfigOptions";
+  import type { Translations } from "$types/Translations";
+  import "../app.css";
 
   let ready = false;
 
-  window.electron.receive("electron", function ({ event, data }) {
-    switch (event) {
-      case "ready": {
-        $config = data.config;
-        $macros = data.macros;
-        $translations = data.translations;
-        $app = {
-          ...$app,
-          ...data.versions,
-          interceptionDriverInstalled: data.interceptionDriverInstalled,
-        };
-        ready = true;
-        break;
+  onMount(() => {
+    window.audioPlayback = new Audio();
+
+    window.addEventListener("mouseup", (mouseEvent) => {
+      if ([1, 3, 4].includes(mouseEvent.button)) {
+        mouseEvent.preventDefault();
+        mouseEvent.stopPropagation();
       }
-
-      case "log": {
-        updateConsoleStore(data);
-        window.electron.send("electron", {
-          event: "log",
-          data: { ...data, filename: $app.startupDate + ".log" },
-        });
-        break;
-      }
-
-      case "translations": {
-        $translations = data.translations;
-        break;
-      }
-
-      case "config": {
-        $config = data.config;
-        break;
-      }
-
-      case "macros": {
-        $macros = data.macros;
-        break;
-      }
-
-      case "selectAudioFile": {
-        if (data) {
-          $config.feedback.sounds.file = data;
-        }
-        break;
-      }
-
-      case "playAudio": {
-        if (data.src && data.volume !== undefined) {
-          const source = String(data.src);
-          window.audioPlayback.src =
-            source.startsWith("/") || /^(https?:|data:|blob:)/i.test(source)
-              ? source
-              : `/__local_audio?path=${encodeURIComponent(source)}`;
-          window.audioPlayback.volume = data.volume;
-          void window.audioPlayback.play().catch(console.error);
-        }
-        break;
-      }
-
-      case "loaded": {
-        $app.mode = data.mode;
-        $app.ready = true;
-        break;
-      }
-    }
-  });
-
-  function loadSettings() {
-    console.log("setting 'startupDate'");
-    $app.startupDate = getLocaleTime();
-  }
-
-  onMount(function () {
-    loadSettings();
-
-    window.electron.send("electron", {
-      event: "ready",
-      data: null,
     });
+
+    document.addEventListener("auxclick", (mouseEvent) => {
+      mouseEvent.preventDefault();
+      mouseEvent.stopPropagation();
+    });
+
+    Events.On("app:log", (event) => {
+      const entry = event.data as Record<string, unknown>;
+      updateConsoleStore(entry);
+      if ($config.logs?.saveToFile) {
+        invokeDesktop("AppendLog", {
+          ...entry,
+          filename: $app.startupDate + ".log",
+        });
+      }
+    });
+
+    Events.On("config:updated", (event) => {
+      $config = event.data as ConfigOptions;
+    });
+
+    Events.On("translations:updated", (event) => {
+      $translations = event.data as Translations;
+    });
+
+    Events.On("audio:selected", (event) => {
+      const selected = event.data as ConfigOptions["feedback"]["sounds"]["file"];
+      if (selected) {
+        $config.feedback.sounds.file = selected;
+      }
+    });
+
+    Events.On("audio:play", (event) => {
+      const playback = event.data as { src?: string; volume?: number };
+      if (!playback.src || playback.volume === undefined) return;
+
+      const source = String(playback.src);
+      window.audioPlayback.src =
+        source.startsWith("/") || /^(https?:|data:|blob:)/i.test(source)
+          ? source
+          : `/__local_audio?path=${encodeURIComponent(source)}`;
+      window.audioPlayback.volume = playback.volume;
+      void window.audioPlayback.play().catch(console.error);
+    });
+
+    void initialize();
   });
+
+  async function initialize() {
+    try {
+      const data = await callDesktop<BootstrapData>("Initialize");
+      $config = data.config;
+      $macros = data.macros;
+      $translations = data.translations;
+      $app = {
+        appVersion: data.appVersion,
+        wailsVersion: data.wailsVersion,
+        startupDate: data.startupDate,
+        mode: data.mode,
+        interceptionDriverInstalled: data.interceptionDriverInstalled,
+        ready: true,
+      };
+      ready = true;
+    } catch (error) {
+      console.error("Could not initialize the desktop backend:", error);
+    }
+  }
 </script>
 
 {#if ready}
