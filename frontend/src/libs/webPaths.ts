@@ -1,12 +1,14 @@
+import type { Icon } from "$types/Mdi";
+
 type WebPath = {
   href: string;
   title: "home" | "settings";
   enabled: boolean;
   external?: boolean;
-  icon?: string;
+  icon: Icon;
 };
 
 export const webPaths: WebPath[] = [
-  { href: "/", title: "home", enabled: true },
-  { href: "/settings", title: "settings", enabled: true },
+  { href: "/", title: "home", enabled: true, icon: "mdiHome" },
+  { href: "/settings", title: "settings", enabled: true, icon: "mdiCog" },
 ];
