@@ -85,14 +85,19 @@ The Interception driver itself is a separate Windows kernel driver and must alre
 
 ## Speech engines and models
 
-Speech recognition and synthesis are provisioned automatically. The application downloads the Hungarian-conditioned Nemotron 3.5 recognition model and the configured feedback voice into `%APPDATA%\voice-to-text\speech\`. The Sherpa-ONNX recognizer and model remain loaded for the lifetime of the app. Each recording is decoded locally through Sherpa-ONNX's streaming C API after capture ends; every stream is explicitly assigned `hu-HU`, including after detected pauses. Speech synthesis uses the same Sherpa-ONNX runtime with the selected Piper voice.
+Speech recognition and synthesis are provisioned automatically. The application downloads the Parakeet TDT v3 multilingual INT8 model and the selected feedback voice into %APPDATA%\voice-to-text\speech\. No Python environment or manual model installation is required.
 
-- **Recognition:** NVIDIA Nemotron 3.5 ASR Streaming 0.6B INT8, 1120 ms model variant (approximately 454 MiB compressed). The stream language is fixed to Hungarian (`hu-HU`); automatic language detection is not used.
-- **Hungarian accuracy note:** NVIDIA classifies Hungarian as a broad-coverage locale and reports higher error rates than for its transcription-ready locales. The 1120 ms variant is chosen because the model documentation reports higher accuracy with larger chunks. Real-world accuracy and CPU speed still need testing on the target machine.
-- **Execution:** Sherpa-ONNX v1.13.8 shared Windows runtime, CPU provider, with a configurable internal worker-thread count. No CUDA or dedicated GPU is required.
-- **Speech synthesis:** The same Sherpa-ONNX runtime plus the selected Piper voice. Hungarian uses Berta medium; English uses LibriTTS-R medium.
+- **Recognition:** Sherpa-ONNX NeMo Parakeet TDT v3 0.6B INT8 (approximately 466 MiB compressed), supporting 25 European languages including Hungarian. Language selection is automatic; the recognizer does not force Hungarian.
+- **Execution:** CPU is always available. When the NVIDIA display driver is detected, the application automatically provisions the Sherpa-ONNX v1.13.8 CUDA 12.x / cuDNN 9 runtime (approximately 568 MiB) and tries the CUDA execution provider. If the driver, CUDA runtime, or recognizer initialization is incompatible, it falls back to the CPU runtime. CUDA is NVIDIA-only; AMD and Intel GPUs use CPU. ONNX Runtime can still run individual unsupported operators on CPU.
+- **Recognition mode:** Parakeet TDT v3 is an offline model, not a streaming recognizer. Audio is captured while push-to-talk is active and the complete recording is decoded locally after capture ends. The application does not simulate streaming by repeatedly decoding the growing recording.
+- **Speech synthesis:** Sherpa-ONNX CPU runtime plus the selected Piper voice. Hungarian uses Berta medium; English uses LibriTTS-R medium.
 - Downloads are SHA-256 verified, report progress in the application log, and are cached for later launches. The recognizer remains resident between recordings.
-- First launch requires internet access to download the model. Once cached, recognition and synthesis run locally without network access.
+- First launch requires internet access to download the model and the applicable runtime. Once cached, recognition and synthesis run locally without network access.
+
+## Unicode keyboard output
+
+Without Interception, text is injected as UTF-16 KEYEVENTF_UNICODE input in a single SendInput batch when typing animation is disabled. This matches the native Windows path used by the original Electron Keysender backend. With Interception enabled, characters supported by the active layout use the original scan-code mapping; contiguous characters outside that mapping (for example Cyrillic or emoji) use the Windows Unicode input path instead of failing at the first unmappable character.
+
 
 ## Current scope
 
@@ -101,9 +106,9 @@ Speech recognition and synthesis are provisioned automatically. The application 
 - Settings/macros persistence and import of existing user settings.
 - Windows global keyboard/mouse hooks and hold/toggle activation.
 - WASAPI capture and playback.
-- Local multilingual Sherpa-ONNX Omnilingual CTC transcription.
+- Local multilingual Sherpa-ONNX Parakeet TDT v3 transcription.
 - Sherpa-ONNX offline speech recognition and synthesis.
-- Unicode text injection using Windows `SendInput` or the native Interception driver.
+- Unicode text injection using UTF-16 Windows SendInput with Interception scan-code output and Unicode fallback.
 - Runtime switching between `SendInput` and Interception, with driver availability detection and a native DLL lookup.
 - Activation/deactivation sounds, including user-selected audio.
 - Windows CI for frontend validation, Go tests, and executable packaging.

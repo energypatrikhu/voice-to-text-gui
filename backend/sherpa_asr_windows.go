@@ -13,17 +13,14 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-const (
-	sherpaASRSampleRate = 16000
-	sherpaASRLanguage = "Hungarian"
-)
+const sherpaASRSampleRate = 16000
 
-// sherpaASREngine owns one resident Sherpa-ONNX Qwen3-ASR offline recognizer.
-// Qwen3 is non-streaming: each push-to-talk recording is submitted as one
-// complete waveform, decoded once, and then its stream is destroyed.
+// sherpaASREngine owns a resident Sherpa-ONNX Parakeet TDT v3 offline
+// recognizer. Each push-to-talk recording is submitted as one full waveform.
 type sherpaASREngine struct {
 	library    windows.Handle
 	recognizer uintptr
+	provider   string
 	mu         sync.Mutex
 
 	destroyRecognizer func(uintptr)
@@ -33,21 +30,21 @@ type sherpaASREngine struct {
 	decode            func(uintptr, uintptr)
 	getResult         func(uintptr) uintptr
 	destroyResult     func(uintptr)
-	setOption         func(uintptr, *byte, *byte)
-	getOption         func(uintptr, *byte) uintptr
 }
 
-func newSherpaASREngine(libraryPath, convFrontendPath, encoderPath, decoderPath, tokenizerDir string) (_ *sherpaASREngine, err error) {
+func newSherpaASREngine(
+	libraryPath, encoderPath, decoderPath, joinerPath, tokensPath, provider string,
+) (_ *sherpaASREngine, err error) {
 	const (
 		loadLibrarySearchDLLLoadDir  = 0x00000100
 		loadLibrarySearchDefaultDirs = 0x00001000
 	)
 	library, err := windows.LoadLibraryEx(libraryPath, 0, loadLibrarySearchDLLLoadDir|loadLibrarySearchDefaultDirs)
 	if err != nil {
-		return nil, fmt.Errorf("load Sherpa-ONNX C API (%s): %w", libraryPath, err)
+		return nil, fmt.Errorf("load Sherpa-ONNX %s C API (%s): %w", provider, libraryPath, err)
 	}
 
-	engine := &sherpaASREngine{library: library}
+	engine := &sherpaASREngine{library: library, provider: provider}
 	ok := false
 	defer func() {
 		if !ok {
@@ -78,67 +75,59 @@ func newSherpaASREngine(libraryPath, convFrontendPath, encoderPath, decoderPath,
 		{&engine.decode, "SherpaOnnxDecodeOfflineStream"},
 		{&engine.getResult, "SherpaOnnxGetOfflineStreamResult"},
 		{&engine.destroyResult, "SherpaOnnxDestroyOfflineRecognizerResult"},
-		{&engine.setOption, "SherpaOnnxOfflineStreamSetOption"},
-		{&engine.getOption, "SherpaOnnxOfflineStreamGetOption"},
 	} {
 		if err := bind(item.target, item.name); err != nil {
 			return nil, err
 		}
 	}
 
-	// Sherpa-ONNX v1.13.8 C ABI on Windows x64. These are offsets in
-	// SherpaOnnxOfflineRecognizerConfig from the matching upstream c-api.h.
-	// The struct is zero-initialized; Qwen3-ASR is the only selected model.
-	// Qwen3 uses 128-dimensional features and detects the spoken language
-	// automatically (Hungarian is included in its supported language list).
+	// Sherpa-ONNX v1.13.8 C ABI on Windows x64. These are byte offsets in
+	// SherpaOnnxOfflineRecognizerConfig from the matching upstream c-api.h:
+	//   feature sample_rate / feature_dim: 0 / 4
+	//   transducer encoder / decoder / joiner: 8 / 16 / 24
+	//   tokens / num_threads / provider / model_type: 104 / 112 / 120 / 128
+	//   decoding_method: 528
+	// Parakeet's model metadata sets its NeMo 128-bin feature configuration.
 	storage := new([128]uintptr) // 1024 bytes; larger than the C config.
 	base := unsafe.Pointer(&storage[0])
 	writeI32 := func(offset uintptr, value int32) {
 		*(*int32)(unsafe.Add(base, offset)) = value
 	}
-	writeF32 := func(offset uintptr, value float32) {
-		*(*float32)(unsafe.Add(base, offset)) = value
-	}
 	writePtr := func(offset uintptr, value *byte) {
 		*(*uintptr)(unsafe.Add(base, offset)) = uintptr(unsafe.Pointer(value))
 	}
 
-	convFrontendBytes := append([]byte(convFrontendPath), 0)
 	encoderBytes := append([]byte(encoderPath), 0)
 	decoderBytes := append([]byte(decoderPath), 0)
-	tokenizerBytes := append([]byte(tokenizerDir), 0)
-	cpuBytes := []byte("cpu\x00")
+	joinerBytes := append([]byte(joinerPath), 0)
+	tokensBytes := append([]byte(tokensPath), 0)
+	providerBytes := append([]byte(provider), 0)
+	modelTypeBytes := []byte("nemo_transducer\x00")
 	greedyBytes := []byte("greedy_search\x00")
-	emptyBytes := []byte{0}
 	threads := max(1, min(4, runtime.NumCPU()/2))
 
-	writeI32(0, sherpaASRSampleRate)      // feat_config.sample_rate
-	writeI32(4, 128)                     // feat_config.feature_dim
-	writeI32(112, int32(threads))        // model_config.num_threads
-	writePtr(120, &cpuBytes[0])          // model_config.provider
-	writePtr(416, &convFrontendBytes[0]) // model_config.qwen3_asr.conv_frontend
-	writePtr(424, &encoderBytes[0])      // model_config.qwen3_asr.encoder
-	writePtr(432, &decoderBytes[0])      // model_config.qwen3_asr.decoder
-	writePtr(440, &tokenizerBytes[0])   // model_config.qwen3_asr.tokenizer
-	writeI32(448, 512)                   // model_config.qwen3_asr.max_total_len
-	writeI32(452, 128)                   // model_config.qwen3_asr.max_new_tokens
-	writeF32(456, 1e-6)                  // model_config.qwen3_asr.temperature
-	writeF32(460, 0.8)                   // model_config.qwen3_asr.top_p
-	writeI32(464, 42)                    // model_config.qwen3_asr.seed
-	writePtr(472, &emptyBytes[0])        // model_config.qwen3_asr.hotwords
-	writePtr(528, &greedyBytes[0])      // decoding_method
+	writeI32(0, sherpaASRSampleRate)
+	writeI32(4, 128)
+	writeI32(112, int32(threads))
+	writePtr(8, &encoderBytes[0])
+	writePtr(16, &decoderBytes[0])
+	writePtr(24, &joinerBytes[0])
+	writePtr(104, &tokensBytes[0])
+	writePtr(120, &providerBytes[0])
+	writePtr(128, &modelTypeBytes[0])
+	writePtr(528, &greedyBytes[0])
 
 	engine.recognizer = createRecognizer((*byte)(base))
 	runtime.KeepAlive(storage)
-	runtime.KeepAlive(convFrontendBytes)
 	runtime.KeepAlive(encoderBytes)
 	runtime.KeepAlive(decoderBytes)
-	runtime.KeepAlive(tokenizerBytes)
-	runtime.KeepAlive(cpuBytes)
+	runtime.KeepAlive(joinerBytes)
+	runtime.KeepAlive(tokensBytes)
+	runtime.KeepAlive(providerBytes)
+	runtime.KeepAlive(modelTypeBytes)
 	runtime.KeepAlive(greedyBytes)
-	runtime.KeepAlive(emptyBytes)
 	if engine.recognizer == 0 {
-		return nil, fmt.Errorf("Sherpa-ONNX could not initialize the Qwen3-ASR recognizer; verify the runtime and model files")
+		return nil, fmt.Errorf("Sherpa-ONNX could not initialize Parakeet TDT v3 with provider %q; verify the runtime, GPU driver, and model files", provider)
 	}
 
 	ok = true
@@ -165,34 +154,13 @@ func (e *sherpaASREngine) Transcribe(samples []float32) (string, error) {
 	}
 	defer e.destroyStream(stream)
 
-	// Qwen3-ASR otherwise performs language detection on every short clip.
-	// Force Hungarian so brief phrases are not misclassified as other languages.
-	languageKey := []byte("language\x00")
-	languageValue := []byte(sherpaASRLanguage + "\x00")
-	e.setOption(stream, &languageKey[0], &languageValue[0])
-	runtime.KeepAlive(languageKey)
-	runtime.KeepAlive(languageValue)
-
-	appliedLanguage := e.getOption(stream, &languageKey[0])
-	if appliedLanguage == 0 {
-		return "", fmt.Errorf("Sherpa-ONNX did not retain the forced %s language option", sherpaASRLanguage)
-	}
-	appliedLength := cStringLength(appliedLanguage)
-	if appliedLength == 0 || !strings.EqualFold(
-		unsafe.String((*byte)(unsafe.Pointer(appliedLanguage)), appliedLength),
-		sherpaASRLanguage,
-	) {
-		return "", fmt.Errorf("Sherpa-ONNX language option mismatch; expected %q", sherpaASRLanguage)
-	}
-	runtime.KeepAlive(languageKey)
-
 	e.acceptWaveform(stream, sherpaASRSampleRate, &samples[0], int32(len(samples)))
 	runtime.KeepAlive(samples)
 	e.decode(e.recognizer, stream)
 
 	result := e.getResult(stream)
 	if result == 0 {
-		return "", fmt.Errorf("Sherpa-ONNX returned no Qwen3-ASR recognition result")
+		return "", fmt.Errorf("Sherpa-ONNX returned no Parakeet TDT v3 recognition result")
 	}
 	defer e.destroyResult(result)
 
@@ -235,8 +203,6 @@ func (e *sherpaASREngine) Close() {
 	}
 }
 
-// Keep this helper available for unit tests that validate overlap handling
-// against the previous streaming recognizer's segment behavior.
 func mergeSherpaChunks(chunks []string) string {
 	var words []string
 	for _, chunk := range chunks {

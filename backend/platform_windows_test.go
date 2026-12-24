@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"unicode/utf16"
 
 )
 
@@ -112,5 +113,31 @@ func TestMergeSherpaChunksRemovesOverlap(t *testing.T) {
 	got := mergeSherpaChunks([]string{"ez egy rövid mondat", "rövid mondat folytatása"})
 	if got != "ez egy rövid mondat folytatása" {
 		t.Fatalf("merged transcript = %q", got)
+	}
+}
+
+func TestUnicodeKeyboardInputsUsesUTF16Pairs(t *testing.T) {
+	text := "Árvíztűrő tükörfúrógép 😀"
+	units := utf16.Encode([]rune(text))
+	inputs := unicodeKeyboardInputs(text)
+	if len(inputs) != len(units)*2 {
+		t.Fatalf("got %d input events, want %d UTF-16 key events", len(inputs), len(units)*2)
+	}
+
+	for i, unit := range units {
+		down := inputs[i*2]
+		up := inputs[i*2+1]
+		if down.VK != 0 || down.Scan != unit || down.Flags != keyeventUnicode {
+			t.Errorf("UTF-16 unit %d key-down = %+v, want scan=%04X flags=KEYEVENTF_UNICODE", i, down, unit)
+		}
+		if up.VK != 0 || up.Scan != unit || up.Flags != keyeventUnicode|keyeventKeyup {
+			t.Errorf("UTF-16 unit %d key-up = %+v, want scan=%04X flags=KEYEVENTF_UNICODE|KEYEVENTF_KEYUP", i, up, unit)
+		}
+	}
+}
+
+func TestUnicodeKeyboardInputsEmpty(t *testing.T) {
+	if inputs := unicodeKeyboardInputs(""); len(inputs) != 0 {
+		t.Fatalf("empty text produced %d keyboard events", len(inputs))
 	}
 }

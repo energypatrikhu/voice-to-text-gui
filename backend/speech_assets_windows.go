@@ -22,9 +22,12 @@ const (
 	sherpaRuntimeURL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8/sherpa-onnx-v1.13.8-win-x64-shared-MT-Release.tar.bz2"
 	sherpaRuntimeSHA = "6dffdc715a4465b989446a6105265d2cb345e7101591a17d35534b6758f6e8df"
 
-	qwen3ASRModelName = "sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25"
-	qwen3ASRArchiveURL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/" + qwen3ASRModelName + ".tar.bz2"
-	qwen3ASRArchiveSHA = "393f8a14e2f5fb96746aaab342997a40641001fbd5bf9592a080a8329178ee96"
+	parakeetTDTModelName = "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8"
+	parakeetTDTArchiveURL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/" + parakeetTDTModelName + ".tar.bz2"
+	parakeetTDTArchiveSHA = "a2bc508667e1016024d4a335627c1f3d866a0b9e70a2279fed299b18e756e3d1"
+
+	sherpaCUDARuntimeURL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8/sherpa-onnx-v1.13.8-cuda-12.x-cudnn-9.x-onnxruntime1.28.2-win-x64-cuda.tar.bz2"
+	sherpaCUDARuntimeSHA = "066c5b54dbafaa1388001a9c9837ac1374dbba6d6678f193ca06aa0d8e94d8c3"
 )
 
 type speechAssetProgress func(message string)
@@ -118,67 +121,143 @@ func ensureSherpaAssets(dataDir, language string, progress speechAssetProgress) 
 	return capiDLL, model, tokens, data, nil
 }
 
-func ensureQwen3ASRAssets(dataDir string, progress speechAssetProgress) (string, string, string, string, string, error) {
+type parakeetASRAssets struct {
+	cpuLibrary  string
+	cudaLibrary string
+	encoder     string
+	decoder     string
+	joiner      string
+	tokens      string
+	cudaError   error
+}
+
+func hasNVIDIAWindowsDriver() bool {
+	root := os.Getenv("SystemRoot")
+	if root == "" {
+		root = `C:\Windows`
+	}
+	info, err := os.Stat(filepath.Join(root, "System32", "nvcuda.dll"))
+	return err == nil && info.Mode().IsRegular()
+}
+
+func ensureSherpaCUDARuntime(dataDir string, progress speechAssetProgress) (string, error) {
+	speechProvisionMu.Lock()
+	defer speechProvisionMu.Unlock()
+
+	root := filepath.Join(dataDir, "speech")
+	cache := filepath.Join(root, "downloads")
+	extractDir := filepath.Join(root, "sherpa-runtime-cuda12-unpacked")
+	runtimeDir := filepath.Join(root, "sherpa-runtime-cuda12")
+	if err := os.MkdirAll(cache, 0o700); err != nil {
+		return "", fmt.Errorf("create CUDA speech runtime directory: %w", err)
+	}
+
+	capiDLL := filepath.Join(runtimeDir, "sherpa-onnx-c-api.dll")
+	runtimeVersion := "v1.13.8-cuda-12-cudnn-9-onnxruntime-1.28.2-win-x64"
+	versionFile := filepath.Join(runtimeDir, ".runtime-version")
+	versionData, versionErr := os.ReadFile(versionFile)
+	runtimeReady := versionErr == nil && strings.TrimSpace(string(versionData)) == runtimeVersion &&
+		regularSpeechFile(capiDLL) &&
+		regularSpeechFile(filepath.Join(runtimeDir, "sherpa-onnx-cxx-api.dll")) &&
+		regularSpeechFile(filepath.Join(runtimeDir, "onnxruntime.dll")) &&
+		regularSpeechFile(filepath.Join(runtimeDir, "onnxruntime_providers_cuda.dll"))
+	if !runtimeReady {
+		if progress != nil {
+			progress("Downloading optional NVIDIA CUDA speech runtime (approximately 568 MiB)")
+		}
+		archive := filepath.Join(cache, "sherpa-onnx-cuda12-runtime.tar.bz2")
+		if err := downloadSpeechAsset(sherpaCUDARuntimeURL, archive, sherpaCUDARuntimeSHA, progress); err != nil {
+			return "", fmt.Errorf("download Sherpa-ONNX CUDA runtime: %w", err)
+		}
+		if err := os.RemoveAll(extractDir); err != nil {
+			return "", fmt.Errorf("clean previous CUDA runtime extraction: %w", err)
+		}
+		if err := extractTarBz2(archive, extractDir); err != nil {
+			return "", fmt.Errorf("extract Sherpa-ONNX CUDA runtime: %w", err)
+		}
+		if err := os.RemoveAll(runtimeDir); err != nil {
+			return "", fmt.Errorf("replace previous CUDA runtime: %w", err)
+		}
+		if err := copySherpaRuntime(extractDir, runtimeDir); err != nil {
+			return "", fmt.Errorf("install Sherpa-ONNX CUDA runtime: %w", err)
+		}
+		if !regularSpeechFile(filepath.Join(runtimeDir, "onnxruntime_providers_cuda.dll")) {
+			return "", fmt.Errorf("CUDA runtime archive does not contain onnxruntime_providers_cuda.dll")
+		}
+		if err := os.WriteFile(versionFile, []byte(runtimeVersion+"\n"), 0o600); err != nil {
+			return "", fmt.Errorf("write Sherpa-ONNX CUDA runtime version: %w", err)
+		}
+		_ = os.RemoveAll(extractDir)
+		_ = os.Remove(archive)
+	}
+	return capiDLL, nil
+}
+
+func ensureParakeetASRAssets(dataDir string, progress speechAssetProgress) (parakeetASRAssets, error) {
 	asrProvisionMu.Lock()
 	defer asrProvisionMu.Unlock()
 
-	library, err := ensureSherpaRuntime(dataDir, progress)
+	assets := parakeetASRAssets{}
+	var err error
+	assets.cpuLibrary, err = ensureSherpaRuntime(dataDir, progress)
 	if err != nil {
-		return "", "", "", "", "", err
+		return parakeetASRAssets{}, err
 	}
+
 	root := filepath.Join(dataDir, "speech")
 	cache := filepath.Join(root, "downloads")
-	modelDir := filepath.Join(root, "models", qwen3ASRModelName)
-	convFrontend := filepath.Join(modelDir, "conv_frontend.onnx")
-	encoder := filepath.Join(modelDir, "encoder.int8.onnx")
-	decoder := filepath.Join(modelDir, "decoder.int8.onnx")
-	tokenizerDir := filepath.Join(modelDir, "tokenizer")
+	modelDir := filepath.Join(root, "models", parakeetTDTModelName)
+	assets.encoder = filepath.Join(modelDir, "encoder.int8.onnx")
+	assets.decoder = filepath.Join(modelDir, "decoder.int8.onnx")
+	assets.joiner = filepath.Join(modelDir, "joiner.int8.onnx")
+	assets.tokens = filepath.Join(modelDir, "tokens.txt")
 
-	modelReady := regularSpeechFile(convFrontend) &&
-		regularSpeechFile(encoder) &&
-		regularSpeechFile(decoder) &&
-		regularSpeechFile(filepath.Join(tokenizerDir, "vocab.json")) &&
-		regularSpeechFile(filepath.Join(tokenizerDir, "merges.txt")) &&
-		regularSpeechFile(filepath.Join(tokenizerDir, "tokenizer_config.json"))
+	modelReady := regularSpeechFile(assets.encoder) &&
+		regularSpeechFile(assets.decoder) &&
+		regularSpeechFile(assets.joiner) &&
+		regularSpeechFile(assets.tokens)
 	if !modelReady {
 		if progress != nil {
-			progress("Downloading Qwen3-ASR 0.6B multilingual INT8 model (approximately 839 MiB)")
+			progress("Downloading Parakeet TDT v3 multilingual INT8 model (approximately 466 MiB)")
 		}
 		if err := os.MkdirAll(cache, 0o700); err != nil {
-			return "", "", "", "", "", err
+			return parakeetASRAssets{}, err
 		}
-		archive := filepath.Join(cache, qwen3ASRModelName+".tar.bz2")
-		if err := downloadSpeechAsset(qwen3ASRArchiveURL, archive, qwen3ASRArchiveSHA, progress); err != nil {
-			return "", "", "", "", "", fmt.Errorf("download Qwen3-ASR model: %w", err)
+		archive := filepath.Join(cache, parakeetTDTModelName+".tar.bz2")
+		if err := downloadSpeechAsset(parakeetTDTArchiveURL, archive, parakeetTDTArchiveSHA, progress); err != nil {
+			return parakeetASRAssets{}, fmt.Errorf("download Parakeet TDT v3 model: %w", err)
 		}
 		if err := os.RemoveAll(modelDir); err != nil {
-			return "", "", "", "", "", err
+			return parakeetASRAssets{}, err
 		}
 		if err := extractTarBz2(archive, modelDir); err != nil {
-			return "", "", "", "", "", fmt.Errorf("extract Qwen3-ASR model: %w", err)
+			return parakeetASRAssets{}, fmt.Errorf("extract Parakeet TDT v3 model: %w", err)
 		}
 		_ = os.Remove(archive)
-
-		modelReady = regularSpeechFile(convFrontend) &&
-			regularSpeechFile(encoder) &&
-			regularSpeechFile(decoder) &&
-			regularSpeechFile(filepath.Join(tokenizerDir, "vocab.json")) &&
-			regularSpeechFile(filepath.Join(tokenizerDir, "merges.txt")) &&
-			regularSpeechFile(filepath.Join(tokenizerDir, "tokenizer_config.json"))
+		modelReady = regularSpeechFile(assets.encoder) &&
+			regularSpeechFile(assets.decoder) &&
+			regularSpeechFile(assets.joiner) &&
+			regularSpeechFile(assets.tokens)
 		if !modelReady {
-			return "", "", "", "", "", fmt.Errorf("downloaded Qwen3-ASR model is incomplete")
+			return parakeetASRAssets{}, fmt.Errorf("downloaded Parakeet TDT v3 model is incomplete")
 		}
 	}
 
-	// The previous Nemotron model is no longer used. Remove its cached files
-	// after Qwen3 has been verified to reclaim disk space.
-	_ = os.RemoveAll(filepath.Join(root, "models", "sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-1120ms-int8-2026-06-11"))
+	// Only install the large CUDA bundle on systems with the NVIDIA driver.
+	// A failed CUDA download/installation is non-fatal: the CPU runtime stays
+	// available and is used automatically.
+	if hasNVIDIAWindowsDriver() {
+		assets.cudaLibrary, assets.cudaError = ensureSherpaCUDARuntime(dataDir, progress)
+	}
 
-	return library, convFrontend, encoder, decoder, tokenizerDir, nil
+	// Remove models from previous ASR engines after the replacement is verified.
+	_ = os.RemoveAll(filepath.Join(root, "models", "sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25"))
+	_ = os.RemoveAll(filepath.Join(root, "models", "sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-1120ms-int8-2026-06-11"))
+	return assets, nil
 }
 
 func (p *windowsPlatform) ensureASREngine() error {
-	library, convFrontend, encoder, decoder, tokenizerDir, err := ensureQwen3ASRAssets(p.service.dataDir, func(message string) {
+	assets, err := ensureParakeetASRAssets(p.service.dataDir, func(message string) {
 		p.service.log("Speech assets: "+message, "Info", false)
 	})
 	if err != nil {
@@ -187,7 +266,18 @@ func (p *windowsPlatform) ensureASREngine() error {
 	if p.speechClosed.Load() {
 		return fmt.Errorf("speech runtime is shutting down")
 	}
-	key := strings.Join([]string{library, convFrontend, encoder, decoder, tokenizerDir}, "|")
+
+	provider := "cpu"
+	library := assets.cpuLibrary
+	if assets.cudaError != nil {
+		p.service.log("NVIDIA GPU detected, but the CUDA runtime could not be prepared; using CPU: "+assets.cudaError.Error(), "Warning", false)
+	}
+	if assets.cudaLibrary != "" && assets.cudaError == nil {
+		provider = "cuda"
+		library = assets.cudaLibrary
+	}
+	key := strings.Join([]string{provider, library, assets.encoder, assets.decoder, assets.joiner, assets.tokens}, "|")
+
 	p.asrMu.Lock()
 	defer p.asrMu.Unlock()
 	if p.speechClosed.Load() {
@@ -201,10 +291,19 @@ func (p *windowsPlatform) ensureASREngine() error {
 		p.asrEngine = nil
 		p.asrModelKey = ""
 	}
-	engine, err := newSherpaASREngine(library, convFrontend, encoder, decoder, tokenizerDir)
-	if err != nil {
-		return err
+
+	engine, engineErr := newSherpaASREngine(library, assets.encoder, assets.decoder, assets.joiner, assets.tokens, provider)
+	if engineErr != nil && provider == "cuda" {
+		p.service.log("CUDA ASR initialization failed; falling back to CPU: "+engineErr.Error(), "Warning", false)
+		provider = "cpu"
+		library = assets.cpuLibrary
+		key = strings.Join([]string{provider, library, assets.encoder, assets.decoder, assets.joiner, assets.tokens}, "|")
+		engine, engineErr = newSherpaASREngine(library, assets.encoder, assets.decoder, assets.joiner, assets.tokens, provider)
 	}
+	if engineErr != nil {
+		return fmt.Errorf("initialize Parakeet TDT v3 with %s provider: %w", provider, engineErr)
+	}
+
 	p.asrEngine = engine
 	p.asrModelKey = key
 	return nil
@@ -254,7 +353,13 @@ func (p *windowsPlatform) prepareSpeechAssets(announceStartup bool) {
 	if err := p.ensureASREngine(); err != nil {
 		p.service.log("Automatic speech recognition setup failed: "+err.Error(), "Error", false)
 	} else {
-		p.service.log("Speech recognition is ready (engine=Sherpa-ONNX Qwen3-ASR 0.6B INT8, language=Hungarian [forced], backend=CPU)", "Info", false)
+		p.asrMu.Lock()
+		provider := "unknown"
+		if p.asrEngine != nil {
+			provider = p.asrEngine.provider
+		}
+		p.asrMu.Unlock()
+		p.service.log(fmt.Sprintf("Speech recognition is ready (engine=Sherpa-ONNX Parakeet TDT v3 0.6B INT8, languages=25 European incl. Hungarian [automatic], provider=%s)", strings.ToUpper(provider)), "Info", false)
 	}
 
 	feedback := nestedMap(config, "feedback")

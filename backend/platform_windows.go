@@ -682,10 +682,10 @@ func (p *windowsPlatform) transcribe(audio []float32, prefix string) {
 	), "Info", false)
 	transcript = strings.TrimSpace(strings.TrimPrefix(transcript, "[BLANK_AUDIO]"))
 	if transcript == "" {
-		p.service.log(fmt.Sprintf("Qwen3-ASR returned no text for %.1fs of audio", audioDuration.Seconds()), "Warning", false)
+		p.service.log(fmt.Sprintf("Parakeet TDT v3 returned no text for %.1fs of audio", audioDuration.Seconds()), "Warning", false)
 		return
 	}
-	p.service.log(fmt.Sprintf("Qwen3-ASR produced a transcript (%d characters)", len([]rune(transcript))), "Info", false)
+	p.service.log(fmt.Sprintf("Parakeet TDT v3 produced a transcript (%d characters)", len([]rune(transcript))), "Info", false)
 	p.service.processTranscript(transcript, prefix)
 }
 
@@ -721,44 +721,62 @@ func writeWAV(path string, samples []float32, rate int) error {
 }
 
 func (p *windowsPlatform) TypeText(text string, delay time.Duration) error {
-	p.outputMu.Lock()
-	defer p.outputMu.Unlock()
-
-	if p.interceptionActive {
-		for _, character := range text {
-			strokes, err := interceptionStrokesForRune(character)
-			if err != nil {
-				// Interception injects physical scan codes and cannot represent
-				// every Unicode character (for example Cyrillic output). Fall
-				// back to Windows Unicode input for that character only.
-				if unicodeErr := sendUnicodeRune(character, delay); unicodeErr != nil {
-					return errors.Join(
-						fmt.Errorf("Interception mapping failed: %w", err),
-						fmt.Errorf("Unicode SendInput fallback failed: %w", unicodeErr),
-					)
-				}
-				p.service.log(fmt.Sprintf("Used Unicode SendInput fallback for U+%04X", character), "Warning", false)
-				continue
-			}
-			if err := sendInterceptionStrokes(strokes, delay, delay); err != nil {
-				return err
-			}
-		}
+	if text == "" {
 		return nil
 	}
 
-	for _, character := range text {
-		if err := sendUnicodeRune(character, delay); err != nil {
-			return err
+	p.outputMu.Lock()
+	defer p.outputMu.Unlock()
+
+	if !p.interceptionActive {
+		return sendUnicodeText(text, delay)
+	}
+
+	runes := []rune(text)
+	for i := 0; i < len(runes); {
+		strokes, mapErr := interceptionStrokesForRune(runes[i])
+		if mapErr == nil {
+			if err := sendInterceptionStrokes(strokes, delay, delay); err != nil {
+				return err
+			}
+			i++
+			continue
 		}
+
+		// Interception can only emit keys represented by the active keyboard
+		// layout. Send each contiguous run of unmappable Unicode through the
+		// same Windows Unicode path used by the original Electron Keysender backend.
+		start := i
+		for i < len(runes) {
+			if _, err := interceptionStrokesForRune(runes[i]); err == nil {
+				break
+			}
+			i++
+		}
+		segment := string(runes[start:i])
+		if err := sendUnicodeText(segment, delay); err != nil {
+			return errors.Join(
+				fmt.Errorf("Interception has no mapping for %q: %w", segment, mapErr),
+				fmt.Errorf("Windows Unicode SendInput failed: %w", err),
+			)
+		}
+		p.service.log(
+			fmt.Sprintf("Used Windows Unicode input for %d character(s) not present in the Interception layout map", i-start),
+			"Info",
+			false,
+		)
 	}
 	return nil
 }
 
-// sendUnicodeRune sends one Unicode scalar as a complete KEYEVENTF_UNICODE
-// sequence. UTF-16 surrogate pairs are submitted together for non-BMP text.
-func sendUnicodeRune(character rune, delay time.Duration) error {
-	units := utf16.Encode([]rune{character})
+// unicodeKeyboardInputs builds the same UTF-16 key-down/key-up pairs as the
+// legacy Electron Keysender implementation. The full string is kept in one
+// INPUT array, including complete surrogate pairs for non-BMP characters.
+func unicodeKeyboardInputs(text string) []keyboardInput {
+	if text == "" {
+		return nil
+	}
+	units := utf16.Encode([]rune(text))
 	inputs := make([]keyboardInput, 0, len(units)*2)
 	for _, unit := range units {
 		inputs = append(inputs,
@@ -766,10 +784,22 @@ func sendUnicodeRune(character rune, delay time.Duration) error {
 			keyboardInput{Scan: unit, Flags: keyeventUnicode | keyeventKeyup},
 		)
 	}
-	if err := sendKeyboardInputs(inputs); err != nil {
-		return err
+	return inputs
+}
+
+// sendUnicodeText sends one batched SendInput request when animation is off.
+// With a typing delay, it preserves the configured per-character cadence.
+func sendUnicodeText(text string, delay time.Duration) error {
+	if text == "" {
+		return nil
 	}
-	if delay > 0 {
+	if delay <= 0 {
+		return sendKeyboardInputs(unicodeKeyboardInputs(text))
+	}
+	for _, character := range text {
+		if err := sendKeyboardInputs(unicodeKeyboardInputs(string(character))); err != nil {
+			return fmt.Errorf("send Unicode character U+%04X: %w", character, err)
+		}
 		time.Sleep(delay)
 	}
 	return nil
