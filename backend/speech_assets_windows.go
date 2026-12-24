@@ -33,6 +33,9 @@ const (
 	whisperEnglishURL   = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin"
 	whisperEnglishSHA   = "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2"
 
+	whisperFastCPUModelURL = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base-q5_1.bin"
+	whisperFastCPUModelSHA = "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898"
+
 	sherpaRuntimeURL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8/sherpa-onnx-v1.13.8-win-x64-shared-MT-Release.tar.bz2"
 	sherpaRuntimeSHA = "6dffdc715a4465b989446a6105265d2cb345e7101591a17d35534b6758f6e8df"
 )
@@ -231,8 +234,19 @@ func ensureWhisperAssetsWithRuntime(dataDir, language string, progress speechAss
 	}
 
 	modelName, modelURL, modelSHA := "ggml-pusmogo-hu-q5_0.bin", whisperHungarianURL, whisperHungarianSHA
+	modelDescription := "Hungarian high-accuracy model (about 574 MB)"
 	if strings.HasPrefix(strings.ToLower(language), "en") {
 		modelName, modelURL, modelSHA = "ggml-large-v3-turbo-q5_0.bin", whisperEnglishURL, whisperEnglishSHA
+		modelDescription = "English high-accuracy model (about 574 MB)"
+	}
+	if !runtimeSpec.accelerated {
+		// Large Whisper models are too slow for short push-to-talk clips on CPU.
+		// Use the multilingual base Q5 model on CPU; keep the fine-tuned model
+		// selected for CUDA, where it can be decoded with low latency.
+		modelName = "ggml-base-q5_1.bin"
+		modelURL = whisperFastCPUModelURL
+		modelSHA = whisperFastCPUModelSHA
+		modelDescription = "fast multilingual CPU model (about 60 MB; lower accuracy than the CUDA model)"
 	}
 	model := filepath.Join(modelDir, modelName)
 	if !verifiedSpeechModel(model, modelSHA) {
@@ -241,7 +255,7 @@ func ensureWhisperAssetsWithRuntime(dataDir, language string, progress speechAss
 		_ = os.Remove(model)
 		_ = os.Remove(model + ".verified")
 		if progress != nil {
-			progress("Downloading " + strings.ToUpper(language) + " speech recognition model (about 574 MB)")
+			progress("Downloading " + modelDescription)
 		}
 		if err := downloadSpeechAsset(modelURL, model, modelSHA, progress); err != nil {
 			return "", "", fmt.Errorf("download speech recognition model: %w", err)
@@ -630,7 +644,14 @@ func (p *windowsPlatform) prepareSpeechAssets(announceStartup bool) {
 	if err := p.ensureWhisperServer(recognitionLanguage); err != nil {
 		p.service.log("Automatic speech recognition setup failed: "+err.Error(), "Error", false)
 	} else {
-		p.service.log("Speech recognition is ready and its selected model is loaded ("+recognitionLanguage+")", "Info", false)
+		p.asrMu.Lock()
+		activeModel := filepath.Base(p.whisperModel)
+		activeRuntime := filepath.Base(filepath.Dir(p.whisperServer))
+		p.asrMu.Unlock()
+		p.service.log(fmt.Sprintf(
+			"Speech recognition is ready (%s; backend=%s; model=%s)",
+			recognitionLanguage, activeRuntime, activeModel,
+		), "Info", false)
 	}
 
 	feedback := nestedMap(config, "feedback")
