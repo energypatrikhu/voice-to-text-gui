@@ -5,34 +5,26 @@ import (
 	"testing"
 )
 
-func TestInterceptionHungarianCharacterMappings(t *testing.T) {
+func TestInterceptionForegroundLayoutMappings(t *testing.T) {
 	tests := []struct {
-		char rune
-		want []uint16
+		name      string
+		scanCode  uint32
+		modifiers uint16
+		want      []uint16
 	}{
-		{char: 'á', want: []uint16{0x28}},
-		{char: 'é', want: []uint16{0x27}},
-		{char: 'í', want: []uint16{0x56}},
-		{char: 'ó', want: []uint16{0x0D}},
-		{char: 'ö', want: []uint16{0x0B}},
-		{char: 'ő', want: []uint16{0x1A}},
-		{char: 'ú', want: []uint16{0x1B}},
-		{char: 'ü', want: []uint16{0x0C}},
-		{char: 'ű', want: []uint16{0x2B}},
-		{char: 'Á', want: []uint16{0x2A, 0x28}},
-		{char: 'Ő', want: []uint16{0x2A, 0x1A}},
-		{char: '!', want: []uint16{0x2A, 0x05}},
-		{char: '@', want: []uint16{0xE038, 0x2F}},
-		{char: '€', want: []uint16{0xE038, 0x16}},
-		{char: '\n', want: []uint16{0x1C}},
+		{name: "plain letter", scanCode: 0x001E, want: []uint16{0x1E}},
+		{name: "uppercase letter", scanCode: 0x001E, modifiers: 1, want: []uint16{0x2A, 0x1E}},
+		{name: "AltGr character", scanCode: 0x0016, modifiers: 6, want: []uint16{0x1D, 0xE038, 0x16}},
+		{name: "shifted AltGr character", scanCode: 0x0016, modifiers: 7, want: []uint16{0x1D, 0xE038, 0x2A, 0x16}},
+		{name: "extended key", scanCode: 0xE04B, want: []uint16{0xE04B}},
 	}
 	for _, test := range tests {
-		got, err := interceptionStrokesForRune(test.char)
+		got, err := interceptionStrokesForLayout(test.scanCode, test.modifiers)
 		if err != nil {
-			t.Fatalf("%q: unexpected error: %v", test.char, err)
+			t.Fatalf("%s: unexpected error: %v", test.name, err)
 		}
 		if !reflect.DeepEqual(got, test.want) {
-			t.Errorf("%q: got %#v, want %#v", test.char, got, test.want)
+			t.Errorf("%s: got %#v, want %#v", test.name, got, test.want)
 		}
 	}
 }
@@ -60,8 +52,14 @@ func TestInterceptionNamedKeys(t *testing.T) {
 	}
 }
 
-func TestInterceptionRejectsUnmappedRune(t *testing.T) {
-	if _, err := interceptionStrokesForRune('🙂'); err == nil {
-		t.Fatal("expected unmapped rune to return an error")
+func TestInterceptionRejectsInvalidLayoutScanCode(t *testing.T) {
+	if _, err := interceptionStrokesForLayout(0, 0); err == nil {
+		t.Fatal("expected an empty scan code to return an error")
+	}
+	if _, err := interceptionStrokesForLayout(0x0102, 0); err == nil {
+		t.Fatal("expected an unsupported scan-code prefix to return an error")
+	}
+	if _, err := interceptionStrokesForLayout(0x001E, 0x08); err == nil {
+		t.Fatal("expected an unsupported modifier state to return an error")
 	}
 }

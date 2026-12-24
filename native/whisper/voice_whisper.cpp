@@ -2,11 +2,13 @@
 #include "ggml-backend.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <exception>
 #include <memory>
 #include <string>
+#include <vector>
 
 struct voice_whisper_context {
     whisper_context * context = nullptr;
@@ -173,6 +175,73 @@ extern "C" __declspec(dllexport) int32_t __cdecl voice_whisper_transcribe(
         return -1;
     } catch (...) {
         write_error(error_output, error_capacity, "Unknown exception while transcribing with whisper.cpp");
+        return -1;
+    }
+}
+
+// Run one complete, intentionally discarded inference immediately after
+// loading the model. This triggers Vulkan pipeline creation, backend buffer
+// allocation and encoder/decoder initialization before the first user phrase.
+extern "C" __declspec(dllexport) int32_t __cdecl voice_whisper_warmup(
+    uintptr_t handle, char * error_output, int32_t error_capacity
+) {
+    auto * engine = reinterpret_cast<voice_whisper_context *>(handle);
+    if (engine == nullptr || engine->context == nullptr) {
+        write_error(error_output, error_capacity, "Whisper recognizer is not initialized");
+        return -1;
+    }
+
+    try {
+        constexpr int sample_rate = 16000;
+        constexpr int sample_count = sample_rate * 2;
+        constexpr float pi = 3.14159265358979323846f;
+        std::vector<float> samples(sample_count);
+
+        // A quiet, deterministic speech-like signal makes the decoder execute
+        // without recording the microphone or injecting any generated text.
+        for (int i = 0; i < sample_count; ++i) {
+            const float t = static_cast<float>(i) / sample_rate;
+            const float envelope = 0.45f + 0.35f * std::sin(2.0f * pi * 3.7f * t);
+            const float formants =
+                std::sin(2.0f * pi * 135.0f * t) +
+                0.42f * std::sin(2.0f * pi * 610.0f * t) +
+                0.18f * std::sin(2.0f * pi * 1750.0f * t);
+            samples[i] = 0.035f * envelope * formants;
+        }
+
+        whisper_full_params parameters = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
+        parameters.n_threads = engine->threads;
+        parameters.no_context = true;
+        parameters.n_max_text_ctx = 0;
+        parameters.no_timestamps = true;
+        parameters.single_segment = true;
+        parameters.print_special = false;
+        parameters.print_progress = false;
+        parameters.print_realtime = false;
+        parameters.print_timestamps = false;
+        parameters.language = "hu";
+        parameters.detect_language = false;
+        parameters.temperature = 0.0f;
+        parameters.temperature_inc = 0.0f;
+        parameters.entropy_thold = 100.0f;
+        parameters.logprob_thold = -100.0f;
+        parameters.no_speech_thold = 1.1f;
+        parameters.max_tokens = 8;
+        parameters.greedy.best_of = 1;
+
+        const int status = whisper_full(engine->context, parameters, samples.data(), sample_count);
+        if (status != 0) {
+            write_error(error_output, error_capacity, "whisper.cpp failed during inference warm-up");
+            return status;
+        }
+
+        // Deliberately do not read, log, or expose the generated segments.
+        return 0;
+    } catch (const std::exception & exception) {
+        write_error(error_output, error_capacity, exception.what());
+        return -1;
+    } catch (...) {
+        write_error(error_output, error_capacity, "Unknown exception during Whisper inference warm-up");
         return -1;
     }
 }

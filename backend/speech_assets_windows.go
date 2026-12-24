@@ -329,6 +329,15 @@ func (p *windowsPlatform) ensureASREngine() error {
 	if err != nil {
 		return fmt.Errorf("initialize Hungarian Whisper Turbo: %w", err)
 	}
+
+	p.service.log("Warming up Whisper inference backend (provider="+strings.ToUpper(engine.provider)+")", "Info", false)
+	warmupStarted := time.Now()
+	if err := engine.WarmUp(); err != nil {
+		p.service.log("Whisper pre-warm-up failed; recognition remains available but its first request may be slower: "+err.Error(), "Warning", false)
+	} else {
+		p.service.log(fmt.Sprintf("Whisper inference pre-warm-up completed in %.2fs", time.Since(warmupStarted).Seconds()), "Info", false)
+	}
+
 	p.asrEngine = engine
 	p.asrModelKey = key
 	return nil

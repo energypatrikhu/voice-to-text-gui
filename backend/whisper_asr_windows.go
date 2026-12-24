@@ -24,9 +24,11 @@ type whisperASREngine struct {
 	provider string
 	threads int32
 	mu sync.Mutex
+	warmed bool
 
 	create func(*byte, *byte, int32, *byte, int32, *byte, int32) uintptr
 	transcribe func(uintptr, *float32, int32, *byte, *byte, int32, *byte, int32) int32
+	warmup func(uintptr, *byte, int32) int32
 	destroy func(uintptr)
 }
 
@@ -90,6 +92,7 @@ func newWhisperASREngine(libraryPath, modelPath, runtimeDir string) (_ *whisperA
 	}{
 		{&engine.create, "voice_whisper_create"},
 		{&engine.transcribe, "voice_whisper_transcribe"},
+		{&engine.warmup, "voice_whisper_warmup"},
 		{&engine.destroy, "voice_whisper_free"},
 	} {
 		if err := bind(item.target, item.name); err != nil {
@@ -118,6 +121,34 @@ func newWhisperASREngine(libraryPath, modelPath, runtimeDir string) (_ *whisperA
 	}
 	ok = true
 	return engine, nil
+}
+
+// WarmUp runs a discarded inference to initialize the selected CPU/Vulkan
+// execution path before the first user recording. It never returns or inserts
+// the synthetic warm-up transcript into the active application.
+func (e *whisperASREngine) WarmUp() error {
+	if e == nil {
+		return fmt.Errorf("Whisper recognizer is not loaded")
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.handle == 0 {
+		return fmt.Errorf("Whisper recognizer is not loaded")
+	}
+	if e.warmed {
+		return nil
+	}
+	if e.warmup == nil {
+		return fmt.Errorf("native Whisper warm-up function is unavailable")
+	}
+	errorBuffer := make([]byte, 2048)
+	status := e.warmup(e.handle, &errorBuffer[0], int32(len(errorBuffer)))
+	runtime.KeepAlive(errorBuffer)
+	if status != 0 {
+		return fmt.Errorf("native Whisper warm-up: %s (status %d)", whisperBufferString(errorBuffer), status)
+	}
+	e.warmed = true
+	return nil
 }
 
 func (e *whisperASREngine) Transcribe(samples []float32, language string) (string, error) {

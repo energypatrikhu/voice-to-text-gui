@@ -65,6 +65,7 @@ const (
 
 	keyeventKeyup    = 0x0002
 	keyeventUnicode  = 0x0004
+	mapVKToVSCEx     = 4
 	maxRecordingTime = 5 * time.Minute
 )
 
@@ -76,6 +77,8 @@ var (
 	procGetWindowTextLengthW     = user32.NewProc("GetWindowTextLengthW")
 	procGetKeyboardState         = user32.NewProc("GetKeyboardState")
 	procGetKeyboardLayout        = user32.NewProc("GetKeyboardLayout")
+	procVkKeyScanEx              = user32.NewProc("VkKeyScanExW")
+	procMapVirtualKeyEx          = user32.NewProc("MapVirtualKeyExW")
 	procToUnicodeEx              = user32.NewProc("ToUnicodeEx")
 	procSendInput                = user32.NewProc("SendInput")
 	kernel32                     = windows.NewLazySystemDLL("kernel32.dll")
@@ -750,6 +753,94 @@ func writeWAV(path string, samples []float32, rate int) error {
 	return err
 }
 
+func foregroundWindowKeyboardLayout() (uintptr, error) {
+	hwnd, _, _ := procGetForegroundWindow.Call()
+	if hwnd == 0 {
+		return 0, fmt.Errorf("there is no foreground window to resolve its keyboard layout")
+	}
+
+	var pid uint32
+	threadID, _, _ := procGetWindowThreadProcessId.Call(
+		hwnd,
+		uintptr(unsafe.Pointer(&pid)),
+	)
+	if threadID == 0 {
+		return 0, fmt.Errorf("could not resolve the foreground window thread")
+	}
+	layout, _, _ := procGetKeyboardLayout.Call(threadID)
+	if layout == 0 {
+		return 0, fmt.Errorf("could not resolve the foreground window keyboard layout")
+	}
+	return layout, nil
+}
+
+// interceptionStrokesForForegroundRune asks Windows how the foreground
+// window's active keyboard layout produces this Unicode character. This avoids
+// assuming that every machine uses the Hungarian scan-code arrangement.
+func interceptionStrokesForForegroundRune(char rune) ([]uint16, error) {
+	switch char {
+	case '\n', '\r':
+		return []uint16{0x1C}, nil
+	case '\t':
+		return []uint16{0x0F}, nil
+	}
+	if char < 0x20 || char > 0xFFFF || (char >= 0xD800 && char <= 0xDFFF) {
+		return nil, fmt.Errorf("character %q is not directly representable by a keyboard key", char)
+	}
+
+	layout, err := foregroundWindowKeyboardLayout()
+	if err != nil {
+		return nil, err
+	}
+
+	packed, _, _ := procVkKeyScanEx.Call(uintptr(uint16(char)), layout)
+	keyInfo := int16(uint16(packed))
+	if keyInfo == -1 {
+		return nil, fmt.Errorf("character %q is not present in the foreground keyboard layout", char)
+	}
+	vk := uint16(keyInfo) & 0x00FF
+	modifiers := uint16(uint16(keyInfo) >> 8)
+
+	mappedScan, _, _ := procMapVirtualKeyEx.Call(uintptr(vk), mapVKToVSCEx, layout)
+	if mappedScan == 0 {
+		return nil, fmt.Errorf("Windows returned no scan code for character %q", char)
+	}
+	scanCode := uint32(mappedScan)
+
+	// Verify the key/modifier combination emits exactly the requested rune.
+	// Negative ToUnicodeEx results indicate a dead key; those use Unicode input
+	// instead, so an accent can never leak into the following character.
+	var keyState [256]byte
+	if modifiers&0x01 != 0 {
+		keyState[vkShift] = 0x80
+	}
+	if modifiers&0x02 != 0 {
+		keyState[vkControl] = 0x80
+		keyState[vkLControl] = 0x80
+	}
+	if modifiers&0x04 != 0 {
+		keyState[vkMenu] = 0x80
+		if modifiers&0x02 != 0 {
+			keyState[vkRMenu] = 0x80
+		}
+	}
+	var translated [8]uint16
+	count, _, _ := procToUnicodeEx.Call(
+		uintptr(vk),
+		uintptr(scanCode&0xFF),
+		uintptr(unsafe.Pointer(&keyState[0])),
+		uintptr(unsafe.Pointer(&translated[0])),
+		uintptr(len(translated)),
+		0x04, // Do not mutate the calling thread's keyboard state (Windows 10 1607+).
+		layout,
+	)
+	if int32(count) != 1 || windows.UTF16ToString(translated[:1]) != string(char) {
+		return nil, fmt.Errorf("character %q requires a dead-key or composed sequence in the foreground layout", char)
+	}
+
+	return interceptionStrokesForLayout(scanCode, modifiers)
+}
+
 func (p *windowsPlatform) TypeText(text string, delay time.Duration) error {
 	if text == "" {
 		return nil
@@ -764,7 +855,7 @@ func (p *windowsPlatform) TypeText(text string, delay time.Duration) error {
 
 	runes := []rune(text)
 	for i := 0; i < len(runes); {
-		strokes, mapErr := interceptionStrokesForRune(runes[i])
+		strokes, mapErr := interceptionStrokesForForegroundRune(runes[i])
 		if mapErr == nil {
 			if err := sendInterceptionStrokes(strokes, delay, delay); err != nil {
 				return err
@@ -773,12 +864,11 @@ func (p *windowsPlatform) TypeText(text string, delay time.Duration) error {
 			continue
 		}
 
-		// Interception can only emit keys represented by the active keyboard
-		// layout. Send each contiguous run of unmappable Unicode through the
-		// same Windows Unicode path used by the original Electron Keysender backend.
+		// Use Unicode SendInput for characters the active target layout cannot
+		// emit directly (including dead-key compositions and non-BMP characters).
 		start := i
 		for i < len(runes) {
-			if _, err := interceptionStrokesForRune(runes[i]); err == nil {
+			if _, err := interceptionStrokesForForegroundRune(runes[i]); err == nil {
 				break
 			}
 			i++
@@ -786,12 +876,12 @@ func (p *windowsPlatform) TypeText(text string, delay time.Duration) error {
 		segment := string(runes[start:i])
 		if err := sendUnicodeText(segment, delay); err != nil {
 			return errors.Join(
-				fmt.Errorf("Interception has no mapping for %q: %w", segment, mapErr),
+				fmt.Errorf("Interception cannot represent %q using the foreground keyboard layout: %w", segment, mapErr),
 				fmt.Errorf("Windows Unicode SendInput failed: %w", err),
 			)
 		}
 		p.service.log(
-			fmt.Sprintf("Used Windows Unicode input for %d character(s) not present in the Interception layout map", i-start),
+			fmt.Sprintf("Used Unicode SendInput for %d character(s) not directly representable by the foreground keyboard layout", i-start),
 			"Info",
 			false,
 		)
@@ -859,8 +949,8 @@ func sendInterceptionStrokes(strokes []uint16, delayAfterPress, delayAfterReleas
 	}
 
 	var releaseErr error
-	for _, key := range strokes {
-		releaseErr = errors.Join(releaseErr, hid.KeyUp(key))
+	for i := len(strokes) - 1; i >= 0; i-- {
+		releaseErr = errors.Join(releaseErr, hid.KeyUp(strokes[i]))
 	}
 	if releaseErr != nil {
 		// Best-effort second release pass prevents a transient failure from
@@ -897,11 +987,18 @@ func (p *windowsPlatform) SendKey(key string) error {
 	defer p.outputMu.Unlock()
 
 	if p.interceptionActive {
-		strokes, err := interceptionStrokesForKey(key)
+		var (
+			strokes []uint16
+			err error
+		)
+		if runes := []rune(key); len(runes) == 1 {
+			strokes, err = interceptionStrokesForForegroundRune(runes[0])
+		} else {
+			strokes, err = interceptionStrokesForKey(key)
+		}
 		if err != nil {
 			return err
 		}
-		// The original helper defaults both Interception delays to 50 ms.
 		return sendInterceptionStrokes(strokes, 50*time.Millisecond, 50*time.Millisecond)
 	}
 	return p.sendInputKey(key)
