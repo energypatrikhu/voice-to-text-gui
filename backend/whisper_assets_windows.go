@@ -13,7 +13,7 @@ import (
 )
 
 const (
-	whisperRuntimeVersion = "whisper.cpp-v1.9.5-vulkan-2026-12-24"
+	whisperRuntimeVersion = "whisper.cpp-v1.9.5-vulkan-2026-12-24-abi2"
 	whisperModelName = "ggml-hu-whisper-large-v3-turbo-finetuned-q5_0.bin"
 	whisperModelURL = "https://huggingface.co/sarpba/whisper-hu-large-v3-turbo-finetuned-GGML/resolve/main/" + whisperModelName
 	whisperModelSHA256Prefix = "c7aa76beaa6bc503"
