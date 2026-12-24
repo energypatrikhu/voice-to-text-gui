@@ -87,6 +87,7 @@ Optional environment-variable overrides are available for advanced/development s
 - `VOICE_TO_TEXT_WHISPER_SERVER` (optional path to `whisper-server.exe`; the legacy `VOICE_TO_TEXT_WHISPER_BIN` name is also accepted but must now point to the server executable)
 - `VOICE_TO_TEXT_WHISPER_MODEL_HU`
 - `VOICE_TO_TEXT_WHISPER_MODEL_EN`
+- `VOICE_TO_TEXT_WHISPER_THREADS` (defaults to all logical CPU threads)
 - `VOICE_TO_TEXT_TTS_DLL` (optional path to `sherpa-onnx-c-api.dll`)
 - `VOICE_TO_TEXT_TTS_MODEL_HU`
 - `VOICE_TO_TEXT_TTS_MODEL_EN`
