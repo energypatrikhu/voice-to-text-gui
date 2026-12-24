@@ -15,6 +15,7 @@ export interface ConfigOptions {
   };
   output: {
     partial: boolean;
+    textMode: "typed" | "pasted";
   };
   feedback: {
     sounds: {

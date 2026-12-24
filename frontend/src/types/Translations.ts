@@ -200,6 +200,12 @@ export interface Others {
 export interface Output {
   this: Prefix;
   partial: Prefix;
+  textMode: OutputTextMode;
+}
+
+export interface OutputTextMode extends Prefix {
+  typed: string;
+  pasted: string;
 }
 
 export interface Replacers {

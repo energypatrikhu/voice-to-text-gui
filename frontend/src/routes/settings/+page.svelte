@@ -366,6 +366,21 @@
             <Option value="{false}">{$translations.states.disable}</Option>
           </Select>
         </SubSection>
+
+        <SubSection>
+          <span slot="title">{$translations.settings.output.textMode.name}</span>
+          <span slot="description"
+            >{$translations.settings.output.textMode.description}</span
+          >
+
+          <Select
+            slot="content"
+            bind:value="{$config.output.textMode}"
+          >
+            <Option value="typed">{$translations.settings.output.textMode.typed}</Option>
+            <Option value="pasted">{$translations.settings.output.textMode.pasted}</Option>
+          </Select>
+        </SubSection>
       </div>
     </Section>
 
