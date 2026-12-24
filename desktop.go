@@ -761,9 +761,19 @@ func replacePunctuation(text string) string {
 			}
 		}
 	}
+
+	// Go's \\b word boundary is ASCII-oriented. These speech commands contain
+	// Hungarian accented letters, so use Unicode letter/number boundaries.
 	for _, key := range keys {
-		re := regexp.MustCompile("(?i)\\b" + regexp.QuoteMeta(key) + "\\b")
-		text = re.ReplaceAllString(text, replacements[key])
+		pattern := `(?i)(^|[^\p{L}\p{N}_])` + regexp.QuoteMeta(key) + `($|[^\p{L}\p{N}_])`
+		re := regexp.MustCompile(pattern)
+		text = re.ReplaceAllStringFunc(text, func(match string) string {
+			parts := re.FindStringSubmatch(match)
+			if len(parts) != 3 {
+				return match
+			}
+			return parts[1] + replacements[key] + parts[2]
+		})
 	}
 	return text
 }
