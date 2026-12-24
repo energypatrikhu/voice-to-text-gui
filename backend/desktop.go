@@ -21,6 +21,13 @@ import (
 //go:embed resources/translations/*.json
 var translationFiles embed.FS
 
+type KeyboardBackendStatus struct {
+	VirtualHIDDriverInstalled  bool `json:"virtualHIDDriverInstalled"`
+	VirtualHIDActive            bool `json:"virtualHIDActive"`
+	InterceptionDriverInstalled bool `json:"interceptionDriverInstalled"`
+	InterceptionActive          bool `json:"interceptionActive"`
+}
+
 type platformRuntime interface {
 	Start() error
 	Close()
@@ -28,11 +35,9 @@ type platformRuntime interface {
 	TypeText(text string, delay time.Duration) error
 	SendKey(key string) error
 	ActiveWindowName() string
-	InterceptionDriverInstalled() bool
-	InterceptionActive() bool
-	SetInterception(enabled bool) error
-	VirtualHIDActive() bool
-	SetVirtualHID(enabled bool) error
+	KeyboardBackendStatus() KeyboardBackendStatus
+	SetKeyboardBackend(backend string) error
+	InstallKeyboardBackendDriver(backend string) error
 	RefreshSpeechModels()
 }
 
@@ -147,7 +152,7 @@ func defaultConfig() map[string]any {
 		},
 		"others": map[string]any{
 			"mtaConsoleInputMode": false, "showActiveButtons": false,
-			"useInterception": false, "useVirtualHID": false,
+			"keyboardBackend": "winapi",
 		},
 	}
 }
@@ -169,8 +174,25 @@ func (s *DesktopService) loadState() {
 
 	savedConfig := readJSON(filepath.Join(s.dataDir, "config.json"))
 	if savedConfig != nil {
+		savedOthers := nestedMap(savedConfig, "others")
+		if _, hasKeyboardBackend := savedOthers["keyboardBackend"]; !hasKeyboardBackend {
+			switch {
+			case boolValue(savedOthers["useVirtualHID"]):
+				savedOthers["keyboardBackend"] = "virtualhid"
+			case boolValue(savedOthers["useInterception"]):
+				savedOthers["keyboardBackend"] = "interception"
+			default:
+				savedOthers["keyboardBackend"] = "winapi"
+			}
+			savedConfig["others"] = savedOthers
+		}
 		s.config = mergeDefaults(defaultConfig(), savedConfig)
 	}
+	others := nestedMap(s.config, "others")
+	others["keyboardBackend"] = normalizeKeyboardBackend(others["keyboardBackend"])
+	delete(others, "useVirtualHID")
+	delete(others, "useInterception")
+	s.config["others"] = others
 	// Whisper ASR is a Hungarian-specific fine-tune. Migrate older saved
 	// English recognition selections so the UI and decoder stay consistent.
 	speechRecognition := nestedMap(s.config, "speechRecognition")
@@ -316,6 +338,37 @@ func stringValue(value any) string {
 	return result
 }
 
+func normalizeKeyboardBackend(value any) string {
+	switch stringValue(value) {
+	case "virtualhid", "interception", "winapi":
+		return stringValue(value)
+	default:
+		return "winapi"
+	}
+}
+
+func keyboardBackendActive(status KeyboardBackendStatus, backend string) bool {
+	switch backend {
+	case "virtualhid":
+		return status.VirtualHIDActive
+	case "interception":
+		return status.InterceptionActive
+	default:
+		return true
+	}
+}
+
+func keyboardBackendLabel(backend string) string {
+	switch backend {
+	case "virtualhid":
+		return "Virtual HID"
+	case "interception":
+		return "Interception"
+	default:
+		return "Windows API"
+	}
+}
+
 func (s *DesktopService) translation(fallback string, path ...string) string {
 	s.mu.RLock()
 	var value any = s.translations
@@ -441,17 +494,17 @@ func (s *DesktopService) Initialize() (BootstrapData, error) {
 		s.log("Wails 3 desktop backend ready", "Info", false)
 	}
 
+	status := s.platform.KeyboardBackendStatus()
 	s.mu.RLock()
 	data := BootstrapData{
-		Config:                      jsonClone(s.config),
-		Macros:                      append([]Macro(nil), s.macros...),
-		Translations:                jsonClone(s.translations),
-		AppVersion:                  "1.4.13-wails3",
-		WailsVersion:                "3.1.0",
-		StartupDate:                 s.startupDate,
-		Mode:                        "production",
-		InterceptionDriverInstalled: s.platform.InterceptionDriverInstalled(),
-		InterceptionActive:          s.platform.InterceptionActive(),
+		Config:                jsonClone(s.config),
+		Macros:                append([]Macro(nil), s.macros...),
+		Translations:          jsonClone(s.translations),
+		AppVersion:            "1.4.13-wails3",
+		WailsVersion:          "3.1.0",
+		StartupDate:           s.startupDate,
+		Mode:                  "production",
+		KeyboardBackendStatus: status,
 	}
 	s.mu.RUnlock()
 	return data, nil
@@ -459,6 +512,24 @@ func (s *DesktopService) Initialize() (BootstrapData, error) {
 
 func (s *DesktopService) SaveConfig(value map[string]any) error {
 	return s.updateConfig(value)
+}
+
+func (s *DesktopService) GetKeyboardBackendStatus() KeyboardBackendStatus {
+	return s.platform.KeyboardBackendStatus()
+}
+
+func (s *DesktopService) InstallKeyboardBackendDriver(backend string) (KeyboardBackendStatus, error) {
+	if backend != "virtualhid" && backend != "interception" {
+		return s.platform.KeyboardBackendStatus(), fmt.Errorf("unknown keyboard backend %q", backend)
+	}
+	if err := s.platform.InstallKeyboardBackendDriver(backend); err != nil {
+		status := s.platform.KeyboardBackendStatus()
+		s.emit("keyboard-backends:updated", status)
+		return status, err
+	}
+	status := s.platform.KeyboardBackendStatus()
+	s.emit("keyboard-backends:updated", status)
+	return status, nil
 }
 
 func (s *DesktopService) SaveMacros(value []Macro) error {
@@ -488,45 +559,29 @@ func (s *DesktopService) updateConfig(value any) error {
 	oldLanguage := languageFromConfig(s.config)
 	oldRecognitionLanguage := stringValue(nestedMap(s.config, "speechRecognition")["language"])
 	oldSpeechEnabled := boolValue(nestedMap(nestedMap(s.config, "feedback"), "speech")["enabled"])
-	oldInterception := boolValue(nestedMap(s.config, "others")["useInterception"])
-	oldVirtualHID := boolValue(nestedMap(s.config, "others")["useVirtualHID"])
+	oldKeyboardBackend := normalizeKeyboardBackend(nestedMap(s.config, "others")["keyboardBackend"])
 	s.config = mergeDefaults(defaultConfig(), next)
 	newLanguage := languageFromConfig(s.config)
 	newRecognitionLanguage := stringValue(nestedMap(s.config, "speechRecognition")["language"])
 	newSpeechEnabled := boolValue(nestedMap(nestedMap(s.config, "feedback"), "speech")["enabled"])
-	newInterception := boolValue(nestedMap(s.config, "others")["useInterception"])
-	newVirtualHID := boolValue(nestedMap(s.config, "others")["useVirtualHID"])
+	others := nestedMap(s.config, "others")
+	newKeyboardBackend := normalizeKeyboardBackend(others["keyboardBackend"])
+	others["keyboardBackend"] = newKeyboardBackend
+	delete(others, "useVirtualHID")
+	delete(others, "useInterception")
+	s.config["others"] = others
 	s.translations = loadTranslation(newLanguage)
 	config := jsonClone(s.config)
 	translations := jsonClone(s.translations)
 	s.mu.Unlock()
 
-	if oldVirtualHID != newVirtualHID || (newVirtualHID && !s.platform.VirtualHIDActive()) {
-		if err := s.platform.SetVirtualHID(newVirtualHID); err != nil {
-			s.log("Virtual HID backend could not be activated; HID mode will not fall back to SendInput: "+err.Error(), "Error", false)
-		} else if newVirtualHID {
-			s.log("libvirtualhid keyboard backend enabled", "Info", false)
-		} else if oldVirtualHID {
-			s.log("libvirtualhid keyboard backend disabled", "Info", false)
+	if oldKeyboardBackend != newKeyboardBackend || !keyboardBackendActive(s.platform.KeyboardBackendStatus(), newKeyboardBackend) {
+		if err := s.platform.SetKeyboardBackend(newKeyboardBackend); err != nil {
+			s.log(fmt.Sprintf("%s keyboard backend could not be activated: %s", keyboardBackendLabel(newKeyboardBackend), err), "Error", false)
+		} else {
+			s.log(fmt.Sprintf("%s keyboard backend enabled", keyboardBackendLabel(newKeyboardBackend)), "Info", false)
 		}
-	}
-
-	// Do not run two keyboard injection backends simultaneously. Virtual HID
-	// takes precedence when both settings are present in an imported config.
-	if newVirtualHID {
-		if s.platform.InterceptionActive() {
-			if err := s.platform.SetInterception(false); err != nil {
-				s.log("Could not disable Interception while Virtual HID is selected: "+err.Error(), "Warning", false)
-			}
-		}
-	} else if oldInterception != newInterception || (newInterception && !s.platform.InterceptionActive()) {
-		if err := s.platform.SetInterception(newInterception); err != nil {
-			s.log("Interception backend could not be activated; SendInput remains active: "+err.Error(), "Warning", false)
-		} else if newInterception {
-			s.log("Interception keyboard backend enabled", "Info", false)
-		} else if oldInterception {
-			s.log("Interception keyboard backend disabled; SendInput is active", "Info", false)
-		}
+		s.emit("keyboard-backends:updated", s.platform.KeyboardBackendStatus())
 	}
 
 	if err := writeJSON(filepath.Join(s.dataDir, "config.json"), config); err != nil {
