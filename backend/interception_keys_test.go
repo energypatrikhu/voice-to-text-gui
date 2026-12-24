@@ -41,6 +41,9 @@ func (testInterceptionKeyboardMapper) MapCharacter(character rune) (interception
 
 func (testInterceptionKeyboardMapper) MapVirtualKey(vk uint16) (interceptionKeyMapping, error) {
 	mappings := map[uint16]interceptionKeyMapping{
+		0x08: {code: 0x0E},                         // Backspace
+		0x09: {code: 0x0F},                         // Tab
+		0x0D: {code: 0x1C},                         // Enter
 		0xA0: {code: 0x2A},                         // left Shift
 		0xA1: {code: 0x36},                         // right Shift
 		0xA2: {code: 0x1D},                         // left Ctrl
@@ -342,5 +345,24 @@ func TestInterceptionPartialRepeatedKeyBatchReleasesOnlyTheLastPress(t *testing.
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("repeated-key cleanup = %#v, want exactly one release %#v", got, want)
+	}
+}
+
+func TestInterceptionTextNormalizesLineEndingsAndMapsControls(t *testing.T) {
+	mapper := testInterceptionKeyboardMapper{}
+	strokes, err := interceptionStrokesForText("\r\n\t\b", mapper)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []interceptionKeyboardStroke{
+		{Code: 0x1C, State: interceptionKeyDown},
+		{Code: 0x1C, State: interceptionKeyUp},
+		{Code: 0x0F, State: interceptionKeyDown},
+		{Code: 0x0F, State: interceptionKeyUp},
+		{Code: 0x0E, State: interceptionKeyDown},
+		{Code: 0x0E, State: interceptionKeyUp},
+	}
+	if !reflect.DeepEqual(strokes, want) {
+		t.Fatalf("control character strokes = %#v, want %#v", strokes, want)
 	}
 }

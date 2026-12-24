@@ -75,7 +75,21 @@ func interceptionStrokesForRune(character rune, mapper interceptionKeyboardMappe
 	if mapper == nil {
 		return nil, fmt.Errorf("keyboard layout mapper is nil")
 	}
-	key, modifiers, err := mapper.MapCharacter(character)
+	var (
+		key       interceptionKeyMapping
+		modifiers []interceptionKeyMapping
+		err       error
+	)
+	switch character {
+	case '\r', '\n':
+		key, err = mapper.MapVirtualKey(0x0D) // VK_RETURN
+	case '\t':
+		key, err = mapper.MapVirtualKey(0x09) // VK_TAB
+	case '\b':
+		key, err = mapper.MapVirtualKey(0x08) // VK_BACK
+	default:
+		key, modifiers, err = mapper.MapCharacter(character)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -90,7 +104,12 @@ func interceptionStrokesForRune(character rune, mapper interceptionKeyboardMappe
 	return interceptionStrokesForMapping(key, modifiers...), nil
 }
 
+func normalizeInterceptionText(text string) string {
+	return strings.ReplaceAll(text, "\r\n", "\n")
+}
+
 func interceptionStrokesForText(text string, mapper interceptionKeyboardMapper) ([]interceptionKeyboardStroke, error) {
+	text = normalizeInterceptionText(text)
 	if text == "" {
 		return nil, nil
 	}
@@ -239,6 +258,7 @@ func sendInterceptionText(sender interceptionStrokeSender, text string, delay ti
 }
 
 func interceptionStrokeBatchesForText(text string, mapper interceptionKeyboardMapper, maxRunes int) ([][]interceptionKeyboardStroke, error) {
+	text = normalizeInterceptionText(text)
 	if text == "" {
 		return nil, nil
 	}
