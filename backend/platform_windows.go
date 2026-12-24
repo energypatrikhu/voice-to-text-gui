@@ -22,7 +22,6 @@ import (
 	"unsafe"
 
 	"github.com/gen2brain/wasapi"
-	"github.com/rpdg/winput/hid"
 	"golang.org/x/sys/windows"
 )
 
@@ -110,7 +109,8 @@ type windowsPlatform struct {
 	asrMu             sync.Mutex
 	asrEngine         *whisperASREngine
 	asrModelKey       string
-	interceptionActive bool
+	interceptionActive  bool
+	interceptionBackend *interceptionKeyboardBackend
 	cancel            context.CancelFunc
 	keys             chan keyboardHookEvent
 	mice             chan mouseHookEvent
@@ -162,7 +162,13 @@ func (p *windowsPlatform) Start() error {
 		if err := p.SetInterception(true); err != nil {
 			p.service.log("Interception is enabled in settings, but could not be initialized. Falling back to SendInput: "+err.Error(), "Warning", false)
 		} else {
-			p.service.log("Interception keyboard backend initialized", "Info", false)
+			p.outputMu.Lock()
+			deviceSlot := uint32(0)
+			if p.interceptionBackend != nil {
+				deviceSlot = p.interceptionBackend.DeviceSlot()
+			}
+			p.outputMu.Unlock()
+			p.service.log(fmt.Sprintf("Interception keyboard backend initialized (device slot=%d)", deviceSlot), "Info", false)
 		}
 	}
 	p.service.log("Global keyboard and mouse hooks installed", "Info", false)
@@ -219,10 +225,12 @@ func (p *windowsPlatform) SetInterception(enabled bool) error {
 	defer p.outputMu.Unlock()
 
 	if !enabled {
-		if !p.interceptionActive {
+		if p.interceptionBackend == nil {
+			p.interceptionActive = false
 			return nil
 		}
-		err := hid.Close()
+		err := p.interceptionBackend.Close()
+		p.interceptionBackend = nil
 		p.interceptionActive = false
 		return err
 	}
@@ -237,10 +245,11 @@ func (p *windowsPlatform) SetInterception(enabled bool) error {
 	if err != nil {
 		return err
 	}
-	hid.SetLibraryPath(dllPath)
-	if err := hid.Init(); err != nil {
+	backend, err := newInterceptionKeyboardBackend(dllPath)
+	if err != nil {
 		return fmt.Errorf("initialize Interception driver through %s: %w", dllPath, err)
 	}
+	p.interceptionBackend = backend
 	p.interceptionActive = true
 	return nil
 }
@@ -766,7 +775,7 @@ func (p *windowsPlatform) TypeText(text string, delay time.Duration) error {
 	for i := 0; i < len(runes); {
 		strokes, mapErr := interceptionStrokesForRune(runes[i])
 		if mapErr == nil {
-			if err := sendInterceptionStrokes(strokes, delay, delay); err != nil {
+			if err := sendInterceptionStrokes(p.interceptionBackend, strokes, delay, delay); err != nil {
 				return err
 			}
 			i++
@@ -846,19 +855,19 @@ func waitInterceptionSync(duration time.Duration) {
 // sendInterceptionStrokes mirrors node-hardware: press every stroke in the
 // sequence, then release every stroke in the same order. Modifier sequences
 // therefore keep Shift/AltGr held while the character key is pressed.
-func sendInterceptionStrokes(strokes []uint16, delayAfterPress, delayAfterRelease time.Duration) error {
+func sendInterceptionStrokes(backend *interceptionKeyboardBackend, strokes []uint16, delayAfterPress, delayAfterRelease time.Duration) error {
 	if len(strokes) == 0 {
 		return nil
 	}
 
 	pressed := make([]uint16, 0, len(strokes))
 	for _, key := range strokes {
-		if err := hid.KeyDown(key); err != nil {
+		if err := backend.SendKey(key, interceptionKeyDown); err != nil {
 			var cleanupErr error
 			// Match node-hardware: release any successfully pressed strokes
 			// in their original order if a later key-down fails.
 			for _, pressedKey := range pressed {
-				cleanupErr = errors.Join(cleanupErr, hid.KeyUp(pressedKey))
+				cleanupErr = errors.Join(cleanupErr, backend.SendKey(pressedKey, interceptionKeyUp))
 			}
 			return errors.Join(fmt.Errorf("Interception key-down 0x%04X: %w", key, err), cleanupErr)
 		}
@@ -872,12 +881,12 @@ func sendInterceptionStrokes(strokes []uint16, delayAfterPress, delayAfterReleas
 	// strokes in order, then releases all strokes in that same order.
 	var releaseErr error
 	for _, key := range strokes {
-		releaseErr = errors.Join(releaseErr, hid.KeyUp(key))
+		releaseErr = errors.Join(releaseErr, backend.SendKey(key, interceptionKeyUp))
 	}
 	if releaseErr != nil {
 		// Best-effort retry uses the same ordering as the original sender.
 		for _, key := range strokes {
-			releaseErr = errors.Join(releaseErr, hid.KeyUp(key))
+			releaseErr = errors.Join(releaseErr, backend.SendKey(key, interceptionKeyUp))
 		}
 	}
 	if delayAfterPress > 0 {
@@ -922,7 +931,7 @@ func (p *windowsPlatform) SendKey(key string) error {
 		if err != nil {
 			return err
 		}
-		return sendInterceptionStrokes(strokes, 50*time.Millisecond, 50*time.Millisecond)
+		return sendInterceptionStrokes(p.interceptionBackend, strokes, 50*time.Millisecond, 50*time.Millisecond)
 	}
 	return p.sendInputKey(key)
 }
