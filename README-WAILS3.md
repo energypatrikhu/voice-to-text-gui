@@ -39,47 +39,19 @@ The x64 `interception.dll` runtime is embedded directly in `voice-to-text.exe`. 
 
 The Interception driver itself is a separate Windows kernel driver and must already be installed in Windows; bundling the user-mode DLL does not install or replace that driver. The settings page enables the Interception option only when `keyboard.sys` and `mouse.sys` are present in `%SystemRoot%\\System32\\drivers`. Otherwise the application uses the built-in `SendInput` backend.
 
-## Speech engine files
+## Speech engines and models
 
-The application expects local speech engines under `%APPDATA%\voice-to-text\speech\`. Models are not downloaded automatically.
+Speech recognition and synthesis are provisioned automatically. On first launch, the application downloads the selected recognition engine/model and selected speech voice into '%APPDATA%\voice-to-text\speech\'. The user does not need to install Whisper, Sherpa-ONNX, or model files manually.
 
-### Recognition — whisper.cpp
+- **Recognition:** whisper.cpp CPU runtime plus the selected language model. Hungarian uses [Pusmogo HU 001](https://huggingface.co/vatsonai/pusmogo-hu-001); English uses Whisper large-v3-turbo Q5_0.
+- **Speech synthesis:** Sherpa-ONNX v1.13.8 offline TTS runtime plus the selected Piper voice. Hungarian uses Berta medium; English uses LibriTTS-R medium.
+- Recognition language and feedback speech language are provisioned independently according to their respective settings.
+- Downloads run in the background. Progress and failures are reported in the application log. Assets are cached and reused on later launches.
+- Downloads are written to temporary files and promoted only after verification. The Whisper runtime and recognition models are SHA-256 verified. TTS runtime archive is SHA-256 verified; TTS voice archives are checked for the required model, token, and espeak-ng data files after extraction.
+- An internet connection is required for initial provisioning and when switching to a language whose assets are not yet cached. Speech processing itself runs locally and does not send recordings to a cloud service.
 
-```text
-speech\
-  whisper-cli.exe
-  models\
-    ggml-pusmogo-hu-q5_0.bin
-    ggml-large-v3-turbo-q5_0.bin
-```
-
-Hungarian defaults to [Pusmogo HU 001](https://huggingface.co/vatsonai/pusmogo-hu-001). English uses whisper.cpp's `ggml-large-v3-turbo-q5_0.bin`.
-
-Override executable/model paths with `VOICE_TO_TEXT_WHISPER_BIN`, `VOICE_TO_TEXT_WHISPER_MODEL_HU`, and `VOICE_TO_TEXT_WHISPER_MODEL_EN`.
-
-### Synthesis — Sherpa-ONNX v1.13.8
-
-This branch uses **Sherpa-ONNX v1.13.8** because its offline Piper CLI supports the bundled `espeak-ng-data` directory. Do not mix it with a v2.x executable.
-
-Download the [Windows x64 shared runtime](https://github.com/k2-fsa/sherpa-onnx/releases/tag/v1.13.8) and the [Hungarian Berta](https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-hu_HU-berta-medium.tar.bz2) and [English LibriTTS-R](https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-en_US-libritts_r-medium.tar.bz2) voice archives.
-
-Expected layout:
-
-```text
-speech\
-  sherpa-onnx-offline-tts.exe
-  voices\
-    hu_HU-berta-medium\
-      hu_HU-berta-medium.onnx
-      tokens.txt
-      espeak-ng-data\
-    en_US-libritts_r-medium\
-      en_US-libritts_r-medium.onnx
-      tokens.txt
-      espeak-ng-data\
-```
-
-Keep all files from each archive's `espeak-ng-data` folder. Override the paths with `VOICE_TO_TEXT_TTS_BIN`, `VOICE_TO_TEXT_TTS_MODEL_HU`, `VOICE_TO_TEXT_TTS_MODEL_EN`, `VOICE_TO_TEXT_TTS_TOKENS_HU`, `VOICE_TO_TEXT_TTS_TOKENS_EN`, `VOICE_TO_TEXT_TTS_DATA_HU`, and `VOICE_TO_TEXT_TTS_DATA_EN`.
+Optional environment-variable overrides are available for advanced/development setups:
+'VOICE_TO_TEXT_WHISPER_BIN', 'VOICE_TO_TEXT_WHISPER_MODEL_HU', 'VOICE_TO_TEXT_WHISPER_MODEL_EN', 'VOICE_TO_TEXT_TTS_BIN', 'VOICE_TO_TEXT_TTS_MODEL_HU', 'VOICE_TO_TEXT_TTS_MODEL_EN', 'VOICE_TO_TEXT_TTS_TOKENS_HU', 'VOICE_TO_TEXT_TTS_TOKENS_EN', 'VOICE_TO_TEXT_TTS_DATA_HU', and 'VOICE_TO_TEXT_TTS_DATA_EN'.
 
 ## Current scope
 
