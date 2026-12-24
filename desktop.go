@@ -41,9 +41,11 @@ type DesktopService struct {
 	config       map[string]any
 	macros       []Macro
 	translations map[string]any
-	dataDir      string
-	startupDate  string
-	initialized  bool
+	dataDir       string
+	legacyDataDirs []string
+	migratedFrom  string
+	startupDate   string
+	initialized   bool
 }
 
 func NewDesktopService() *DesktopService {
@@ -133,6 +135,9 @@ func defaultMacros() []Macro {
 }
 
 func (s *DesktopService) loadState() {
+	s.importLegacyFile("config")
+	s.importLegacyFile("macros")
+
 	savedConfig := readJSON(filepath.Join(s.dataDir, "config.json"))
 	if savedConfig != nil {
 		s.config = mergeDefaults(defaultConfig(), savedConfig)
@@ -144,6 +149,41 @@ func (s *DesktopService) loadState() {
 	}
 	_ = writeJSON(filepath.Join(s.dataDir, "macros.json"), s.macros)
 	s.translations = loadTranslation(languageFromConfig(s.config))
+}
+
+func (s *DesktopService) importLegacyFile(name string) {
+	target := filepath.Join(s.dataDir, name+".json")
+	if _, err := os.Stat(target); err == nil {
+		return
+	}
+
+	currentDir, _ := filepath.Abs(s.dataDir)
+	for _, dir := range s.legacyDataDirs {
+		legacyDir, _ := filepath.Abs(dir)
+		if filepath.Clean(legacyDir) == filepath.Clean(currentDir) {
+			continue
+		}
+
+		source := filepath.Join(dir, name+".json")
+		data, err := os.ReadFile(source)
+		if err != nil || len(data) == 0 {
+			continue
+		}
+
+		var valid json.RawMessage
+		if err := json.Unmarshal(data, &valid); err != nil {
+			continue
+		}
+
+		if err := os.MkdirAll(s.dataDir, 0o755); err != nil {
+			continue
+		}
+		if err := os.WriteFile(target, data, 0o600); err != nil {
+			continue
+		}
+		s.migratedFrom = dir
+		return
+	}
 }
 
 func readJSON(path string) map[string]any {
@@ -407,6 +447,9 @@ func (s *DesktopService) handleReady() error {
 		"interceptionDriverInstalled": false,
 	})
 	s.emitElectron("loaded", map[string]any{"mode": "production"})
+	if s.migratedFrom != "" {
+		s.log("Imported existing settings and macros from the previous Electron data folder.", "Info", false)
+	}
 	s.log("Wails 3 desktop backend ready", "Info", false)
 	return nil
 }
