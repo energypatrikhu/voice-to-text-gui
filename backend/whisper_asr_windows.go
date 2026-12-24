@@ -32,6 +32,7 @@ func whisperASRLanguageCode(_ string) string {
 }
 
 const whisperServerOutputMaxBytes = 64 << 10
+
 // whisperServerBackend reports the backend that actually received model weights.
 // whisper.cpp v1.9.6 logs one "total size" line per backend in whisper_model_load.
 // A positive Vulkan buffer is proof that the model was allocated on the Vulkan
@@ -133,7 +134,7 @@ func newWhisperASREngine(serverPath, modelPath string) (*whisperASREngine, error
 	if cpuErr != nil {
 		return nil, fmt.Errorf("start Vulkan-enabled Whisper server: %v; CPU fallback: %w", gpuErr, cpuErr)
 	}
-	engine.provider = "CPU fallback (Vulkan server startup failed)"
+	engine.provider = "CPU"
 	return engine, nil
 }
 
