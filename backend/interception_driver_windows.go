@@ -142,7 +142,9 @@ func (b *interceptionKeyboardBackend) sendStrokesRaw(strokes []interceptionKeybo
 	if b == nil || b.context == 0 || b.device == 0 || b.send == nil {
 		return 0, fmt.Errorf("Interception keyboard backend is not initialized")
 	}
-	if uint64(len(strokes)) > uint64(^uint32(0))/8 {
+	// The upstream C implementation allocates nstroke * sizeof(KEYBOARD_INPUT_DATA).
+	// KEYBOARD_INPUT_DATA is 12 bytes on both supported Windows architectures.
+	if uint64(len(strokes)) > uint64(^uint32(0))/12 {
 		return 0, fmt.Errorf("Interception batch is too large")
 	}
 
@@ -212,12 +214,14 @@ func (b *interceptionKeyboardBackend) compactPressedOrder() {
 
 func (b *interceptionKeyboardBackend) pendingKeyUps() []interceptionKeyboardStroke {
 	releases := make([]interceptionKeyboardStroke, 0, len(b.pressed))
+	seen := make(map[interceptionKeyIdentity]bool, len(b.pressed))
 	for i := len(b.pressedOrder) - 1; i >= 0; i-- {
 		identity := b.pressedOrder[i]
 		stroke, ok := b.pressed[identity]
-		if !ok {
+		if !ok || seen[identity] {
 			continue
 		}
+		seen[identity] = true
 		stroke.State |= interceptionKeyUp
 		stroke.Information = interceptionSyntheticInputTag
 		releases = append(releases, stroke)

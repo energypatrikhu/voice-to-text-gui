@@ -125,7 +125,7 @@ func interceptionVirtualKeyForName(name string) (uint16, bool) {
 		"end": 0x23, "home": 0x24,
 		"left": 0x25, "arrowleft": 0x25, "up": 0x26, "arrowup": 0x26,
 		"right": 0x27, "arrowright": 0x27, "down": 0x28, "arrowdown": 0x28,
-		"printscreen": 0x2C, "insert": 0x2D, "delete": 0x2E, "pausebreak": 0x13,
+		"printscreen": 0x2C, "insert": 0x2D, "delete": 0x2E,
 		"lshift": 0xA0, "shift": 0xA0, "rshift": 0xA1,
 		"lctrl": 0xA2, "ctrl": 0xA2, "rctrl": 0xA3,
 		"lalt": 0xA4, "alt": 0xA4, "ralt": 0xA5, "altgr": 0xA5,
@@ -201,6 +201,7 @@ func interceptionKeyUpsForSentPrefix(strokes []interceptionKeyboardStroke, sent 
 		stroke.State |= interceptionKeyUp
 		stroke.Information = interceptionSyntheticInputTag
 		releases = append(releases, stroke)
+		delete(pressed, identity)
 	}
 	return releases
 }

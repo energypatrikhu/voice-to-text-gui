@@ -329,3 +329,18 @@ func TestInterceptionVirtualKeyNames(t *testing.T) {
 		}
 	}
 }
+
+func TestInterceptionPartialRepeatedKeyBatchReleasesOnlyTheLastPress(t *testing.T) {
+	strokes, err := interceptionStrokesForText("aa", testInterceptionKeyboardMapper{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The first "a" is fully written; only the second key-down reached the driver.
+	got := interceptionKeyUpsForSentPrefix(strokes, 3)
+	want := []interceptionKeyboardStroke{
+		{Code: 0x1E, State: interceptionKeyUp, Information: interceptionSyntheticInputTag},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("repeated-key cleanup = %#v, want exactly one release %#v", got, want)
+	}
+}
