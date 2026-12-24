@@ -55,7 +55,6 @@ export interface Navigation {
 
 export interface Settings {
   logs: Logs;
-  update: SettingsUpdate;
   input: SettingsInput;
   output: Output;
   feedback: Feedback;
@@ -200,7 +199,6 @@ export interface Others {
 
 export interface Output {
   this: Prefix;
-  partial: Prefix;
   textMode: OutputTextMode;
   typingDelay: Prefix;
 }
@@ -245,15 +243,6 @@ export interface CustomWordsAndPhrasesTable {
   button: string;
 }
 
-export interface SettingsUpdate {
-  this: Prefix;
-  checkOnStartup: Prefix;
-  allowPrerelease: Prefix;
-  allowDowngrade: Prefix;
-  autoCheck: Prefix;
-  checkInterval: Prefix;
-  checkChromeUpdates: Prefix;
-}
 
 export interface WindowAllowList {
   this: Prefix;
