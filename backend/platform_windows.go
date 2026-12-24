@@ -773,8 +773,8 @@ func (p *windowsPlatform) TypeText(text string, delay time.Duration) error {
 			continue
 		}
 
-		// Use Unicode SendInput for characters the active target layout cannot
-		// emit directly (including dead-key compositions and non-BMP characters).
+		// Use Unicode SendInput for characters not covered by the original
+		// node-hardware Hungarian scan-code map.
 		start := i
 		for i < len(runes) {
 			if _, err := interceptionStrokesForRune(runes[i]); err == nil {
@@ -785,12 +785,12 @@ func (p *windowsPlatform) TypeText(text string, delay time.Duration) error {
 		segment := string(runes[start:i])
 		if err := sendUnicodeText(segment, delay); err != nil {
 			return errors.Join(
-				fmt.Errorf("Interception cannot represent %q using the foreground keyboard layout: %w", segment, mapErr),
+				fmt.Errorf("Interception cannot represent %q using the node-hardware Hungarian key map: %w", segment, mapErr),
 				fmt.Errorf("Windows Unicode SendInput failed: %w", err),
 			)
 		}
 		p.service.log(
-			fmt.Sprintf("Used Unicode SendInput for %d character(s) not directly representable by the foreground keyboard layout", i-start),
+			fmt.Sprintf("Used Unicode SendInput for %d character(s) not covered by the node-hardware Hungarian key map", i-start),
 			"Info",
 			false,
 		)
