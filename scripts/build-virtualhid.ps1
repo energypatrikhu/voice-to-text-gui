@@ -1,5 +1,6 @@
 $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
+$global:LASTEXITCODE = 0
 
 $repositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $cmakeVersion = "4.5.2"
@@ -26,6 +27,7 @@ function Get-Sha256Hex {
 function Test-CMakeVersion {
     param([Parameter(Mandatory = $true)][string]$Executable)
 
+    $process = $null
     if (-not (Test-Path -LiteralPath $Executable -PathType Leaf)) {
         return $false
     }
@@ -148,11 +150,7 @@ if ($null -eq $cmakeExecutable) {
     $cmakeExecutable = $portableExecutable
 }
 
-Write-Host "Using CMake: $cmakeExecutable"
-& $cmakeExecutable --version
-if ($LASTEXITCODE -ne 0) {
-    throw "Could not execute CMake."
-}
+Write-Host "Using verified CMake: $cmakeExecutable"
 
 Push-Location $repositoryRoot
 try {
