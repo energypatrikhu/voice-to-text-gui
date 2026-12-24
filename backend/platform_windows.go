@@ -95,6 +95,7 @@ type windowsPlatform struct {
 	shortcutCaptureKeys    map[string]bool
 	cancel            context.CancelFunc
 	inputEvents      *windowsInputEventQueue
+	inputLoopDone    chan struct{}
 	hooks            *windowsInputHooks
 	pressed          map[string]bool
 	active           bool
@@ -147,10 +148,15 @@ func (p *windowsPlatform) Start() error {
 		return fmt.Errorf("install global keyboard/mouse hooks: %w", err)
 	}
 
+	inputLoopDone := make(chan struct{})
 	p.mu.Lock()
 	p.hooks = hooks
+	p.inputLoopDone = inputLoopDone
 	p.mu.Unlock()
-	go p.inputLoop(ctx, inputEvents)
+	go func() {
+		defer close(inputLoopDone)
+		p.inputLoop(ctx, inputEvents)
+	}()
 
 	others := nestedMap(p.service.configSnapshot(), "others")
 	backend := normalizeKeyboardBackend(others["keyboardBackend"])
@@ -170,8 +176,10 @@ func (p *windowsPlatform) Close() {
 	p.mu.Lock()
 	cancel := p.cancel
 	hooks := p.hooks
+	inputLoopDone := p.inputLoopDone
 	p.active = false
 	p.inputEvents = nil
+	p.inputLoopDone = nil
 	p.hooks = nil
 	p.cancel = nil
 	p.mu.Unlock()
@@ -181,6 +189,9 @@ func (p *windowsPlatform) Close() {
 	}
 	if hooks != nil {
 		hooks.Close()
+	}
+	if inputLoopDone != nil {
+		<-inputLoopDone
 	}
 	p.stopRecording(true)
 	if err := p.SetKeyboardBackend("winapi"); err != nil {
@@ -313,6 +324,12 @@ func (p *windowsPlatform) inputLoop(ctx context.Context, events *windowsInputEve
 			return
 		case <-events.wake:
 			for {
+				if ctx.Err() != nil {
+					if autoReleaseTimer != nil {
+						autoReleaseTimer.Stop()
+					}
+					return
+				}
 				event, ok := events.pop()
 				if !ok {
 					break
