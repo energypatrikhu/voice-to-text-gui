@@ -63,12 +63,7 @@ func newWhisperASREngine(libraryPath, modelPath, runtimeDir string) (_ *whisperA
 		return nil, fmt.Errorf("register Whisper runtime DLL directory: %w", err)
 	}
 	engine.dllDirectoryCookie = cookie
-	libraryUTF16, err := windows.UTF16PtrFromString(libraryPath)
-	if err != nil {
-		_ = windows.RemoveDllDirectory(cookie)
-		return nil, fmt.Errorf("encode Whisper wrapper DLL path: %w", err)
-	}
-	library, err := windows.LoadLibraryEx(libraryUTF16, 0, loadLibrarySearchDLLLoadDir|loadLibrarySearchDefaultDirs)
+	library, err := windows.LoadLibraryEx(libraryPath, 0, loadLibrarySearchDLLLoadDir|loadLibrarySearchDefaultDirs)
 	if err != nil {
 		_ = windows.RemoveDllDirectory(cookie)
 		return nil, fmt.Errorf("load native Whisper wrapper (%s): %w", libraryPath, err)
