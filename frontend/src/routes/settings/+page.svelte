@@ -20,17 +20,34 @@
   type KeyboardBackend = "winapi" | "interception";
 
   let installingBackend: "interception" | null = null;
+  let selectingBackend: KeyboardBackend | null = null;
   let backendInstallError = "";
 
-  function selectKeyboardBackend(backend: KeyboardBackend) {
-    $config = {
-      ...$config,
-      others: {
-        ...$config.others,
-        keyboardBackend: backend,
-      },
-    };
+  async function selectKeyboardBackend(backend: KeyboardBackend) {
+    if (selectingBackend !== null || installingBackend !== null) return;
+
+    selectingBackend = backend;
     backendInstallError = "";
+    try {
+      const status = await callDesktop<KeyboardBackendStatus>(
+        "SelectKeyboardBackend",
+        backend,
+      );
+      $app.keyboardBackendStatus = status;
+    } catch (error) {
+      backendInstallError =
+        error instanceof Error ? error.message : String(error);
+
+      try {
+        $app.keyboardBackendStatus = await callDesktop<KeyboardBackendStatus>(
+          "GetKeyboardBackendStatus",
+        );
+      } catch {
+        // Keep the last confirmed backend state.
+      }
+    } finally {
+      selectingBackend = null;
+    }
   }
 
   async function installKeyboardDriver(backend: "interception") {
@@ -839,54 +856,80 @@
             >{$translations.settings.others.keyboardBackend.description}</span
           >
 
-          <div slot="content" class="flex flex-col gap-3">
-            <div class="inline-flex flex-wrap gap-1 rounded-lg border border-neutral-600 bg-neutral-800 p-1">
+          <div slot="content" class="backend-selector">
+            <div class="backend-choice-group" role="group" aria-label="Keyboard output backend">
               <button
                 type="button"
-                aria-pressed="{$config.others.keyboardBackend === 'winapi'}"
-                disabled={installingBackend !== null}
-                on:click={() => selectKeyboardBackend("winapi")}
-                class="rounded-md px-3 py-2 transition-colors {$config.others.keyboardBackend === 'winapi' ? 'bg-blue-600 text-white' : 'text-neutral-300 hover:bg-neutral-700'}"
+                aria-pressed={($app.keyboardBackendStatus?.selectedBackend ?? $config.others.keyboardBackend) === "winapi"}
+                disabled={installingBackend !== null || selectingBackend !== null}
+                on:click={() => void selectKeyboardBackend("winapi")}
+                class:active={($app.keyboardBackendStatus?.selectedBackend ?? $config.others.keyboardBackend) === "winapi"}
               >
                 {$translations.settings.others.keyboardBackend.winapi}
               </button>
               <button
                 type="button"
-                aria-pressed="{$config.others.keyboardBackend === 'interception'}"
-                disabled={installingBackend !== null}
-                on:click={() => selectKeyboardBackend("interception")}
-                class="rounded-md px-3 py-2 transition-colors {$config.others.keyboardBackend === 'interception' ? 'bg-blue-600 text-white' : 'text-neutral-300 hover:bg-neutral-700'}"
+                aria-pressed={($app.keyboardBackendStatus?.selectedBackend ?? $config.others.keyboardBackend) === "interception"}
+                disabled={installingBackend !== null || selectingBackend !== null}
+                on:click={() => void selectKeyboardBackend("interception")}
+                class:active={($app.keyboardBackendStatus?.selectedBackend ?? $config.others.keyboardBackend) === "interception"}
               >
                 {$translations.settings.others.keyboardBackend.interception}
               </button>
             </div>
 
-            <div class="flex flex-wrap items-center gap-3">
-                {#if $app.keyboardBackendStatus?.interceptionDriverInstalled}
-                  <span class="text-sm text-green-400">
-                    {$translations.settings.others.keyboardBackend.installed}
-                  </span>
-                {:else}
-                  <span class="text-sm text-amber-400">
-                    {$translations.settings.others.keyboardBackend.notInstalled}
-                  </span>
-                  <Button
-                    type="button"
-                    disabled={installingBackend !== null}
-                    loading={installingBackend === "interception"}
-                    on:click={() => void installKeyboardDriver("interception")}
-                  >
-                    {installingBackend === "interception"
-                      ? $translations.settings.others.keyboardBackend.installing
-                      : $translations.settings.others.keyboardBackend.installDriver}
-                  </Button>
-                {/if}
-              </div>
-              <p class="text-sm text-neutral-400">
-                {$translations.settings.others.keyboardBackend.restartNote}
+            {#if selectingBackend}
+              <p class="backend-state pending">
+                { $config.feedback.language === "hu" ? "Billentyűzet backend aktiválása..." : "Activating keyboard backend..." }
               </p>
+            {:else}
+              <p
+                class="backend-state"
+                class:ready={$app.keyboardBackendStatus?.activeBackend !== ""}
+                class:failed={!$app.keyboardBackendStatus?.activeBackend}
+              >
+                <span class="backend-state-dot"></span>
+                { $config.feedback.language === "hu" ? "Aktív backend: " : "Active backend: " }
+                {#if $app.keyboardBackendStatus?.activeBackend === "interception"}
+                  Interception
+                {:else if $app.keyboardBackendStatus?.activeBackend === "winapi"}
+                  Windows API
+                {:else}
+                  { $config.feedback.language === "hu" ? "Nem aktív" : "Not active" }
+                {/if}
+              </p>
+            {/if}
+
+            {#if $app.keyboardBackendStatus?.error}
+              <p class="backend-error">{$app.keyboardBackendStatus.error}</p>
+            {/if}
+
+            <div class="backend-driver-row">
+              {#if $app.keyboardBackendStatus?.interceptionDriverInstalled}
+                <span class="backend-driver-installed">
+                  {$translations.settings.others.keyboardBackend.installed}
+                </span>
+              {:else}
+                <span class="backend-driver-missing">
+                  {$translations.settings.others.keyboardBackend.notInstalled}
+                </span>
+                <Button
+                  type="button"
+                  disabled={installingBackend !== null || selectingBackend !== null}
+                  loading={installingBackend === "interception"}
+                  on:click={() => void installKeyboardDriver("interception")}
+                >
+                  {installingBackend === "interception"
+                    ? $translations.settings.others.keyboardBackend.installing
+                    : $translations.settings.others.keyboardBackend.installDriver}
+                </Button>
+              {/if}
+            </div>
+            <p class="backend-restart-note">
+              {$translations.settings.others.keyboardBackend.restartNote}
+            </p>
             {#if backendInstallError}
-              <p class="text-sm text-red-400">{backendInstallError}</p>
+              <p class="backend-error">{backendInstallError}</p>
             {/if}
           </div>
         </SubSection>

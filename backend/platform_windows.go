@@ -114,6 +114,7 @@ type windowsPlatform struct {
 	interceptionActive     bool
 	interceptionBackend    *interceptionKeyboardBackend
 	shortcutCapture        bool
+	shortcutCaptureKeys    map[string]bool
 	cancel            context.CancelFunc
 	keys             chan keyboardHookEvent
 	mice             chan mouseHookEvent
@@ -365,12 +366,31 @@ func (p *windowsPlatform) handleInput(key string, down bool, wasMatched *bool, t
 	}
 	active := p.recording != nil
 	capturingShortcut := p.shortcutCapture
+	var capturedKeys []string
+	if capturingShortcut {
+		if p.shortcutCaptureKeys == nil {
+			p.shortcutCaptureKeys = make(map[string]bool)
+		}
+		if down {
+			p.shortcutCaptureKeys[key] = true
+		}
+		if len(pressed) == 0 && len(p.shortcutCaptureKeys) > 0 {
+			for capturedKey := range p.shortcutCaptureKeys {
+				capturedKeys = append(capturedKeys, capturedKey)
+			}
+			p.shortcutCaptureKeys = make(map[string]bool)
+		}
+	}
 	p.mu.Unlock()
 
 	config := p.service.configSnapshot()
 	p.logActiveKeys(config, pressed)
 
 	if capturingShortcut {
+		if len(capturedKeys) > 0 {
+			sort.Strings(capturedKeys)
+			p.service.emit("shortcut:captured", capturedKeys)
+		}
 		return
 	}
 
@@ -442,9 +462,11 @@ func (p *windowsPlatform) SetShortcutRecording(enabled bool) {
 	p.mu.Lock()
 	p.shortcutCapture = enabled
 	if enabled {
-		for key := range p.pressed {
-			delete(p.pressed, key)
-		}
+		clear(p.pressed)
+		p.shortcutCaptureKeys = make(map[string]bool)
+	} else {
+		p.shortcutCaptureKeys = nil
+		clear(p.pressed)
 	}
 	p.mu.Unlock()
 }
