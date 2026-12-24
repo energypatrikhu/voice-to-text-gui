@@ -17,15 +17,16 @@ func (unsupportedPlatform) TypeText(string,time.Duration) error { return errors.
 func (unsupportedPlatform) SendKey(string) error { return errors.New("key injection is not available on this platform yet") }
 func (unsupportedPlatform) ActiveWindowName() string { return "" }
 
-func (unsupportedPlatform) InterceptionDriverInstalled() bool { return false }
-func (unsupportedPlatform) InterceptionActive() bool { return false }
-func (unsupportedPlatform) VirtualHIDActive() bool { return false }
+func (unsupportedPlatform) KeyboardBackendStatus() KeyboardBackendStatus {
+	return KeyboardBackendStatus{}
+}
+
+func (unsupportedPlatform) SetKeyboardBackend(string) error {
+	return errors.New("keyboard output backends are only supported on Windows")
+}
+
+func (unsupportedPlatform) InstallKeyboardBackendDriver(string) error {
+	return errors.New("keyboard driver installation is only supported on Windows")
+}
+
 func (unsupportedPlatform) RefreshSpeechModels() {}
-
-func (unsupportedPlatform) SetInterception(bool) error {
-	return errors.New("Interception is only supported on Windows")
-}
-
-func (unsupportedPlatform) SetVirtualHID(bool) error {
-	return errors.New("Virtual HID is only supported on Windows")
-}
