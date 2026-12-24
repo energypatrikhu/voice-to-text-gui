@@ -88,7 +88,15 @@ func (p *windowsPlatform) installVirtualHIDDriver() error {
 	}
 
 	arguments := "/i \"" + strings.ReplaceAll(msiPath, "\"", "\"\"") + "\""
-	exitCode, err := runElevatedInstaller("msiexec.exe", arguments, tempDir)
+	systemRoot := os.Getenv("SystemRoot")
+	if systemRoot == "" {
+		systemRoot = `C:\Windows`
+	}
+	msiexecPath := filepath.Join(systemRoot, "System32", "msiexec.exe")
+	if _, err := os.Stat(msiexecPath); err != nil {
+		return fmt.Errorf("Windows Installer was not found at %s: %w", msiexecPath, err)
+	}
+	exitCode, err := runElevatedInstaller(msiexecPath, arguments, tempDir)
 	if err != nil {
 		return fmt.Errorf("libvirtualhid driver installation was not completed: %w", err)
 	}
