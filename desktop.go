@@ -236,6 +236,32 @@ func stringValue(value any) string {
 	return result
 }
 
+func (s *DesktopService) translation(fallback string, path ...string) string {
+	s.mu.RLock()
+	var value any = s.translations
+	for _, key := range path {
+		m, ok := value.(map[string]any)
+		if !ok {
+			s.mu.RUnlock()
+			return fallback
+		}
+		value = m[key]
+	}
+	s.mu.RUnlock()
+
+	if result, ok := value.(string); ok && result != "" {
+		return result
+	}
+	return fallback
+}
+
+func interpolate(text string, values ...string) string {
+	for i, value := range values {
+		text = strings.ReplaceAll(text, fmt.Sprintf("{%d}", i), value)
+	}
+	return text
+}
+
 func boolValue(value any) bool {
 	result, _ := value.(bool)
 	return result
@@ -556,16 +582,13 @@ func (s *DesktopService) processTranscript(transcript, outputPrefix string) {
 		return
 	}
 
-	if boolValue(nestedMap(config, "others")["mtaConsoleInputMode"]) && !strings.HasPrefix(transcript, "/") {
-		transcript = "say " + transcript
-	}
-
+	// The game-chat prefix replacer already adds "say " for ordinary text
+	// when MTA mode is enabled. Do not prepend it a second time here.
 	s.log("Output: "+transcript, "Info", false)
 	if err := s.typeOutput(transcript, false); err != nil {
 		s.log("Text injection failed: "+err.Error(), "Error", false)
 	}
 }
-
 func replacePunctuation(text string) string {
 	replacements := map[string]string{
 		"felkiáltójel": "!", "kérdőjel": "?", "pontosvessző": ";",
@@ -639,6 +662,10 @@ func replaceGameChatPrefix(text string, mtaMode bool) string {
 func (s *DesktopService) executeCommand(command string, fromSpeech bool) {
 	config := s.configSnapshot()
 	options := nestedMap(config, "commands")
+	if !boolValue(options["enabled"]) {
+		return
+	}
+
 	prefix := stringValue(options["prefix"])
 	splitter := stringValue(options["splitter"])
 	if prefix == "" {
@@ -647,6 +674,7 @@ func (s *DesktopService) executeCommand(command string, fromSpeech bool) {
 	if splitter == "" {
 		splitter = ":"
 	}
+
 	body := strings.TrimPrefix(command, prefix)
 	parts := strings.SplitN(body, splitter, 2)
 	handler := strings.ToLower(strings.TrimSpace(parts[0]))
@@ -654,66 +682,132 @@ func (s *DesktopService) executeCommand(command string, fromSpeech bool) {
 	if len(parts) == 2 {
 		argument = strings.TrimSpace(parts[1])
 	}
-	if handler == "makró" || handler == "makrók" || handler == "szöveg" ||
-		handler == "szövegek" || handler == "macro" || handler == "macros" ||
-		handler == "text" || handler == "texts" {
+
+	switch handler {
+	case "makró", "makrók", "szöveg", "szövegek", "macro", "macros", "text", "texts":
 		if !boolValue(nestedMap(config, "macros")["enabled"]) || argument == "" {
-			s.speakFeedback("Ismeretlen makró!")
+			s.speakFeedback(s.translation("Unknown macro!", "speechFeedback", "commandHandler", "unknownMacro"))
 			return
 		}
 		for _, macro := range s.macrosSnapshot() {
-			if strings.EqualFold(macro.Handler, argument) {
-				text := s.expandInlineMacros(macro.Text, 0)
-				if macro.Prefix != "" {
-					text = strings.TrimSpace(macro.Prefix + " " + text)
-				}
-				if fromSpeech {
-					if boolValue(nestedMap(config, "others")["mtaConsoleInputMode"]) {
-						text = "say " + text
-					}
-					if err := s.typeOutput(text, false); err != nil {
-						s.log("Macro output failed: "+err.Error(), "Error", false)
-					}
-				} else {
-					s.log(text, "Info", false)
-				}
-				return
+			if !strings.EqualFold(macro.Handler, argument) {
+				continue
 			}
+
+			text := s.expandInlineMacros(macro.Text, 0)
+			if boolValue(nestedMap(config, "others")["mtaConsoleInputMode"]) {
+				if macro.Prefix != "" {
+					text = strings.TrimSpace(strings.TrimPrefix(macro.Prefix, "/") + " " + text)
+				} else {
+					text = "say " + text
+				}
+			} else if macro.Prefix != "" {
+				text = strings.TrimSpace(macro.Prefix + " " + text)
+			}
+
+			// Text and voice commands both execute macros by typing their contents.
+			if err := s.typeOutput(text, false); err != nil {
+				s.log("Macro output failed: "+err.Error(), "Error", false)
+			}
+			return
 		}
-		s.speakFeedback("Ismeretlen makró!")
+		s.speakFeedback(s.translation("Unknown macro!", "speechFeedback", "commandHandler", "unknownMacro"))
 		return
 	}
 
 	switch handler {
 	case "activewindow", "aktívablak":
-		s.log("Active window: "+s.platform.ActiveWindowName(), "Info", false)
-	case "exit", "kilépés":
+		name := s.platform.ActiveWindowName()
+		text := interpolate(
+			s.translation("Active window: {0}", "textFeedback", "commands", "activeWindow", "activeWindow"),
+			name,
+		)
+		speech := interpolate(
+			s.translation("Active window: {0}", "speechFeedback", "commands", "activeWindow", "activeWindow"),
+			name,
+		)
+		s.log(text, "Info", false)
+		s.speakFeedback(speech)
+
+	case "exit", "kilépés", "bezárás", "close":
+		s.speakFeedback(s.translation("Closing application...", "speechFeedback", "commands", "exit", "closingApp"))
 		s.mu.RLock()
 		app := s.app
 		s.mu.RUnlock()
 		if app != nil {
 			app.Quit()
 		}
-	case "mta", "mtamode":
+
+	case "mtamód", "mtamode":
 		s.mu.Lock()
 		others := nestedMap(s.config, "others")
-		others["mtaConsoleInputMode"] = !boolValue(others["mtaConsoleInputMode"])
+		enabled := !boolValue(others["mtaConsoleInputMode"])
+		others["mtaConsoleInputMode"] = enabled
 		s.config["others"] = others
 		updated := jsonClone(s.config)
 		s.mu.Unlock()
-		_ = writeJSON(filepath.Join(s.dataDir, "config.json"), updated)
+
+		if err := writeJSON(filepath.Join(s.dataDir, "config.json"), updated); err != nil {
+			s.log("Could not save MTA mode setting: "+err.Error(), "Error", false)
+		}
 		s.emitElectron("config", map[string]any{"config": updated})
-	case "showactivebuttons", "gombok":
-		s.log("Global key state is available in the Windows input hook.", "Info", false)
-	case "commands", "parancsok", "commandlist":
-		s.log("Supported commands: activeWindow, exit, mtaMode, macro:<handler>", "Info", false)
-	case "updateapp":
-		s.log("The Wails updater is not configured in this migration stage.", "Warning", false)
+
+		state := "disabled"
+		if enabled {
+			state = "enabled"
+		}
+		text := s.translation("MTA Console Input Mode: "+state, "textFeedback", "commands", "mtaMode", "mtaConsoleInputMode", state)
+		speech := s.translation("MTA Console Input Mode: "+state, "speechFeedback", "commands", "mtaMode", "mtaConsoleInputMode", state)
+		s.log(text, "Info", false)
+		s.speakFeedback(speech)
+
+	case "aktívgombok", "activebuttons":
+		s.mu.Lock()
+		others := nestedMap(s.config, "others")
+		enabled := !boolValue(others["showActiveButtons"])
+		others["showActiveButtons"] = enabled
+		s.config["others"] = others
+		updated := jsonClone(s.config)
+		s.mu.Unlock()
+
+		if err := writeJSON(filepath.Join(s.dataDir, "config.json"), updated); err != nil {
+			s.log("Could not save active-button setting: "+err.Error(), "Error", false)
+		}
+		s.emitElectron("config", map[string]any{"config": updated})
+
+		state := "disabled"
+		if enabled {
+			state = "enabled"
+		}
+		text := s.translation("Show active buttons: "+state, "textFeedback", "commands", "showActiveButtons", "showActiveButtons", state)
+		speech := s.translation("Show active buttons: "+state, "speechFeedback", "commands", "showActiveButtons", "showActiveButtons", state)
+		s.log(text, "Info", false)
+		s.speakFeedback(speech)
+
+	case "mtabezárás", "mtakilépés", "closemta", "exitmta":
+		active := strings.ToLower(s.platform.ActiveWindowName())
+		if active != "gta_sa.exe" && active != "proxy_sa.exe" {
+			text := s.translation("MTA:SA is not in foreground!", "textFeedback", "commands", "exitMta", "notInForeground")
+			speech := s.translation("MTA:SA is not in foreground!", "speechFeedback", "commands", "exitMta", "notInForeground")
+			s.log(text, "Warning", false)
+			s.speakFeedback(speech)
+			return
+		}
+		if err := s.typeOutput("exit", true); err != nil {
+			s.log("Could not send MTA exit command: "+err.Error(), "Error", false)
+		}
+
+	case "parancsok", "commands", "cmd", "cmds", "listcmds", "listcmd", "commandlist":
+		s.log("Commands: activeWindow, exit, mtaMode, showActiveButtons, exitMta, update, macro:<handler>", "Info", false)
+
+	case "frissítés", "up", "update", "updateapp":
+		s.log("The Wails updater has not been migrated yet.", "Warning", false)
+
 	default:
-		s.speakFeedback("Ismeretlen parancs!")
+		s.speakFeedback(s.translation("Unknown command!", "speechFeedback", "commandHandler", "unknownCommand"))
+		s.log(s.translation("Unknown command!", "textFeedback", "commandHandler", "unknownCommand"), "Warning", false)
 	}
 }
-
 func (s *DesktopService) expandInlineMacros(text string, depth int) string {
 	if depth >= 8 {
 		return text
@@ -727,7 +821,7 @@ func (s *DesktopService) expandInlineMacros(text string, depth int) string {
 	if splitter == "" {
 		splitter = ":"
 	}
-	pattern := "\\{" + regexp.QuoteMeta(prefix) + "(?:makró|macro)" + regexp.QuoteMeta(splitter) + "([^{}]+)\\}"
+	pattern := "\\{" + regexp.QuoteMeta(prefix) + "(?:makró|makrók|szöveg|szövegek|macro|macros|text|texts)" + regexp.QuoteMeta(splitter) + "([^{}]+)\\}"
 	re := regexp.MustCompile("(?i)" + pattern)
 	return re.ReplaceAllStringFunc(text, func(match string) string {
 		parts := re.FindStringSubmatch(match)
