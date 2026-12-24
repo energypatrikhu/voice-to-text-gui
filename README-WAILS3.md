@@ -16,6 +16,7 @@ The frontend build is emitted to `backend/frontend/dist`, where the Wails entry 
 - Windows 10/11 x64
 - Administrator approval at startup
 - Go 1.26+
+- .NET 10 SDK (build-time only; end users do not install .NET)
 - Wails 3.1.0 CLI
 - Bun
 - Microsoft WebView2 Runtime
@@ -73,29 +74,22 @@ The Interception driver itself is a separate Windows kernel driver and must alre
 
 ## Speech engines and models
 
-Speech recognition and synthesis are provisioned automatically. On first launch, the application downloads only the configured recognition model and configured speech voice into `%APPDATA%\voice-to-text\speech\`. The selected Whisper model is kept loaded by a local, loopback-only `whisper-server.exe`; the selected Piper voice is kept loaded in-process through the Sherpa-ONNX C API. Neither engine is restarted for each utterance. When a language setting changes, the active model is replaced with the newly selected one. Other language models are not loaded in the background. The user does not need to install Whisper, Sherpa-ONNX, or model files manually.
+Speech recognition and synthesis are provisioned automatically. The application downloads only the multilingual Parakeet recognition model and the configured feedback voice into `%APPDATA%\\voice-to-text\\speech\\`. The Parakeet worker and model remain loaded for the lifetime of the app, avoiding a cold model load on every recording. Speech synthesis remains Sherpa-ONNX with the selected Piper voice.
 
-- **Recognition:** whisper.cpp b5907 with driver-only NVIDIA CUDA provisioning. Hungarian NVIDIA systems use [sarpba's Whisper large-v3-turbo Hungarian fine-tune](https://huggingface.co/sarpba/whisper-hu-large-v3-turbo-finetuned-GGML), Q8_0 (~834 MiB); its published RTX 3090 benchmark reports 10.72% WER and 47.4× real-time speed. The model's own benchmark notes that timestamps are unreliable, so this application uses its text output only. English retains Whisper large-v3-turbo Q5_0. The selected model is loaded once by a resident local `whisper-server.exe`, using greedy decoding and disabled cross-segment text context for short push-to-talk clips.
-- **Speech synthesis:** Sherpa-ONNX v1.13.8 shared Windows runtime (C API) plus the selected Piper voice. Hungarian uses Berta medium; English uses LibriTTS-R medium. The shared-MT runtime avoids requiring a separately installed Microsoft Visual C++ Redistributable.
-- Recognition language and feedback speech language are provisioned independently according to their respective settings.
-- Downloads run in the background. Progress and failures are reported in the application log. Assets are cached and reused on later launches.
-- Downloads are written to temporary files and promoted only after verification. The Whisper runtime and recognition models are SHA-256 verified. TTS runtime archive is SHA-256 verified; TTS voice archives are checked for the required model, token, and espeak-ng data files after extraction.
-- An internet connection is required for initial provisioning and when switching to a language whose assets are not yet cached. On Windows, the application downloads the matching whisper.cpp CUDA runtime package, including the CUDA runtime/cuBLAS DLLs, into its own speech directory. **Users only need a compatible NVIDIA graphics driver; they do not need the CUDA Toolkit, cuDNN, Python, or `nvidia-smi`.** The app tries CUDA 12.4, then CUDA 11.8, and verifies that whisper.cpp actually activated a CUDA backend before reporting GPU acceleration. If CUDA cannot initialize, it falls back to the OpenBLAS CPU runtime. CUDA 12.x minor-version compatibility requires Windows driver 528.33 or newer; CUDA 11.8 is the fallback for older compatible drivers. Speech processing itself runs locally and does not send recordings to a cloud service.
+- **Recognition:** NVIDIA Parakeet TDT 0.6B v3, multilingual checkpoint (~2.51 GB), supporting Hungarian and English. Inference uses the pure-C# ParakeetSharp implementation in the pinned `backend/parakeet` submodule. It has no CUDA, Python, ONNX Runtime, BLAS, or native inference dependency. CPU inference is used on all machines, with SIMD optimizations and portable fallbacks. GPU acceleration is not implemented.
+- **Speech synthesis:** Sherpa-ONNX v1.13.8 shared Windows runtime (C API) plus the selected Piper voice. Hungarian uses Berta medium; English uses LibriTTS-R medium.
+- The multilingual model handles Hungarian and English without separate recognition checkpoints. Custom recognition prompt words are not supported by ParakeetSharp.
+- Downloads resume after interruption, report progress in the application log, and are cached for later launches. The selected model is loaded once and kept resident.
+- The model is approximately 2.51 GB; allow sufficient disk space and several GB of available RAM. First launch requires internet access to download the model. Once cached, transcription runs entirely locally without network access.
+- The Windows executable embeds a self-contained .NET 10 worker, so end users do not need .NET installed. Developers must initialize the submodule and publish the worker before building the Go application:
 
-Optional environment-variable overrides are available for advanced/development setups:
+```powershell
+git submodule update --init --recursive
+dotnet publish backend/parakeet-worker/Parakeet.Worker.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o backend/resources/native/windows/amd64/parakeet-worker
+Compress-Archive -Path "backend/resources/native/windows/amd64/parakeet-worker/*" -DestinationPath "backend/resources/native/windows/amd64/parakeet-worker.zip" -Force
+```
 
-- `VOICE_TO_TEXT_WHISPER_SERVER` (optional path to `whisper-server.exe`; the legacy `VOICE_TO_TEXT_WHISPER_BIN` name is also accepted but must now point to the server executable)
-- `VOICE_TO_TEXT_WHISPER_MODEL_HU`
-- `VOICE_TO_TEXT_WHISPER_MODEL_EN`
-- `VOICE_TO_TEXT_WHISPER_BACKEND` (`auto` by default; tries CUDA 12.4, then CUDA 11.8, then CPU; `cpu` forces OpenBLAS CPU; `cuda` keeps the CUDA-first fallback sequence)
-- `VOICE_TO_TEXT_WHISPER_THREADS` (defaults to four threads, matching whisper.cpp's recommended server default)
-- `VOICE_TO_TEXT_TTS_DLL` (optional path to `sherpa-onnx-c-api.dll`)
-- `VOICE_TO_TEXT_TTS_MODEL_HU`
-- `VOICE_TO_TEXT_TTS_MODEL_EN`
-- `VOICE_TO_TEXT_TTS_TOKENS_HU`
-- `VOICE_TO_TEXT_TTS_TOKENS_EN`
-- `VOICE_TO_TEXT_TTS_DATA_HU`
-- `VOICE_TO_TEXT_TTS_DATA_EN`
+The Windows CI performs these steps automatically and embeds the generated worker ZIP into the application executable. The checked-in ZIP is a build placeholder; do not make a local production build without generating it first.
 
 ## Current scope
 
@@ -104,7 +98,7 @@ Optional environment-variable overrides are available for advanced/development s
 - Settings/macros persistence and import of existing user settings.
 - Windows global keyboard/mouse hooks and hold/toggle activation.
 - WASAPI capture and playback.
-- Local Hungarian/English whisper.cpp transcription.
+- Local Hungarian/English Parakeet TDT v3 transcription.
 - Sherpa-ONNX offline speech synthesis.
 - Unicode text injection using Windows `SendInput` or the native Interception driver.
 - Runtime switching between `SendInput` and Interception, with driver availability detection and a native DLL lookup.

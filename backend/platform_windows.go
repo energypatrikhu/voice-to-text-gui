@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"math"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -109,13 +108,7 @@ type windowsPlatform struct {
 	ttsEngine         *sherpaTTSEngine
 	ttsModelKey       string
 	asrMu             sync.Mutex
-	whisperCmd        *exec.Cmd
-	whisperDone       chan error
-	whisperURL        string
-	whisperModel      string
-	whisperServer     string
-	whisperBackend    string
-	whisperDevice     string
+	parakeet           *parakeetWorker
 	interceptionActive bool
 	cancel            context.CancelFunc
 	keys             chan keyboardHookEvent
@@ -466,7 +459,7 @@ func (p *windowsPlatform) releaseTTSEngine() {
 }
 
 func (p *windowsPlatform) closeSpeechModels() {
-	p.closeWhisperServer()
+	p.closeParakeetWorker()
 	p.releaseTTSEngine()
 }
 
@@ -671,13 +664,6 @@ func (p *windowsPlatform) transcribe(audio []float32, prefix string) {
 	}
 
 	root := filepath.Join(p.service.dataDir, "speech")
-	config := p.service.configSnapshot()
-	speechConfig := nestedMap(config, "speechRecognition")
-	lang := strings.ToLower(stringValue(speechConfig["language"]))
-	if lang == "" {
-		lang = "hu-hu"
-	}
-
 	wav := filepath.Join(root, "recording.wav")
 	if err := writeWAV(wav, audio, 16000); err != nil {
 		p.service.log("Could not prepare recording: "+err.Error(), "Error", false)
@@ -685,20 +671,11 @@ func (p *windowsPlatform) transcribe(audio []float32, prefix string) {
 	}
 	defer os.Remove(wav)
 
-	words, _ := speechConfig["customWordsAndPhrases"].([]any)
-	var prompt []string
-	for _, value := range words {
-		word := strings.TrimSpace(fmt.Sprint(value))
-		if word != "" {
-			prompt = append(prompt, word)
-		}
-	}
-
 	audioDuration := time.Duration(len(audio)) * time.Second / 16000
 	transcriptionStarted := time.Now()
-	transcript, err := p.transcribeWithWhisperServer(wav, lang, strings.Join(prompt, ", "))
+	transcript, err := p.transcribeWithParakeet(wav)
 	if err != nil {
-		p.service.log("Whisper transcription failed: "+err.Error(), "Error", false)
+		p.service.log("Parakeet transcription failed: "+err.Error(), "Error", false)
 		return
 	}
 	transcriptionDuration := time.Since(transcriptionStarted)
