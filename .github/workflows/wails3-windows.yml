@@ -52,6 +52,9 @@ jobs:
       - name: Build static frontend
         run: bun run build:frontend
 
+      - name: Check Svelte and TypeScript
+        run: bun run check
+
       - name: Test Go packages
         run: go test ./...
 

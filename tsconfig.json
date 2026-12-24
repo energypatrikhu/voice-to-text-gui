@@ -5,9 +5,17 @@
     "target": "es2020",
     "moduleResolution": "node",
     "strict": true,
-    "types": ["vite/client", "node", "@types/dom-speech-recognition"],
-    "typeRoots": ["node_modules/@types"],
-    "lib": ["ESNext", "DOM"],
+    "types": [
+      "vite/client",
+      "node"
+    ],
+    "typeRoots": [
+      "node_modules/@types"
+    ],
+    "lib": [
+      "ESNext",
+      "DOM"
+    ],
     "isolatedModules": true,
     "sourceMap": true,
     "esModuleInterop": true,
@@ -23,5 +31,9 @@
     "src/**/*.svelte",
     "src/**/*.cjs",
     "src/**/*.js"
+  ],
+  "exclude": [
+    "src/electron/**",
+    "node_modules/**"
   ]
 }
