@@ -514,7 +514,7 @@
       "keyboardBackend": {
         "name": "Keyboard output backend",
         "description": "Choose how recognized text is sent to the active application.",
-        "winapi": "Windows API",
+        "winapi": "Windows API (SendInput)",
         "interception": "Interception",
         "virtualHID": "Virtual HID keyboard",
         "installDriver": "Install driver",
