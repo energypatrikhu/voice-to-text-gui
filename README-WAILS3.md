@@ -27,31 +27,37 @@ From the repository root:
 
 ```powershell
 go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
-bun --cwd frontend install
+Push-Location frontend
+bun install
+Pop-Location
 wails3 dev -config ./build/config.yml -port 9245
 ```
 
-The Wails development configuration starts the frontend from `frontend/`, builds its static assets into `backend/frontend/dist`, and runs the Go application from `backend/`.
+The Wails development configuration runs frontend commands with `frontend/` as the working directory, builds static assets into `backend/frontend/dist`, and runs the Go application from the repository root.
 
 ## Build
 
 From the repository root:
 
 ```powershell
-bun --cwd frontend install
-bun --cwd frontend run build:frontend
+Push-Location frontend
+bun install
+bun run build:frontend
+Pop-Location
 wails3 generate icons -input build/appicon.png -windowsfilename build/windows/icon.ico
 wails3 generate syso -arch amd64 -icon build/windows/icon.ico -manifest build/windows/wails.exe.manifest -out backend/wails_windows_amd64.syso
 New-Item -ItemType Directory -Force bin | Out-Null
 go build -tags production -trimpath -buildvcs=false -ldflags="-w -s -H windowsgui" -o bin/voice-to-text.exe ./backend
 ```
 
-Or run `task build` on Windows.
+Or run `task install` once, followed by `task build` on Windows.
 
 Frontend checks:
 
 ```powershell
-bun --cwd frontend run check
+Push-Location frontend
+bun run check
+Pop-Location
 ```
 
 Go tests:

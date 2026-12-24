@@ -18,13 +18,13 @@ dev_mode:
     watched_extension: ["*.go"]
     git_ignore: true
   executes:
-    - cmd: bun --cwd frontend install
+    - cmd: cd frontend && bun install
       type: once
-    - cmd: bun --cwd frontend run dev:frontend
+    - cmd: cd frontend && bun run dev:frontend
       type: background
     - cmd: go mod tidy
       type: blocking
-    - cmd: bun --cwd frontend run build:frontend
+    - cmd: cd frontend && bun run build:frontend
       type: blocking
     - cmd: go run ./backend
       type: primary

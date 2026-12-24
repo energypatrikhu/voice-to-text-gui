@@ -6,6 +6,12 @@ tasks:
     cmds:
       - wails3 dev -config ./build/config.yml -port 9245
 
+  install:
+    desc: Install frontend dependencies
+    dir: frontend
+    cmds:
+      - bun install
+
   frontend:
     desc: Build the static Svelte frontend
     dir: frontend

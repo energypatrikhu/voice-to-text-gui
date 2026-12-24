@@ -47,7 +47,8 @@ jobs:
         run: go mod tidy
 
       - name: Install frontend dependencies
-        run: bun install --cwd frontend
+        run: bun install
+        working-directory: frontend
 
       - name: Upload regenerated Bun lockfile
         uses: actions/upload-artifact@v4
@@ -73,10 +74,12 @@ jobs:
           }
 
       - name: Build static frontend
-        run: bun run --cwd frontend build:frontend
+        run: bun run build:frontend
+        working-directory: frontend
 
       - name: Check Svelte and TypeScript
-        run: bun run --cwd frontend check
+        run: bun run check
+        working-directory: frontend
 
       - name: Test Go packages
         run: go test ./...
