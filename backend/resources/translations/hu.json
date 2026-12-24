@@ -522,7 +522,8 @@
         "installed": "Az illesztőprogram-csomag telepítve van.",
         "notInstalled": "A szükséges illesztőprogram-csomag nincs telepítve.",
         "virtualHIDLicense": "A Virtual HID használatához külön aktivált géplicenc is szükséges. A telepítés után nyisd meg a Virtual HID Control alkalmazást a gép aktiválásához.",
-        "restartNote": "Indítsd újra a Windowst, ha a telepítő kéri. Az Interception lehet, hogy csak újraindítás után lesz használható."
+        "restartNote": "Indítsd újra a Windowst, ha a telepítő kéri. Az Interception lehet, hogy csak újraindítás után lesz használható.",
+        "openControl": "Virtual HID Control megnyitása"
       }
     }
   }
