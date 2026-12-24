@@ -8,6 +8,27 @@ import (
 	"testing"
 )
 
+func TestWhisperServerArgumentsOmitUnsupportedNoContextFlag(t *testing.T) {
+	args := whisperServerArguments("model.bin", 4, 12345, false)
+	for _, arg := range args {
+		if arg == "-nc" || arg == "--no-context" {
+			t.Fatalf("v1.9.6 whisper-server parser does not accept %q", arg)
+		}
+	}
+
+	cpuArgs := whisperServerArguments("model.bin", 4, 12345, true)
+	foundNoGPU := false
+	for _, arg := range cpuArgs {
+		if arg == "-ng" {
+			foundNoGPU = true
+			break
+		}
+	}
+	if !foundNoGPU {
+		t.Fatal("CPU fallback arguments must include -ng")
+	}
+}
+
 func TestEncodeWhisperWAV(t *testing.T) {
 	wav, err := encodeWhisperWAV([]float32{-1, 0, 1})
 	if err != nil {

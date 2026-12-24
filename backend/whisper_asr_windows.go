@@ -31,6 +31,43 @@ func whisperASRLanguageCode(_ string) string {
 	return "hu"
 }
 
+const whisperServerOutputMaxBytes = 64 << 10
+
+// whisperServerOutput keeps only the most recent startup diagnostics and is
+// safe for the stdout/stderr copy goroutines used by os/exec.
+type whisperServerOutput struct {
+	mu   sync.Mutex
+	data []byte
+}
+
+func (o *whisperServerOutput) Write(p []byte) (int, error) {
+	n := len(p)
+	if n == 0 {
+		return 0, nil
+	}
+
+	o.mu.Lock()
+	defer o.mu.Unlock()
+
+	if n >= whisperServerOutputMaxBytes {
+		o.data = append(o.data[:0], p[n-whisperServerOutputMaxBytes:]...)
+		return n, nil
+	}
+
+	if overflow := len(o.data) + n - whisperServerOutputMaxBytes; overflow > 0 {
+		copy(o.data, o.data[overflow:])
+		o.data = o.data[:len(o.data)-overflow]
+	}
+	o.data = append(o.data, p...)
+	return n, nil
+}
+
+func (o *whisperServerOutput) String() string {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return string(o.data)
+}
+
 type whisperASREngine struct {
 	cmd        *exec.Cmd
 	cancel     context.CancelFunc
@@ -41,6 +78,7 @@ type whisperASREngine struct {
 	baseURL    string
 	client     *http.Client
 	provider   string
+	output     *whisperServerOutput
 	mu         sync.Mutex
 }
 
@@ -69,6 +107,24 @@ func newWhisperASREngine(serverPath, modelPath string) (*whisperASREngine, error
 	return engine, nil
 }
 
+func whisperServerArguments(modelPath string, threads, port int, forceCPU bool) []string {
+	args := []string{
+		"-m", modelPath,
+		"-t", strconv.Itoa(threads),
+		"-l", "hu",
+		"--host", "127.0.0.1",
+		"--port", strconv.Itoa(port),
+		"-nt",
+		"-bo", "1",
+	}
+	// The v1.9.6 server already defaults no_context=true. Its parser does not
+	// accept -nc (despite the README documenting it), and exits on unknown args.
+	if forceCPU {
+		args = append(args, "-ng")
+	}
+	return args
+}
+
 func startWhisperServer(serverPath, modelPath string, threads int, forceCPU bool) (*whisperASREngine, error) {
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
@@ -78,25 +134,14 @@ func startWhisperServer(serverPath, modelPath string, threads int, forceCPU bool
 	_ = listener.Close()
 
 	ctx, cancel := context.WithCancel(context.Background())
-	args := []string{
-		"-m", modelPath,
-		"-t", strconv.Itoa(threads),
-		"-l", "hu",
-		"--host", "127.0.0.1",
-		"--port", strconv.Itoa(port),
-		"-nt",
-		"-nc",
-		"-bo", "1",
-	}
-	if forceCPU {
-		args = append(args, "-ng")
-	}
+	args := whisperServerArguments(modelPath, threads, port, forceCPU)
 
 	cmd := exec.CommandContext(ctx, serverPath, args...)
 	cmd.Dir = filepath.Dir(serverPath)
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-	cmd.Stdout = io.Discard
-	cmd.Stderr = io.Discard
+	output := &whisperServerOutput{}
+	cmd.Stdout = output
+	cmd.Stderr = output
 	if err := cmd.Start(); err != nil {
 		cancel()
 		return nil, fmt.Errorf("start whisper-server.exe: %w", err)
@@ -110,6 +155,7 @@ func startWhisperServer(serverPath, modelPath string, threads int, forceCPU bool
 		baseURL:  "http://127.0.0.1:" + strconv.Itoa(port),
 		client:   &http.Client{Timeout: 10 * time.Minute},
 		provider: "automatic",
+		output:   output,
 	}
 	go func() {
 		err := cmd.Wait()
@@ -135,7 +181,7 @@ func (e *whisperASREngine) waitUntilReady(timeout time.Duration) error {
 
 	for {
 		if err := e.processError(); err != nil {
-			return fmt.Errorf("whisper-server.exe exited before becoming ready: %w", err)
+			return e.startupFailure("whisper-server.exe exited before becoming ready", err)
 		}
 
 		response, err := probe.Get(e.baseURL + "/")
@@ -149,9 +195,9 @@ func (e *whisperASREngine) waitUntilReady(timeout time.Duration) error {
 
 		select {
 		case <-deadline.C:
-			return fmt.Errorf("whisper-server.exe did not become ready within %s", timeout)
+			return e.startupFailure(fmt.Sprintf("whisper-server.exe did not become ready within %s", timeout), nil)
 		case <-e.done:
-			return fmt.Errorf("whisper-server.exe exited before becoming ready: %w", e.currentProcessError())
+			return e.startupFailure("whisper-server.exe exited before becoming ready", e.currentProcessError())
 		case <-ticker.C:
 		}
 	}
@@ -163,7 +209,20 @@ func (e *whisperASREngine) currentProcessError() error {
 	if e.processErr != nil {
 		return e.processErr
 	}
-	return fmt.Errorf("process stopped")
+	return fmt.Errorf("process exited successfully with exit code 0")
+}
+
+func (e *whisperASREngine) startupFailure(reason string, cause error) error {
+	details := []string{reason}
+	if cause != nil {
+		details = append(details, cause.Error())
+	}
+	if e.output != nil {
+		if output := strings.TrimSpace(e.output.String()); output != "" {
+			details = append(details, "server output: "+output)
+		}
+	}
+	return fmt.Errorf("%s", strings.Join(details, "; "))
 }
 
 func (e *whisperASREngine) processError() error {
