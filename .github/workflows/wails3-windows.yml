@@ -88,6 +88,21 @@ jobs:
           }
           Write-Host "CGo compiles the vendored upstream source: $sourceFiles"
 
+      - name: Verify Interception embeds only the driver installer (no DLL)
+        shell: powershell
+        run: |
+          $embeddedFiles = ./scripts/with-cgo.ps1 -Command "go list -f '{{join .EmbedFiles \"\n\"}}' ./backend"
+          if ($LASTEXITCODE -ne 0) {
+            throw "Could not inspect embedded backend assets."
+          }
+          if ($embeddedFiles -match '(?i)interception\.dll') {
+            throw "The backend still embeds interception.dll: $embeddedFiles"
+          }
+          if ($embeddedFiles -notmatch '(?i)install-interception\.exe' -or $embeddedFiles -notmatch '(?i)interception-version\.txt') {
+            throw "The embedded Interception driver installer or version marker is missing: $embeddedFiles"
+          }
+          Write-Host "Interception embeds only its driver installer and version marker; no interception.dll is bundled."
+
       - name: Install frontend dependencies
         run: bun install --frozen-lockfile
         working-directory: frontend
