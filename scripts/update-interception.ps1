@@ -220,7 +220,7 @@ try {
     $notice = [regex]::Replace($notice, $revisionPattern, ("Pinned release: " + $tag + "`nPinned revision: " + $commit))
 
     # All downloads, format checks, and pin calculations succeeded; now update the tracked files.
-    Update-RequiredText (Join-Path $sourceRoot "interception.c") ([System.IO.File]::ReadAllText($cPath))
+    Update-RequiredText (Join-Path $sourceRoot "interception_windows.c") ([System.IO.File]::ReadAllText($cPath))
     Update-RequiredText (Join-Path $sourceRoot "interception.h") ([System.IO.File]::ReadAllText($hPath))
     Update-RequiredText $runtimeScriptPath $runtimeScript
     Update-RequiredText $noticePath $notice

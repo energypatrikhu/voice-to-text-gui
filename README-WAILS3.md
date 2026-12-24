@@ -87,7 +87,7 @@ The cgo wrapper requires Visual Studio C++ Build Tools with the **C++ Clang tool
 
 ## Interception keyboard output
 
-The Interception output backend compiles the upstream `library/interception.c` and `library/interception.h` from the exact release commit recorded in `backend/resources/licenses/Interception-NOTICE.txt` into the executable using cgo. The Go layer creates an upstream `InterceptionContext`, selects a keyboard by hardware ID, and sends `InterceptionKeyStroke` structures through `interception_send()`; it does not issue Interception IOCTLs itself and does not load `interception.dll`. The app downloads and embeds only the matching command-line driver installer and version. The C API source, header, upstream notice, LGPL-3.0 text, and GPL-3.0 text are in `backend/native/interception` and `backend/resources/licenses`.
+The Interception output backend compiles the upstream `library/interception.c` (vendored locally as `backend/native/interception/interception_windows.c`) and `library/interception.h` from the exact release commit recorded in `backend/resources/licenses/Interception-NOTICE.txt` into the executable using cgo. The Go layer creates an upstream `InterceptionContext`, selects a keyboard by hardware ID, and sends `InterceptionKeyStroke` structures through `interception_send()`; it does not issue Interception IOCTLs itself and does not load `interception.dll`. The app downloads and embeds only the matching command-line driver installer and version. The C API source, header, upstream notice, LGPL-3.0 text, and GPL-3.0 text are in `backend/native/interception` and `backend/resources/licenses`.
 
 ## Speech engines and models
 

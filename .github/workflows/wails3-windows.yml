@@ -76,6 +76,18 @@ jobs:
       - name: Download Go dependencies
         run: go mod download
 
+      - name: Verify upstream Interception C source is selected by CGo
+        shell: powershell
+        run: |
+          $sourceFiles = ./scripts/with-cgo.ps1 -Command "go list -f '{{.CFiles}}' ./backend/native/interception"
+          if ($LASTEXITCODE -ne 0) {
+            throw "Could not inspect the Interception CGo package."
+          }
+          if ($sourceFiles -notmatch 'interception_windows\.c') {
+            throw "The upstream Interception C implementation was not selected by CGo: $sourceFiles"
+          }
+          Write-Host "CGo compiles the vendored upstream source: $sourceFiles"
+
       - name: Install frontend dependencies
         run: bun install --frozen-lockfile
         working-directory: frontend

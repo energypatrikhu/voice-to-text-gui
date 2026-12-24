@@ -2,7 +2,7 @@ Interception, copyright (c) 2008 Francisco Lopes.
 Source: https://github.com/oblitum/Interception
 Pinned revision: 39eecbbc46a52e0402f783b872ef62b0254a896a
 
-backend/native/interception/interception.c and interception.h are the
+backend/native/interception/interception_windows.c and interception.h are the
 unmodified upstream library sources from the pinned revision's library/
 directory. The C source is compiled into the Windows application with cgo
 and the INTERCEPTION_STATIC definition; no interception.dll is loaded.
@@ -21,7 +21,7 @@ included alongside this notice. The library is provided without warranty;
 see those license texts.
 
 Build and relinking:
-The Windows cgo build statically compiles interception.c using the
+The Windows cgo build statically compiles interception_windows.c using the
 INTERCEPTION_STATIC definition and links it into the Go executable. The
 required toolchain is Go 1.27.5 with Visual Studio C++ Build Tools, its
 MSVC-targeted Clang, LLD, and the Windows SDK. The task dev, test, and build
