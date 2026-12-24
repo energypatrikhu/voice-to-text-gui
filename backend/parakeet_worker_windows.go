@@ -7,6 +7,7 @@ import (
  "bufio"
  "bytes"
  "encoding/json"
+ _ "embed"
  "errors"
  "fmt"
  "io"
