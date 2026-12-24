@@ -23,9 +23,6 @@ import (
 	"unsafe"
 
 	"github.com/gen2brain/wasapi"
-	"github.com/moutend/go-hook/pkg/keyboard"
-	"github.com/moutend/go-hook/pkg/mouse"
-	"github.com/moutend/go-hook/pkg/types"
 	"github.com/rpdg/winput/hid"
 	"golang.org/x/sys/windows"
 )
@@ -109,12 +106,11 @@ type windowsPlatform struct {
 	ttsMu             sync.Mutex
 	interceptionActive bool
 	cancel            context.CancelFunc
-	keys             chan types.KeyboardEvent
-	mice             chan types.MouseEvent
+	keys             chan keyboardHookEvent
+	mice             chan mouseHookEvent
+	hooks            *windowsInputHooks
 	pressed          map[string]bool
 	active           bool
-	keyboardInstalled bool
-	mouseInstalled    bool
 	recording        *wasapi.Stream
 	audio            []float32
 	outputPrefix     string
@@ -135,36 +131,25 @@ func (p *windowsPlatform) Start() error {
 		return nil
 	}
 	p.active = true
-	p.keys = make(chan types.KeyboardEvent, 4096)
-	p.mice = make(chan types.MouseEvent, 1024)
+	p.keys = make(chan keyboardHookEvent, 4096)
+	p.mice = make(chan mouseHookEvent, 1024)
 	ctx, cancel := context.WithCancel(context.Background())
 	p.cancel = cancel
 	p.mu.Unlock()
 
-	if err := keyboard.Install(nil, p.keys); err != nil {
+	hooks, err := startWindowsInputHooks(p.keys, p.mice)
+	if err != nil {
+		cancel()
 		p.mu.Lock()
 		p.active = false
-		cancel()
+		p.cancel = nil
 		p.mu.Unlock()
-		return fmt.Errorf("install keyboard hook: %w", err)
+		return fmt.Errorf("install global keyboard/mouse hooks: %w", err)
 	}
-	p.mu.Lock()
-	p.keyboardInstalled = true
-	p.mu.Unlock()
 
-	if err := mouse.Install(nil, p.mice); err != nil {
-		_ = keyboard.Uninstall()
-		p.mu.Lock()
-		p.keyboardInstalled = false
-		p.active = false
-		cancel()
-		p.mu.Unlock()
-		return fmt.Errorf("install mouse hook: %w", err)
-	}
 	p.mu.Lock()
-	p.mouseInstalled = true
+	p.hooks = hooks
 	p.mu.Unlock()
-
 	go p.inputLoop(ctx)
 
 	if boolValue(nestedMap(p.service.configSnapshot(), "others")["useInterception"]) {
@@ -174,30 +159,26 @@ func (p *windowsPlatform) Start() error {
 			p.service.log("Interception keyboard backend initialized", "Info", false)
 		}
 	}
+	p.service.log("Global keyboard and mouse hooks installed", "Info", false)
 	return nil
 }
 
 func (p *windowsPlatform) Close() {
 	p.mu.Lock()
 	cancel := p.cancel
-	keyboardInstalled := p.keyboardInstalled
-	mouseInstalled := p.mouseInstalled
+	hooks := p.hooks
 	p.active = false
-	p.keyboardInstalled = false
-	p.mouseInstalled = false
+	p.hooks = nil
 	p.cancel = nil
 	p.mu.Unlock()
 
 	if cancel != nil {
 		cancel()
 	}
+	if hooks != nil {
+		hooks.Close()
+	}
 	p.stopRecording(true)
-	if keyboardInstalled {
-		_ = keyboard.Uninstall()
-	}
-	if mouseInstalled {
-		_ = mouse.Uninstall()
-	}
 	if err := p.SetInterception(false); err != nil {
 		p.service.log("Interception shutdown failed: "+err.Error(), "Warning", false)
 	}
@@ -296,9 +277,9 @@ func (p *windowsPlatform) inputLoop(ctx context.Context) {
 		case event := <-p.keys:
 			key := keyName(event.VKCode, event.ScanCode)
 			switch event.Message {
-			case types.WM_KEYDOWN, types.WM_SYSKEYDOWN:
+			case wmKeyDown, wmSysKeyDown:
 				p.handleInput(key, true, &wasMatched, &autoReleaseTimer)
-			case types.WM_KEYUP, types.WM_SYSKEYUP:
+			case wmKeyUp, wmSysKeyUp:
 				p.handleInput(key, false, &wasMatched, &autoReleaseTimer)
 			}
 		case event := <-p.mice:
@@ -457,21 +438,21 @@ func matchShortcut(input map[string]any, pressed map[string]bool) (bool, string)
 	return false, ""
 }
 
-func mouseKey(event types.MouseEvent) (string, bool, bool) {
+func mouseKey(event mouseHookEvent) (string, bool, bool) {
 	switch event.Message {
-	case types.WM_LBUTTONDOWN:
+	case 0x0201:
 		return "mouse1", true, true
-	case types.WM_LBUTTONUP:
+	case 0x0202:
 		return "mouse1", false, true
-	case types.WM_RBUTTONDOWN:
+	case 0x0204:
 		return "mouse2", true, true
-	case types.WM_RBUTTONUP:
+	case 0x0205:
 		return "mouse2", false, true
-	case types.Message(0x0207): // WM_MBUTTONDOWN
+	case 0x0207: // WM_MBUTTONDOWN
 		return "mouse3", true, true
-	case types.Message(0x0208): // WM_MBUTTONUP
+	case 0x0208: // WM_MBUTTONUP
 		return "mouse3", false, true
-	case types.Message(0x020B): // WM_XBUTTONDOWN
+	case 0x020B: // WM_XBUTTONDOWN
 		button := event.MouseData >> 16
 		if button == 1 {
 			return "mouse4", true, true
@@ -479,7 +460,7 @@ func mouseKey(event types.MouseEvent) (string, bool, bool) {
 		if button == 2 {
 			return "mouse5", true, true
 		}
-	case types.Message(0x020C): // WM_XBUTTONUP
+	case 0x020C: // WM_XBUTTONUP
 		button := event.MouseData >> 16
 		if button == 1 {
 			return "mouse4", false, true
@@ -1099,7 +1080,7 @@ func (p *windowsPlatform) ActiveWindowName() string {
 	return windows.UTF16ToString(buf)
 }
 
-func keyName(vk types.VKCode, scanCode uint32) string {
+func keyName(vk uint32, scanCode uint32) string {
 	switch uint32(vk) {
 	case vkControl, vkLControl, vkRControl:
 		return "ctrl"
@@ -1191,7 +1172,7 @@ func keyName(vk types.VKCode, scanCode uint32) string {
 	return fmt.Sprintf("unknown[%d]", vk)
 }
 
-func translatedKeyName(vk types.VKCode, scanCode uint32) string {
+func translatedKeyName(vk uint32, scanCode uint32) string {
 	hwnd, _, _ := procGetForegroundWindow.Call()
 	if hwnd == 0 {
 		return ""
