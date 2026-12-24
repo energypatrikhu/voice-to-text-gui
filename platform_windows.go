@@ -874,10 +874,6 @@ func (p *windowsPlatform) Speak(text string) error {
 	config := p.service.configSnapshot()
 	language := languageFromConfig(config)
 	root := filepath.Join(p.service.dataDir, "speech")
-	language := stringValue(nestedMap(config, "feedback")["language"])
-	if language == "" {
-		language = "hu"
-	}
 	progress := func(message string) {
 		p.service.log("Speech assets: "+message, "Info", true)
 	}
