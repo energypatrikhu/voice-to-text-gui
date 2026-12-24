@@ -219,13 +219,18 @@ func ensureWhisperAssetsWithRuntime(dataDir, language string, progress speechAss
 		modelName, modelURL, modelSHA = "ggml-large-v3-turbo-q5_0.bin", whisperEnglishURL, whisperEnglishSHA
 	}
 	model := filepath.Join(modelDir, modelName)
-	if !verifiedFile(model, modelSHA) {
+	if !verifiedSpeechModel(model, modelSHA) {
+		// An existing but invalid file has already failed one full hash pass;
+		// remove it so downloadSpeechAsset does not hash it a second time.
+		_ = os.Remove(model)
+		_ = os.Remove(model + ".verified")
 		if progress != nil {
 			progress("Downloading " + strings.ToUpper(language) + " speech recognition model (about 574 MB)")
 		}
 		if err := downloadSpeechAsset(modelURL, model, modelSHA, progress); err != nil {
 			return "", "", fmt.Errorf("download speech recognition model: %w", err)
 		}
+		cacheSpeechModelVerification(model, modelSHA)
 	}
 	return server, model, nil
 }
@@ -337,6 +342,35 @@ func verifiedFile(path, expectedSHA string) bool {
 		return false
 	}
 	return hex.EncodeToString(hash.Sum(nil)) == strings.ToLower(expectedSHA)
+}
+
+// verifiedSpeechModel avoids re-hashing a large model on every utterance.
+ // The SHA-256 is checked once, then the sidecar binds that verification to the
+ // exact file size and modification timestamp. Any file replacement/change
+ // causes a fresh full verification.
+func verifiedSpeechModel(path, expectedSHA string) bool {
+	info, err := os.Stat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
+		return false
+	}
+	marker := fmt.Sprintf("%s\n%d\n%d\n", expectedSHA, info.Size(), info.ModTime().UnixNano())
+	if data, err := os.ReadFile(path + ".verified"); err == nil && string(data) == marker {
+		return true
+	}
+	if !verifiedFile(path, expectedSHA) {
+		return false
+	}
+	cacheSpeechModelVerification(path, expectedSHA)
+	return true
+}
+
+func cacheSpeechModelVerification(path, expectedSHA string) {
+	info, err := os.Stat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return
+	}
+	marker := fmt.Sprintf("%s\n%d\n%d\n", expectedSHA, info.Size(), info.ModTime().UnixNano())
+	_ = os.WriteFile(path + ".verified", []byte(marker), 0o600)
 }
 
 func downloadSpeechAsset(url, destination, expectedSHA string, progress speechAssetProgress) error {
