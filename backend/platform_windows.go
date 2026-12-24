@@ -837,6 +837,15 @@ func sendUnicodeText(text string, delay time.Duration) error {
 // sendInterceptionStrokes mirrors node-hardware: press every stroke in the
 // sequence, then release every stroke in the same order. Modifier sequences
 // therefore keep Shift/AltGr held while the character key is pressed.
+// waitInterceptionSync mirrors node-hardware's waitSync implementation.
+// The legacy sender busy-waits when the inter-character delay is zero; using
+// time.Sleep here yields the OS thread and changes the no-animation cadence.
+func waitInterceptionSync(duration time.Duration) {
+	deadline := time.Now().Add(duration)
+	for time.Now().Before(deadline) {
+	}
+}
+
 func sendInterceptionStrokes(strokes []uint16, delayAfterPress, delayAfterRelease time.Duration) error {
 	if len(strokes) == 0 {
 		return nil
@@ -877,7 +886,9 @@ func sendInterceptionStrokes(strokes []uint16, delayAfterPress, delayAfterReleas
 	if delayAfterRelease > 0 {
 		time.Sleep(delayAfterRelease)
 	} else {
-		time.Sleep(time.Millisecond)
+		// node-hardware calls waitSync(1) after each character when animation
+		// is disabled; preserve its synchronous 1 ms busy-wait semantics.
+		waitInterceptionSync(time.Millisecond)
 	}
 	if releaseErr != nil {
 		return fmt.Errorf("Interception key-up failed: %w", releaseErr)
