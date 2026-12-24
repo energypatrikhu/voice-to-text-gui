@@ -169,6 +169,9 @@ func (p *windowsPlatform) ensureASREngine() error {
 	key := strings.Join([]string{library, model, tokens}, "|")
 	p.asrMu.Lock()
 	defer p.asrMu.Unlock()
+	if p.speechClosed.Load() {
+		return fmt.Errorf("speech runtime is shutting down")
+	}
 	if p.asrEngine != nil && p.asrModelKey == key {
 		return nil
 	}
