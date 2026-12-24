@@ -118,7 +118,7 @@ func newSherpaASREngine(libraryPath, encoderPath, decoderPath, joinerPath, token
 	greedyBytes := []byte("greedy_search\x00")
 	threads := max(1, min(4, runtime.NumCPU()/2))
 
-	nemotronTypeBytes := []byte("nemotron\\x00")
+	nemotronTypeBytes := []byte("nemotron\x00")
 
 	writeI32(0, sherpaASRSampleRate)       // feat_config.sample_rate
 	writeI32(4, 128)                      // feat_config.feature_dim (Nemotron requires 128)
@@ -145,6 +145,7 @@ func newSherpaASREngine(libraryPath, encoderPath, decoderPath, joinerPath, token
 	runtime.KeepAlive(cpuBytes)
 	runtime.KeepAlive(bpeBytes)
 	runtime.KeepAlive(greedyBytes)
+	runtime.KeepAlive(nemotronTypeBytes)
 	if engine.recognizer == 0 {
 		return nil, fmt.Errorf("Sherpa-ONNX could not initialize the Nemotron 3.5 recognizer; verify the runtime and model files")
 	}
@@ -249,8 +250,9 @@ func mergeSherpaChunks(chunks []string) string {
 		for n := limit; n > 0; n-- {
 			match := true
 			for i := 0; i < n; i++ {
-				left := strings.Trim(strings.ToLower(words[len(words)-n+i]), ".,!?;:\\"'()[]{}")
-				right := strings.Trim(strings.ToLower(next[i]), ".,!?;:\\"'()[]{}")
+				trimChars := ".,!?;:" + "'" + "()[]{}"
+				left := strings.Trim(strings.ToLower(words[len(words)-n+i]), trimChars)
+				right := strings.Trim(strings.ToLower(next[i]), trimChars)
 				if left != right {
 					match = false
 					break
