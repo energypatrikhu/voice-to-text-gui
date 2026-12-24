@@ -578,7 +578,7 @@ func (p *windowsPlatform) transcribe(audio []float32, prefix string) {
 		lang = "hu-hu"
 	}
 	progress := func(message string) {
-		p.service.log("Speech assets: "+message, "Info", true)
+		p.service.log("Speech assets: "+message, "Info", false)
 	}
 	bin, model, err := ensureWhisperAssets(p.service.dataDir, lang, progress)
 	if err != nil {
