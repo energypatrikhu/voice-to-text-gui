@@ -2,8 +2,10 @@ version: "3"
 
 tasks:
   dev:
-    desc: Start the Wails 3 application
+    desc: Start the Wails 3 application without forcing UAC elevation
+    deps: [icons]
     cmds:
+      - wails3 generate syso -arch amd64 -icon build/windows/icon.ico -manifest build/windows/wails-dev.manifest -out backend/wails_windows_amd64.syso
       - wails3 dev -config ./build/config.yml -port 9245
 
   install:

@@ -6,7 +6,7 @@ A native Windows desktop application built with Wails 3, Go, and Svelte 5.
 
 - `backend/` — Wails entry point, Go service, Windows input/audio integration, speech asset provisioning, tests, and embedded runtime resources.
 - `frontend/` — SvelteKit application, components, routes, stores, static assets, and Bun/Vite tooling.
-- `build/` — Wails configuration, application icon, and Windows manifest.
+- `build/` — Wails configuration, application icon, and Windows manifests.
 - `go.mod` / `go.sum` — Go module definition at the repository root.
 
 The frontend build is emitted to `backend/frontend/dist`, where the Wails entry point embeds it. Bundled native resources and translations live in `backend/resources`.
@@ -14,7 +14,7 @@ The frontend build is emitted to `backend/frontend/dist`, where the Wails entry 
 ## Requirements
 
 - Windows 10/11 x64
-- Administrator approval at startup
+- Administrator approval for the packaged application (required by the configured Interception driver integration)
 - Go 1.26+
 - Wails 3.1.0 CLI
 - Bun
@@ -29,10 +29,20 @@ go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
 Push-Location frontend
 bun install
 Pop-Location
-wails3 dev -config ./build/config.yml -port 9245
+task dev
 ```
 
+The `task dev` command generates a development resource file using `build/windows/wails-dev.manifest` (`asInvoker`) before starting Wails. This prevents Windows error 740 when Wails invokes `go run ./backend`. It does not change the release manifest. To test Interception from development mode, start the terminal itself elevated.
+
 The Wails development configuration runs frontend commands with `frontend/` as the working directory, builds static assets into `backend/frontend/dist`, and runs the Go application from the repository root.
+
+To run Wails dev without Task, first generate the icon and the development resource file:
+
+```powershell
+wails3 generate icons -input build/appicon.png -windowsfilename build/windows/icon.ico -macfilename ""
+wails3 generate syso -arch amd64 -icon build/windows/icon.ico -manifest build/windows/wails-dev.manifest -out backend/wails_windows_amd64.syso
+wails3 dev -config ./build/config.yml -port 9245
+```
 
 ## Build
 
@@ -49,7 +59,9 @@ New-Item -ItemType Directory -Force bin | Out-Null
 go build -tags production -trimpath -buildvcs=false -ldflags="-w -s -H windowsgui" -o bin/voice-to-text.exe ./backend
 ```
 
-Or run `task install` once, followed by `task build` on Windows. 
+The packaged executable uses `build/windows/wails.exe.manifest` (`requireAdministrator`). The dev task replaces the generated resource file with the non-elevating dev manifest; running `task build` regenerates it with the release manifest.
+
+Or run `task install` once, followed by `task build` on Windows.
 
 Frontend checks:
 
@@ -73,14 +85,13 @@ The Interception driver itself is a separate Windows kernel driver and must alre
 
 ## Speech engines and models
 
-Speech recognition and synthesis are provisioned automatically. The application downloads the multilingual Omnilingual recognition model and the configured feedback voice into `%APPDATA%\\voice-to-text\\speech\\`. The Sherpa-ONNX recognizer and model remain loaded for the lifetime of the app, avoiding a cold model load on every recording. Recognition is offline and non-streaming: audio is decoded after the recording ends, in 30-second chunks with a short overlap for longer recordings. Speech synthesis uses the same Sherpa-ONNX runtime with the selected Piper voice.
+Speech recognition and synthesis are provisioned automatically. The application downloads the multilingual Omnilingual recognition model and the configured feedback voice into `%APPDATA%\voice-to-text\speech\`. The Sherpa-ONNX recognizer and model remain loaded for the lifetime of the app, avoiding a cold model load on every recording. Recognition is offline and non-streaming: audio is decoded after the recording ends, in 30-second chunks with a short overlap for longer recordings. Speech synthesis uses the same Sherpa-ONNX runtime with the selected Piper voice.
 
 - **Recognition:** Sherpa-ONNX Omnilingual ASR CTC 300M INT8 (~279 MiB compressed; ~348 MB extracted), supporting 1,600+ languages including Hungarian and English. It runs locally through the Sherpa-ONNX C API using CPU inference, so it works without a dedicated GPU or CUDA installation.
 - **Speech synthesis:** Sherpa-ONNX v1.13.8 shared Windows runtime (C API) plus the selected Piper voice. Hungarian uses Berta medium; English uses LibriTTS-R medium.
 - The CTC model handles multilingual audio without a per-utterance language hint; it supports Hungarian and English among its 1,600+ languages.
 - Downloads are SHA-256 verified, report progress in the application log, and are cached for later launches. The selected model is loaded once and kept resident.
 - The compressed model download is approximately 279 MiB; allow additional space for extraction and RAM for the resident ONNX model. First launch requires internet access to download the model. Once cached, transcription runs entirely locally without network access.
-
 
 ## Current scope
 
