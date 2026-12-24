@@ -511,13 +511,18 @@
         "name": "Show pressed buttons",
         "description": "Show currently active buttons"
       },
-      "useInterception": {
-        "name": "Use Interception",
-        "description": "Use Interception for keyboard and mouse input, for this you need to install the Interception driver from https://github.com/oblitum/Interception/releases/latest"
-      },
-      "useVirtualHID": {
-        "name": "Use Virtual HID keyboard",
-        "description": "Send key transitions through a virtual HID keyboard. Requires the official libvirtualhid Windows driver package and an activated machine license. Unsupported characters are rejected; this mode never falls back to SendInput."
+      "keyboardBackend": {
+        "name": "Keyboard output backend",
+        "description": "Choose how recognized text is sent to the active application.",
+        "winapi": "Windows API",
+        "interception": "Interception",
+        "virtualHID": "Virtual HID keyboard",
+        "installDriver": "Install driver",
+        "installing": "Installing driver…",
+        "installed": "Driver package detected.",
+        "notInstalled": "Required driver package is not installed.",
+        "virtualHIDLicense": "Virtual HID also requires a separately activated machine license. After installation, open Virtual HID Control to activate this machine.",
+        "restartNote": "Restart Windows if the installer requests it. Interception may not become available until after a restart."
       }
     }
   }
