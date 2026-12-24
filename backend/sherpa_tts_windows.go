@@ -61,7 +61,15 @@ type sherpaTTSEngine struct {
 }
 
 func newSherpaTTSEngine(libraryPath, modelPath, tokensPath, dataDir string) (_ *sherpaTTSEngine, err error) {
-	library, err := windows.LoadLibraryEx(libraryPath, 0, 0x00000100) // LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR
+	const (
+		loadLibrarySearchDLLLoadDir   = 0x00000100
+		loadLibrarySearchDefaultDirs  = 0x00001000
+	)
+	library, err := windows.LoadLibraryEx(
+		libraryPath,
+		0,
+		loadLibrarySearchDLLLoadDir|loadLibrarySearchDefaultDirs,
+	)
 	if err != nil {
 		return nil, fmt.Errorf("load Sherpa-ONNX C API (%s): %w", libraryPath, err)
 	}

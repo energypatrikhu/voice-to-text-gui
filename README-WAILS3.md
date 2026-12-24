@@ -43,7 +43,7 @@ Push-Location frontend
 bun install
 bun run build:frontend
 Pop-Location
-wails3 generate icons -input build/appicon.png -windowsfilename build/windows/icon.ico
+wails3 generate icons -input build/appicon.png -windowsfilename build/windows/icon.ico -macfilename ""
 wails3 generate syso -arch amd64 -icon build/windows/icon.ico -manifest build/windows/wails.exe.manifest -out backend/wails_windows_amd64.syso
 New-Item -ItemType Directory -Force bin | Out-Null
 go build -tags production -trimpath -buildvcs=false -ldflags="-w -s -H windowsgui" -o bin/voice-to-text.exe ./backend
