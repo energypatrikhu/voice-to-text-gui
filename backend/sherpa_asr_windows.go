@@ -95,8 +95,8 @@ func newSherpaASREngine(libraryPath, encoderPath, decoderPath, joinerPath, token
 
 	// Sherpa-ONNX v1.13.8 C ABI on Windows x64. These offsets are for
 	// SherpaOnnxOnlineRecognizerConfig, from c-api.h. The struct is
-	// zero-initialized; only the transducer, CPU provider, BPE unit,
-	// greedy decoder and endpoint rules are populated.
+	// zero-initialized; only the transducer, CPU provider, explicit Nemotron
+	// model type, BPE unit, greedy decoder and endpoint rules are populated.
 	storage := new([40]uintptr) // 320 bytes; C struct is smaller.
 	base := unsafe.Pointer(&storage[0])
 	writeI32 := func(offset uintptr, value int32) {
@@ -118,16 +118,19 @@ func newSherpaASREngine(libraryPath, encoderPath, decoderPath, joinerPath, token
 	greedyBytes := []byte("greedy_search\x00")
 	threads := max(1, min(4, runtime.NumCPU()/2))
 
-	writeI32(0, sherpaASRSampleRate)  // feat_config.sample_rate
-	writeI32(4, 80)                  // feat_config.feature_dim
-	writePtr(8, &encoderBytes[0])    // model_config.transducer.encoder
-	writePtr(16, &decoderBytes[0])   // model_config.transducer.decoder
-	writePtr(24, &joinerBytes[0])    // model_config.transducer.joiner
-	writePtr(56, &tokensBytes[0])    // model_config.tokens
-	writeI32(64, int32(threads))     // model_config.num_threads
-	writePtr(72, &cpuBytes[0])       // model_config.provider
-	writePtr(96, &bpeBytes[0])       // model_config.modeling_unit
-	writePtr(144, &greedyBytes[0])   // decoding_method
+	nemotronTypeBytes := []byte("nemotron\\x00")
+
+	writeI32(0, sherpaASRSampleRate)       // feat_config.sample_rate
+	writeI32(4, 128)                      // feat_config.feature_dim (Nemotron requires 128)
+	writePtr(8, &encoderBytes[0])         // model_config.transducer.encoder
+	writePtr(16, &decoderBytes[0])        // model_config.transducer.decoder
+	writePtr(24, &joinerBytes[0])         // model_config.transducer.joiner
+	writePtr(56, &tokensBytes[0])         // model_config.tokens
+	writeI32(64, int32(threads))          // model_config.num_threads
+	writePtr(72, &cpuBytes[0])            // model_config.provider
+	writePtr(88, &nemotronTypeBytes[0])  // model_config.model_type
+	writePtr(96, &bpeBytes[0])            // model_config.modeling_unit
+	writePtr(144, &greedyBytes[0])        // decoding_method
 	writeI32(156, 1)                 // enable_endpoint
 	writeF32(160, 2.4)               // rule1_min_trailing_silence
 	writeF32(164, 1.2)               // rule2_min_trailing_silence
