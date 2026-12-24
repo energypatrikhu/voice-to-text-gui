@@ -20,7 +20,7 @@ The frontend build is emitted to backend/frontend/dist, where the Wails entry po
 - Bun
 - Microsoft WebView2 Runtime
 
-The native runtime cache is populated on demand from pinned, checksum-verified prebuilt Windows x64 releases. No C++ compiler, CMake, Ninja, Git, Visual Studio Build Tools, or Vulkan SDK is needed to develop or build this application. Vulkan acceleration requires a supported GPU driver; the prebuilt package also includes runtime-dispatched CPU backends. The x64 Microsoft Visual C++ 2015–2022 Redistributable is required by the prebuilt Whisper binaries.
+The native runtime cache is populated on demand from the latest published stable prebuilt Windows x64 releases by default. Every run checks GitHub Releases and refreshes the ignored cache only when the selected release changes. No C++ compiler, CMake, Ninja, Git, Visual Studio Build Tools, or Vulkan SDK is needed. Vulkan acceleration requires a supported GPU driver; the prebuilt package also includes runtime-dispatched CPU backends. The x64 Microsoft Visual C++ 2015–2022 Redistributable is required by the prebuilt Whisper binaries.
 
 ## Development
 
@@ -32,9 +32,22 @@ From the repository root:
     Pop-Location
     task dev
 
-The Wails development configuration runs scripts/prepare-native-runtime.ps1 before starting the Go process. This makes direct wails3 dev launches work as well as task dev. The script downloads the official Interception 1.0.1 x64 DLL and the prebuilt whisper.cpp v1.9.6 Windows x64 Vulkan package, verifies their SHA-256 digests, and stores both in the ignored backend/cache/native/windows/amd64 directory. Go embeds the cached files into the application at compile time.
+The Wails development configuration runs scripts/prepare-native-runtime.ps1 before starting the Go process. This makes direct wails3 dev launches work as well as task dev. The script resolves the latest published stable Interception and whisper.cpp Windows x64 Vulkan releases from GitHub, verifies release checksums, and caches the selected archives and embedded files under the ignored backend/cache/native/windows/amd64 directory. The Interception DLL and matching driver installer are taken from the same release. Go embeds the cached assets and their resolved version identifiers into the application at compile time.
 
-Whisper runtime preparation only downloads the published prebuilt archive; it does not compile whisper.cpp or install the Vulkan SDK. The archive checksum is pinned in scripts/prepare-native-runtime.ps1, and the download is repeated only when the cached archive is missing or fails verification.
+**Latest is the default.** The script queries GitHub on every preparation run and reuses a local archive only when its checksum still matches the selected release. You can pin either release without editing files:
+
+    $env:WHISPER_VERSION = "v1.9.5"
+    $env:INTERCEPTION_VERSION = "v1.0.1"
+    task dev
+
+Use `latest` to return to the newest published stable release, or pass exact versions directly to the script:
+
+    powershell -NoProfile -ExecutionPolicy Bypass -File scripts/prepare-native-runtime.ps1 -WhisperVersion latest -InterceptionVersion latest
+    powershell -NoProfile -ExecutionPolicy Bypass -File scripts/prepare-native-runtime.ps1 -WhisperVersion v1.9.5 -InterceptionVersion v1.0.1
+
+The Interception v1.0.1 release does not publish a checksum alongside its archive, so its known SHA-256 is kept as a verification fallback. If a future Interception release does not publish a GitHub asset digest or SHA256SUMS.txt, supply its verified archive digest using `$env:INTERCEPTION_SHA256` or `-InterceptionSha256`; the script fails closed instead of downloading an unverified archive. Whisper releases publish a release asset digest or checksum file.
+
+Sherpa-ONNX TTS remains pinned to v1.13.8 because newer 2.x releases changed the Piper VITS espeak-ng data_dir path used by the current voice integration.
 
 The task dev command generates a development resource file using build/windows/wails-dev.manifest (asInvoker) before starting Wails. This prevents Windows error 740 when Wails invokes go run ./backend. It does not change the release manifest. To test Interception from development mode, start the terminal elevated.
 
@@ -65,7 +78,7 @@ Go tests:
 
 ## Interception keyboard output
 
-The Interception 1.0.1 x64 user-mode DLL is fetched from the official upstream release during development/release preparation, SHA-256 verified, and embedded into the application. When Interception is enabled, the application extracts its embedded copy to the per-user runtime directory because the native API loads the DLL from a filesystem path.
+The selected Interception x64 user-mode DLL and matching command-line driver installer are fetched from the official upstream release during development/release preparation, SHA-256 verified as part of the release archive, and embedded into the application. The selected release version is embedded too, so the app never combines a DLL from one version with an installer from another. When Interception is enabled, the application extracts its embedded DLL to the per-user runtime directory because the native API loads the DLL from a filesystem path.
 
 The Interception kernel driver is separate and must be installed in Windows. The application can download and launch the upstream driver installer when requested; embedding the user-mode DLL does not install or replace the kernel driver. The required LGPL-3.0 license notice remains in backend/resources/licenses/Interception-LGPL-3.0.txt.
 
@@ -73,7 +86,7 @@ The Interception kernel driver is separate and must be installed in Windows. The
 
 Speech recognition and synthesis assets are provisioned automatically. Models and Sherpa-ONNX runtime files are downloaded into the user's application data directory on first use; they are not stored in the repository.
 
-- **Recognition:** whisper.cpp v1.9.6 using the Hungarian fine-tuned Whisper Large-v3 Turbo Q5_0 GGML model. The model is downloaded and SHA-256 verified on first use.
+- **Recognition:** the selected prebuilt whisper.cpp Windows Vulkan release (latest stable by default) using the Hungarian fine-tuned Whisper Large-v3 Turbo Q5_0 GGML model. The model is downloaded and SHA-256 verified on first use.
 - **GPU acceleration:** the prebuilt Windows runtime includes the GGML Vulkan backend and runtime-dispatched CPU backend variants. Vulkan works with supported NVIDIA, AMD, and Intel GPU drivers; if no Vulkan device is available, GGML can use its CPU backend. No Vulkan SDK is needed on the target machine.
 - **Recognition mode:** audio is captured as mono 16 kHz float32 and decoded locally after push-to-talk recording ends. The model stays loaded between recordings. Transcription is not streamed while the user is speaking.
 - **Recognition language:** Hungarian, matching the fine-tuned model.

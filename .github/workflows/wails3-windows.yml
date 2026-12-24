@@ -67,6 +67,10 @@ jobs:
         shell: pwsh
         run: ./scripts/prepare-native-runtime.ps1
 
+      - name: Verify exact release pin selectors (PowerShell 7)
+        shell: pwsh
+        run: ./scripts/prepare-native-runtime.ps1 -WhisperVersion v1.9.6 -InterceptionVersion v1.0.1
+
       - name: Download Go dependencies
         run: go mod download
 

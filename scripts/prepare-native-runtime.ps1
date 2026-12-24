@@ -1,18 +1,43 @@
+param(
+    [string] $WhisperVersion,
+    [string] $InterceptionVersion,
+    [string] $InterceptionSha256
+)
+
 $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $cacheRoot = Join-Path $repoRoot "backend/cache/native/windows/amd64"
+
+$interceptionArchivePath = Join-Path $cacheRoot "interception-runtime.zip"
+$interceptionVersionPath = Join-Path $cacheRoot "interception-version.txt"
 $interceptionPath = Join-Path $cacheRoot "interception.dll"
+$interceptionInstallerPath = Join-Path $cacheRoot "install-interception.exe"
+
 $whisperArchivePath = Join-Path $cacheRoot "whisper-runtime.zip"
+$whisperVersionPath = Join-Path $cacheRoot "whisper-runtime-version.txt"
 
-$interceptionArchiveUrl = "https://github.com/oblitum/Interception/releases/download/v1.0.1/Interception.zip"
-$interceptionArchiveSha256 = "AD038963D6413055765128B0B931F6E765147C9916DBA79E65D872B261F9AF10"
-$interceptionDllSha256 = "AB88164C11B1B48488772D4C3BFAA4509D5B0AE9DBC5A691DC4F96F0260443C8"
+$interceptionKnownArchiveHashes = @{
+    "v1.0.1" = "AD038963D6413055765128B0B931F6E765147C9916DBA79E65D872B261F9AF10"
+}
+$utf8NoBom = New-Object System.Text.UTF8Encoding -ArgumentList $false
 
-$whisperRuntimeVersion = "whisper.cpp-v1.9.6-vulkan-win-x64"
-$whisperArchiveUrl = "https://github.com/li-ruijie/whisper-cpp-win-vulkan/releases/download/v1.9.6/whisper-bin-win-vulkan-x64.zip"
-$whisperArchiveSha256 = "381ca61dfc5835c9dc8414caf38795120954c6fb3207f7436cd66d932efb5ddb"
+function Resolve-VersionSelector([string] $Value, [string] $EnvironmentValue) {
+    if (-not [string]::IsNullOrWhiteSpace($Value)) {
+        return $Value.Trim()
+    }
+    if (-not [string]::IsNullOrWhiteSpace($EnvironmentValue)) {
+        return $EnvironmentValue.Trim()
+    }
+    return "latest"
+}
+
+$WhisperVersion = Resolve-VersionSelector $WhisperVersion $env:WHISPER_VERSION
+$InterceptionVersion = Resolve-VersionSelector $InterceptionVersion $env:INTERCEPTION_VERSION
+if ([string]::IsNullOrWhiteSpace($InterceptionSha256)) {
+    $InterceptionSha256 = $env:INTERCEPTION_SHA256
+}
 
 function Get-Sha256([string] $Path) {
     $algorithm = [System.Security.Cryptography.SHA256]::Create()
@@ -30,82 +55,240 @@ function Get-Sha256([string] $Path) {
     }
 }
 
-function Ensure-InterceptionDLL {
-    if ((Test-Path -LiteralPath $interceptionPath -PathType Leaf) -and
-        (Get-Sha256 $interceptionPath) -eq $interceptionDllSha256.ToLowerInvariant()) {
-        Write-Host "Using cached Interception 1.0.1 x64 DLL."
+function Get-GitHubRelease([string] $Owner, [string] $Repository, [string] $Version) {
+    $baseUrl = "https://api.github.com/repos/$Owner/$Repository/releases"
+    if ($Version -eq "latest") {
+        $uri = "$baseUrl/latest"
+    }
+    else {
+        $tag = $Version
+        if (-not $tag.StartsWith("v", [System.StringComparison]::OrdinalIgnoreCase)) {
+            $tag = "v$tag"
+        }
+        $uri = "$baseUrl/tags/$([uri]::EscapeDataString($tag))"
+    }
+
+    $headers = @{
+        Accept = "application/vnd.github+json"
+        "X-GitHub-Api-Version" = "2022-11-28"
+        "User-Agent" = "voice-to-text-gui-runtime-preparer"
+    }
+
+    try {
+        $release = Invoke-RestMethod -Method Get -Uri $uri -Headers $headers -UseBasicParsing -TimeoutSec 30
+    }
+    catch {
+        throw "Could not resolve $Owner/$Repository release '$Version' from GitHub: $($_.Exception.Message)"
+    }
+
+    if ($release.draft -or $release.prerelease) {
+        throw "Release $Owner/$Repository@$($release.tag_name) is a draft or prerelease; only published stable releases are accepted."
+    }
+    if ([string]::IsNullOrWhiteSpace($release.tag_name)) {
+        throw "GitHub returned a release without a tag for $Owner/$Repository."
+    }
+
+    return $release
+}
+
+function Get-ReleaseAsset($Release, [string] $Name) {
+    $assetMatches = @($Release.assets | Where-Object { $_.name -eq $Name })
+    if ($assetMatches.Count -ne 1) {
+        throw "Release $($Release.tag_name) must contain exactly one '$Name' asset; found $($assetMatches.Count)."
+    }
+    if ([string]::IsNullOrWhiteSpace($assetMatches[0].browser_download_url)) {
+        throw "Release asset '$Name' has no browser download URL."
+    }
+    return $assetMatches[0]
+}
+
+function Get-ReleaseAssetSha256($Release, $Asset, [string] $Override, [string] $Fallback) {
+    if (-not [string]::IsNullOrWhiteSpace($Override)) {
+        if ($Override -notmatch '^[0-9a-fA-F]{64}$') {
+            throw "A SHA-256 override must contain exactly 64 hexadecimal characters."
+        }
+        return $Override.ToLowerInvariant()
+    }
+
+    $digestProperty = $Asset.PSObject.Properties["digest"]
+    if ($null -ne $digestProperty -and $digestProperty.Value -match '^sha256:([0-9a-fA-F]{64})$') {
+        return $Matches[1].ToLowerInvariant()
+    }
+
+    $checksumAssets = @($Release.assets | Where-Object { $_.name -eq "SHA256SUMS.txt" })
+    if ($checksumAssets.Count -eq 1) {
+        $checksumPath = Join-Path $cacheRoot ("checksums-" + [guid]::NewGuid().ToString("N") + ".txt")
+        try {
+            Invoke-WebRequest -Uri $checksumAssets[0].browser_download_url -OutFile $checksumPath -UseBasicParsing
+            $checksums = Get-Content -LiteralPath $checksumPath -Raw
+            $assetNamePattern = [regex]::Escape($Asset.name)
+            $match = [regex]::Match($checksums, "(?im)^\s*([0-9a-f]{64})\s+\*?$assetNamePattern\s*$")
+            if ($match.Success) {
+                return $match.Groups[1].Value.ToLowerInvariant()
+            }
+        }
+        finally {
+            Remove-Item -LiteralPath $checksumPath -Force -ErrorAction SilentlyContinue
+        }
+    }
+
+    if (-not [string]::IsNullOrWhiteSpace($Fallback)) {
+        return $Fallback.ToLowerInvariant()
+    }
+
+    throw "GitHub did not publish a SHA-256 digest or checksum entry for '$($Asset.name)' in release $($Release.tag_name). Supply an explicit checksum to use this release."
+}
+
+function Download-VerifiedAsset($Asset, [string] $Destination, [string] $ExpectedSha256) {
+    if ((Test-Path -LiteralPath $Destination -PathType Leaf) -and
+        (Get-Sha256 $Destination) -eq $ExpectedSha256) {
         return
     }
 
-    $downloadPath = Join-Path $cacheRoot "interception-1.0.1.download.zip"
-    $extractPath = Join-Path $cacheRoot "interception-1.0.1.extract"
-    $temporaryDLL = $interceptionPath + ".tmp"
-
+    $temporary = $Destination + ".download"
     try {
-        Write-Host "Downloading the official Interception 1.0.1 release..."
-        Invoke-WebRequest -Uri $interceptionArchiveUrl -OutFile $downloadPath -UseBasicParsing
-        if ((Get-Sha256 $downloadPath) -ne $interceptionArchiveSha256.ToLowerInvariant()) {
-            throw "The downloaded Interception release archive failed SHA-256 verification."
+        Write-Host "Downloading $($Asset.name)..."
+        Invoke-WebRequest -Uri $Asset.browser_download_url -OutFile $temporary -UseBasicParsing
+        $actual = Get-Sha256 $temporary
+        if ($actual -ne $ExpectedSha256) {
+            throw "SHA-256 verification failed for $($Asset.name): got $actual, expected $ExpectedSha256."
         }
-
-        if (Test-Path -LiteralPath $extractPath) {
-            Remove-Item -LiteralPath $extractPath -Recurse -Force
-        }
-        New-Item -ItemType Directory -Force -Path $extractPath | Out-Null
-        Add-Type -AssemblyName System.IO.Compression.FileSystem
-        [System.IO.Compression.ZipFile]::ExtractToDirectory($downloadPath, $extractPath)
-
-        $dllCandidates = @(
-            Get-ChildItem -LiteralPath $extractPath -Filter "interception.dll" -File -Recurse |
-                Where-Object { $_.Directory.Name -in @("x64", "amd64") }
-        )
-        if ($dllCandidates.Count -ne 1) {
-            throw "Expected exactly one x64 Interception DLL in the official release; found $($dllCandidates.Count)."
-        }
-        if ((Get-Sha256 $dllCandidates[0].FullName) -ne $interceptionDllSha256.ToLowerInvariant()) {
-            throw "The extracted Interception DLL failed SHA-256 verification."
-        }
-
-        Copy-Item -LiteralPath $dllCandidates[0].FullName -Destination $temporaryDLL -Force
-        Move-Item -LiteralPath $temporaryDLL -Destination $interceptionPath -Force
-        Write-Host "Cached verified Interception DLL."
+        Move-Item -LiteralPath $temporary -Destination $Destination -Force
     }
     finally {
-        Remove-Item -LiteralPath $downloadPath -Force -ErrorAction SilentlyContinue
-        Remove-Item -LiteralPath $extractPath -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $temporary -Force -ErrorAction SilentlyContinue
+    }
+}
+
+function Copy-ZipEntryToFile($Entry, [string] $Destination) {
+    $input = $null
+    $output = $null
+    try {
+        $input = $Entry.Open()
+        $output = [System.IO.File]::Open(
+            $Destination,
+            [System.IO.FileMode]::Create,
+            [System.IO.FileAccess]::Write,
+            [System.IO.FileShare]::None
+        )
+        $input.CopyTo($output)
+    }
+    finally {
+        if ($null -ne $output) {
+            $output.Dispose()
+        }
+        if ($null -ne $input) {
+            $input.Dispose()
+        }
+    }
+}
+
+function Ensure-InterceptionAssets {
+    $release = Get-GitHubRelease "oblitum" "Interception" $InterceptionVersion
+    $asset = Get-ReleaseAsset $release "Interception.zip"
+    $fallbackHash = $null
+    if ($interceptionKnownArchiveHashes.ContainsKey($release.tag_name)) {
+        $fallbackHash = $interceptionKnownArchiveHashes[$release.tag_name]
+    }
+    $expectedHash = Get-ReleaseAssetSha256 $release $asset $InterceptionSha256 $fallbackHash
+    $version = "oblitum/Interception@$($release.tag_name)"
+
+    Download-VerifiedAsset $asset $interceptionArchivePath $expectedHash
+
+    Add-Type -AssemblyName System.IO.Compression
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $archive = [System.IO.Compression.ZipFile]::OpenRead($interceptionArchivePath)
+    $temporaryDLL = $interceptionPath + ".tmp"
+    $temporaryInstaller = $interceptionInstallerPath + ".tmp"
+    try {
+        $dllEntries = @(
+            $archive.Entries | Where-Object {
+                $_.FullName.Replace("\", "/") -match '(?i)(^|/)(x64|amd64)/interception\.dll$'
+            }
+        )
+        if ($dllEntries.Count -ne 1) {
+            throw "Interception $($release.tag_name) must contain exactly one x64 interception.dll; found $($dllEntries.Count)."
+        }
+
+        $installerEntryName = "command line installer/install-interception.exe"
+        $installerEntries = @(
+            $archive.Entries | Where-Object {
+                $_.FullName.Replace("\", "/").TrimStart("./") -ieq $installerEntryName
+            }
+        )
+        if ($installerEntries.Count -ne 1 -or $installerEntries[0].Length -le 0 -or $installerEntries[0].Length -gt 8MB) {
+            throw "Interception $($release.tag_name) does not contain a valid '$installerEntryName' entry."
+        }
+
+        Copy-ZipEntryToFile $dllEntries[0] $temporaryDLL
+        Copy-ZipEntryToFile $installerEntries[0] $temporaryInstaller
+        Move-Item -LiteralPath $temporaryDLL -Destination $interceptionPath -Force
+        Move-Item -LiteralPath $temporaryInstaller -Destination $interceptionInstallerPath -Force
+        [System.IO.File]::WriteAllText($interceptionVersionPath, $version, $utf8NoBom)
+        Write-Host "Cached verified Interception $($release.tag_name) DLL and matching driver installer."
+    }
+    finally {
+        $archive.Dispose()
         Remove-Item -LiteralPath $temporaryDLL -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $temporaryInstaller -Force -ErrorAction SilentlyContinue
+    }
+}
+
+function Test-WhisperRuntimeArchive([string] $Path) {
+    Add-Type -AssemblyName System.IO.Compression
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $archive = [System.IO.Compression.ZipFile]::OpenRead($Path)
+    try {
+        $names = @($archive.Entries | ForEach-Object { [System.IO.Path]::GetFileName($_.FullName) })
+        $required = @(
+            "whisper-server.exe",
+            "whisper.dll",
+            "ggml.dll",
+            "ggml-base.dll",
+            "ggml-vulkan.dll",
+            "SDL2.dll",
+            "LICENSE",
+            "LICENSE-SDL2.txt"
+        )
+        $missing = @($required | Where-Object { $names -notcontains $_ })
+        if ($missing.Count -gt 0) {
+            throw "The prebuilt Whisper archive is missing required files: $($missing -join ', ')."
+        }
+        if (-not ($names | Where-Object { $_ -match '^ggml-cpu-.+\.dll$' })) {
+            throw "The prebuilt Whisper archive has no runtime-dispatched ggml-cpu-*.dll backend."
+        }
+    }
+    finally {
+        $archive.Dispose()
     }
 }
 
 function Ensure-WhisperRuntime {
-    if ((Test-Path -LiteralPath $whisperArchivePath -PathType Leaf) -and
-        (Get-Sha256 $whisperArchivePath) -eq $whisperArchiveSha256.ToLowerInvariant()) {
-        Write-Host "Using cached prebuilt $whisperRuntimeVersion runtime."
-        return
-    }
+    $release = Get-GitHubRelease "li-ruijie" "whisper-cpp-win-vulkan" $WhisperVersion
+    $asset = Get-ReleaseAsset $release "whisper-bin-win-vulkan-x64.zip"
+    $expectedHash = Get-ReleaseAssetSha256 $release $asset "" ""
+    $version = "li-ruijie/whisper-cpp-win-vulkan@$($release.tag_name)"
 
-    $downloadPath = $whisperArchivePath + ".download"
-    try {
-        Write-Host "Downloading prebuilt whisper.cpp 1.9.6 Windows x64 Vulkan runtime..."
-        Invoke-WebRequest -Uri $whisperArchiveUrl -OutFile $downloadPath -UseBasicParsing
-        if ((Get-Sha256 $downloadPath) -ne $whisperArchiveSha256.ToLowerInvariant()) {
-            throw "The downloaded Whisper runtime failed SHA-256 verification."
-        }
-        Move-Item -LiteralPath $downloadPath -Destination $whisperArchivePath -Force
-        Write-Host "Cached verified prebuilt whisper.cpp runtime."
-    }
-    finally {
-        Remove-Item -LiteralPath $downloadPath -Force -ErrorAction SilentlyContinue
-    }
+    Download-VerifiedAsset $asset $whisperArchivePath $expectedHash
+    Test-WhisperRuntimeArchive $whisperArchivePath
+    [System.IO.File]::WriteAllText($whisperVersionPath, $version, $utf8NoBom)
+    Write-Host "Cached verified prebuilt whisper.cpp runtime $($release.tag_name)."
 }
 
 New-Item -ItemType Directory -Force -Path $cacheRoot | Out-Null
-Ensure-InterceptionDLL
+Ensure-InterceptionAssets
 Ensure-WhisperRuntime
 
-if (-not (Test-Path -LiteralPath $interceptionPath -PathType Leaf) -or
-    -not (Test-Path -LiteralPath $whisperArchivePath -PathType Leaf)) {
-    throw "Native runtime preparation did not produce all required embedded assets."
+foreach ($requiredPath in @(
+    $interceptionPath,
+    $interceptionInstallerPath,
+    $interceptionVersionPath,
+    $whisperArchivePath,
+    $whisperVersionPath
+)) {
+    if (-not (Test-Path -LiteralPath $requiredPath -PathType Leaf)) {
+        throw "Native runtime preparation did not produce required asset: $requiredPath"
+    }
 }
 
-Write-Host "Native runtime cache is ready."
+Write-Host "Native runtime cache is ready (Interception $((Get-Content -LiteralPath $interceptionVersionPath -Raw).Trim()); Whisper $((Get-Content -LiteralPath $whisperVersionPath -Raw).Trim()))."

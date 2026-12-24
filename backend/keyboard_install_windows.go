@@ -3,26 +3,14 @@
 package main
 
 import (
-	"archive/zip"
-	"bytes"
-	"context"
 	"fmt"
-	"io"
-	"net/http"
 	"os"
-	"path"
 	"path/filepath"
 	"runtime"
 	"strings"
-	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
-)
-
-const (
-	interceptionReleaseURL  = "https://github.com/oblitum/Interception/releases/download/v1.0.1/Interception.zip"
-	interceptionReleaseSize = int64(389119)
 )
 
 type shellExecuteInfo struct {
@@ -55,17 +43,9 @@ func (p *windowsPlatform) InstallKeyboardBackendDriver(backend string) error {
 }
 
 func (p *windowsPlatform) installInterceptionDriver() error {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-	defer cancel()
-
-	archiveBytes, err := downloadInstallerAsset(ctx, interceptionReleaseURL, interceptionReleaseSize, 2<<20)
-	if err != nil {
-		return fmt.Errorf("download Interception release: %w", err)
-	}
-
-	installerBytes, err := findInterceptionInstaller(archiveBytes)
-	if err != nil {
-		return err
+	version := strings.TrimSpace(bundledInterceptionVersion)
+	if len(bundledInterceptionInstaller) == 0 {
+		return fmt.Errorf("the Interception %s driver installer is not embedded; run scripts/prepare-native-runtime.ps1 and rebuild the application", version)
 	}
 
 	tempDir, err := os.MkdirTemp(p.service.dataDir, "interception-driver-*")
@@ -75,19 +55,19 @@ func (p *windowsPlatform) installInterceptionDriver() error {
 	defer os.RemoveAll(tempDir)
 
 	installerPath := filepath.Join(tempDir, "install-interception.exe")
-	if err := os.WriteFile(installerPath, installerBytes, 0o700); err != nil {
-		return fmt.Errorf("extract Interception installer: %w", err)
+	if err := os.WriteFile(installerPath, bundledInterceptionInstaller, 0o700); err != nil {
+		return fmt.Errorf("extract Interception %s installer: %w", version, err)
 	}
 
 	exitCode, err := runElevatedInstaller(installerPath, "/install", tempDir)
 	if err != nil {
-		return fmt.Errorf("Interception driver installation was not completed: %w", err)
+		return fmt.Errorf("Interception %s driver installation was not completed: %w", version, err)
 	}
 	if !p.interceptionDriverInstalled() {
 		return fmt.Errorf("the installer exited, but keyboard.sys and mouse.sys were not found in the Windows drivers directory")
 	}
 
-	p.service.log("Interception driver installer completed. Restart Windows if the installer requests it.", "Info", false)
+	p.service.log("Interception "+version+" driver installer completed. Restart Windows if the installer requests it.", "Info", false)
 	if exitCode == 3010 {
 		p.service.log("Windows requires a restart to complete Interception installation.", "Warning", false)
 	}
@@ -97,76 +77,6 @@ func (p *windowsPlatform) installInterceptionDriver() error {
 		}
 	}
 	return nil
-}
-
-func downloadInstallerAsset(ctx context.Context, assetURL string, expectedSize, maximumSize int64) ([]byte, error) {
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, assetURL, nil)
-	if err != nil {
-		return nil, fmt.Errorf("create download request: %w", err)
-	}
-	request.Header.Set("User-Agent", "Voice-To-Text-GUI")
-	request.Header.Set("Accept", "application/octet-stream")
-
-	client := &http.Client{Timeout: 4 * time.Minute}
-	response, err := client.Do(request)
-	if err != nil {
-		return nil, fmt.Errorf("request upstream installer: %w", err)
-	}
-	defer response.Body.Close()
-
-	if response.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("upstream returned HTTP %s", response.Status)
-	}
-	if response.ContentLength > maximumSize {
-		return nil, fmt.Errorf("installer asset exceeds the %d-byte safety limit", maximumSize)
-	}
-	if expectedSize > 0 && response.ContentLength >= 0 && response.ContentLength != expectedSize {
-		return nil, fmt.Errorf("upstream asset size changed (expected %d bytes, received %d)", expectedSize, response.ContentLength)
-	}
-
-	data, err := io.ReadAll(io.LimitReader(response.Body, maximumSize+1))
-	if err != nil {
-		return nil, fmt.Errorf("read upstream installer: %w", err)
-	}
-	if int64(len(data)) > maximumSize {
-		return nil, fmt.Errorf("installer asset exceeds the %d-byte safety limit", maximumSize)
-	}
-	if expectedSize > 0 && int64(len(data)) != expectedSize {
-		return nil, fmt.Errorf("upstream asset size changed (expected %d bytes, received %d)", expectedSize, len(data))
-	}
-	return data, nil
-}
-
-func findInterceptionInstaller(archiveBytes []byte) ([]byte, error) {
-	reader, err := zip.NewReader(bytes.NewReader(archiveBytes), int64(len(archiveBytes)))
-	if err != nil {
-		return nil, fmt.Errorf("open official Interception release archive: %w", err)
-	}
-
-	const expectedPath = "command line installer/install-interception.exe"
-	for _, entry := range reader.File {
-		name := strings.TrimPrefix(path.Clean(strings.ReplaceAll(entry.Name, "\\", "/")), "./")
-		if !strings.EqualFold(name, expectedPath) {
-			continue
-		}
-		if entry.FileInfo().IsDir() || entry.UncompressedSize64 == 0 || entry.UncompressedSize64 > 8<<20 {
-			return nil, fmt.Errorf("the Interception release contains an invalid installer entry")
-		}
-		file, err := entry.Open()
-		if err != nil {
-			return nil, fmt.Errorf("open Interception installer in release archive: %w", err)
-		}
-		defer file.Close()
-		data, err := io.ReadAll(io.LimitReader(file, 8<<20+1))
-		if err != nil {
-			return nil, fmt.Errorf("read Interception installer: %w", err)
-		}
-		if len(data) == 0 || len(data) > 8<<20 {
-			return nil, fmt.Errorf("the Interception installer has an invalid size")
-		}
-		return data, nil
-	}
-	return nil, fmt.Errorf("official Interception release did not contain %q", expectedPath)
 }
 
 func runElevatedInstaller(executable, arguments, workingDirectory string) (uint32, error) {

@@ -235,7 +235,8 @@ func (p *windowsPlatform) prepareSpeechAssets(announceStartup bool) error {
 			provider = p.asrEngine.provider
 		}
 		p.asrMu.Unlock()
-		p.service.log(fmt.Sprintf("Speech recognition is ready (engine=whisper.cpp v1.9.6 Vulkan server, model=Hungarian Whisper Large-v3 Turbo Q5_0, provider=%s)", strings.ToUpper(provider)), "Info", false)
+		runtimeVersion := strings.TrimPrefix(whisperRuntimeVersion, "li-ruijie/whisper-cpp-win-vulkan@")
+		p.service.log(fmt.Sprintf("Speech recognition is ready (engine=whisper.cpp %s Vulkan server, model=Hungarian Whisper Large-v3 Turbo Q5_0, provider=%s)", runtimeVersion, strings.ToUpper(provider)), "Info", false)
 	}
 
 	feedback := nestedMap(config, "feedback")

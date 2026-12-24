@@ -13,12 +13,13 @@ import (
 )
 
 const (
-	whisperRuntimeVersion       = "whisper.cpp-v1.9.6-vulkan-win-x64"
-	whisperModelName            = "ggml-hu-whisper-large-v3-turbo-finetuned-q5_0.bin"
-	whisperModelURL             = "https://huggingface.co/sarpba/whisper-hu-large-v3-turbo-finetuned-GGML/resolve/main/" + whisperModelName
-	whisperModelSHA256Prefix    = "c7aa76beaa6bc503"
-	whisperModelSize      int64 = 574041195
+	whisperModelName          = "ggml-hu-whisper-large-v3-turbo-finetuned-q5_0.bin"
+	whisperModelURL           = "https://huggingface.co/sarpba/whisper-hu-large-v3-turbo-finetuned-GGML/resolve/main/" + whisperModelName
+	whisperModelSHA256Prefix  = "c7aa76beaa6bc503"
+	whisperModelSize    int64 = 574041195
 )
+
+var whisperRuntimeVersion = strings.TrimSpace(bundledWhisperRuntimeVersion)
 
 func ensureWhisperASRAssets(dataDir string, progress speechAssetProgress) (string, string, error) {
 	asrProvisionMu.Lock()
@@ -40,6 +41,10 @@ func ensureWhisperASRAssets(dataDir string, progress speechAssetProgress) (strin
 		if !verifiedWhisperModel(modelPath) {
 			return "", "", fmt.Errorf("downloaded Whisper model failed size or SHA-256 verification")
 		}
+	}
+
+	if whisperRuntimeVersion == "" {
+		return "", "", fmt.Errorf("the embedded Whisper runtime version is missing; rerun scripts/prepare-native-runtime.ps1")
 	}
 
 	runtimeDir := filepath.Join(root, "whisper-runtime")

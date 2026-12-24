@@ -36,7 +36,7 @@ tasks:
       - wails3 generate icons -input build/appicon.png -windowsfilename build/windows/icon.ico -macfilename ""
 
   native-runtime:
-    desc: Download verified prebuilt Windows native runtime assets
+    desc: Resolve latest stable native releases, or versions selected through environment variables
     cmds:
       - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/prepare-native-runtime.ps1
 
