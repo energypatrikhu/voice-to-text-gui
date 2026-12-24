@@ -56,12 +56,11 @@ func (p *windowsPlatform) TypeText(text string, delay time.Duration) error {
 }
 
 func (p *windowsPlatform) typeTextInterception(text string, delay time.Duration) error {
-	// Send each character as separate key-down and key-up phases. The
-	// upstream node-hardware implementation does the same and uses a short
-	// synchronization pause when no typing delay is configured. Large batches
-	// can outrun foreground applications, which may miss key-up transitions
-	// and leave Shift/AltGr (or its synthetic Ctrl) logically pressed.
-	return sendInterceptionText(p.interceptionBackend, text, delay)
+	mapper, err := newWindowsInterceptionKeyMapper()
+	if err != nil {
+		return fmt.Errorf("resolve foreground keyboard layout: %w", err)
+	}
+	return sendInterceptionText(p.interceptionBackend, text, delay, mapper)
 }
 
 func (p *windowsPlatform) SendKey(key string) error {
@@ -73,7 +72,11 @@ func (p *windowsPlatform) SendKey(key string) error {
 		if !p.interceptionActive || p.interceptionBackend == nil {
 			return fmt.Errorf("Interception is selected but its driver is unavailable; install the driver and restart Windows if requested")
 		}
-		strokes, err := interceptionStrokesForKey(key)
+		mapper, err := newWindowsInterceptionKeyMapper()
+		if err != nil {
+			return fmt.Errorf("resolve foreground keyboard layout: %w", err)
+		}
+		strokes, err := interceptionStrokesForKey(key, mapper)
 		if err != nil {
 			return err
 		}

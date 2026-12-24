@@ -165,7 +165,7 @@ func (p *windowsPlatform) Start() error {
 	} else {
 		p.service.log(fmt.Sprintf("%s keyboard backend initialized", keyboardBackendLabel(backend)), "Info", false)
 		if backend == "interception" && p.interceptionBackend != nil {
-			p.service.log(fmt.Sprintf("Interception keyboard device selected (slot=%d)", p.interceptionBackend.DeviceSlot()), "Info", false)
+			p.service.log(fmt.Sprintf("Interception keyboard device selected (slot=%d, id=%s)", p.interceptionBackend.DeviceSlot(), p.interceptionBackend.DeviceHardwareID()), "Info", false)
 		}
 	}
 	p.service.log("Global keyboard and mouse hooks installed", "Info", false)

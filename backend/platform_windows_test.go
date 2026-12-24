@@ -73,28 +73,52 @@ func TestWriteWAVRoundTrip(t *testing.T) {
 	}
 }
 
-func TestKeyNameModifiers(t *testing.T) {
+func TestKeyNameTracksPhysicalModifierSides(t *testing.T) {
 	tests := []struct {
-		code uint32
-		want string
+		name     string
+		vk       uint32
+		scanCode uint32
+		flags    uint32
+		want     string
 	}{
-		{0xA2, "ctrl"},
-		{0xA3, "ctrl"},
-		{0xA0, "shift"},
-		{0xA1, "shift"},
-		{0xA4, "alt"},
-		{0xA5, "alt"},
-		{0x5B, "win"},
-		{0x5C, "win"},
-		{0x77, "f8"},
-		{0x90, "numLock"},
-		{0x91, "scrollLock"},
-		{0x2C, "printScreen"},
-		{0x13, "pauseBreak"},
+		{name: "left Ctrl", vk: vkLControl, want: "lctrl"},
+		{name: "right Ctrl", vk: vkRControl, want: "rctrl"},
+		{name: "generic left Ctrl", vk: vkControl, want: "lctrl"},
+		{name: "generic right Ctrl", vk: vkControl, flags: keyboardHookExtended, want: "rctrl"},
+		{name: "left Shift", vk: vkLShift, want: "lshift"},
+		{name: "right Shift", vk: vkRShift, want: "rshift"},
+		{name: "generic right Shift", vk: vkShift, scanCode: 0x36, want: "rshift"},
+		{name: "left Alt", vk: vkLMenu, want: "lalt"},
+		{name: "right Alt", vk: vkRMenu, want: "ralt"},
+		{name: "generic right Alt", vk: vkMenu, flags: keyboardHookExtended, want: "ralt"},
+		{name: "left Win", vk: vkLWin, want: "lwin"},
+		{name: "right Win", vk: vkRWin, want: "rwin"},
+		{name: "F8", vk: 0x77, want: "f8"},
+		{name: "Num Lock", vk: 0x90, want: "numLock"},
+		{name: "Scroll Lock", vk: 0x91, want: "scrollLock"},
+		{name: "Print Screen", vk: 0x2C, want: "printScreen"},
+		{name: "Pause", vk: 0x13, want: "pauseBreak"},
 	}
 	for _, test := range tests {
-		if got := keyName(test.code, 0); got != test.want {
-			t.Errorf("keyName(%d) = %q, want %q", test.code, got, test.want)
+		t.Run(test.name, func(t *testing.T) {
+			if got := keyName(test.vk, test.scanCode, test.flags); got != test.want {
+				t.Errorf("keyName(%d, %d, %d) = %q, want %q", test.vk, test.scanCode, test.flags, got, test.want)
+			}
+		})
+	}
+}
+
+func TestNormalizeShortcutKeyCollapsesModifierSidesOnly(t *testing.T) {
+	tests := map[string]string{
+		"lctrl": "ctrl", "rctrl": "ctrl",
+		"lshift": "shift", "rshift": "shift",
+		"lalt": "alt", "ralt": "alt",
+		"lwin": "win", "rwin": "win",
+		"pageUp": "pageUp",
+	}
+	for input, want := range tests {
+		if got := normalizeShortcutKey(input); got != want {
+			t.Errorf("normalizeShortcutKey(%q) = %q, want %q", input, got, want)
 		}
 	}
 }
@@ -110,14 +134,14 @@ func TestMatchShortcutUsesOriginalKeyNames(t *testing.T) {
 	}
 
 	matched, prefix := matchShortcut(input, map[string]bool{
-		"win": true, "pageUp": true, "capsLock": true,
+		"lwin": true, "pageUp": true, "capsLock": true,
 	})
 	if !matched || prefix != "teszt" {
 		t.Fatalf("matchShortcut() = (%t, %q), want (true, teszt)", matched, prefix)
 	}
 
 	matched, _ = matchShortcut(input, map[string]bool{
-		"win": true, "pageup": true, "capslock": true,
+		"rwin": true, "pageup": true, "capslock": true,
 	})
 	if matched {
 		t.Fatal("shortcut matching should preserve the original key-name casing")
@@ -230,4 +254,15 @@ func TestCollectShortcutCaptureKeysIgnoresPrimaryMouseButtons(t *testing.T) {
 	}
 }
 
+func TestShortcutCaptureNormalizesLeftAndRightModifiers(t *testing.T) {
+	captured := make(map[string]bool)
+	collectShortcutCaptureKeys(captured, map[string]bool{"lctrl": true}, "lctrl", true)
+	collectShortcutCaptureKeys(captured, map[string]bool{"lctrl": true, "ralt": true}, "ralt", true)
+	collectShortcutCaptureKeys(captured, map[string]bool{"lctrl": true}, "ralt", false)
 
+	got := collectShortcutCaptureKeys(captured, map[string]bool{}, "lctrl", false)
+	want := []string{"alt", "ctrl"}
+	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+		t.Fatalf("captured modifiers = %v, want %v", got, want)
+	}
+}

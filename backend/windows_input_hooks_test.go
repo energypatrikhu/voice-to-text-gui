@@ -7,7 +7,7 @@ import "testing"
 func TestWindowsInputEventQueuePreservesMixedFIFO(t *testing.T) {
 	queue := newWindowsInputEventQueue()
 	want := []windowsInputEvent{
-		{kind: windowsInputKeyboard, keyboard: keyboardHookEvent{VKCode: 0x41, ScanCode: 0x1E, Message: wmKeyDown}},
+		{kind: windowsInputKeyboard, keyboard: keyboardHookEvent{VKCode: 0xA3, ScanCode: 0x1D, Flags: keyboardHookExtended, Message: wmKeyDown}},
 		{kind: windowsInputMouse, mouse: mouseHookEvent{Message: 0x020B, MouseData: 1 << 16}},
 		{kind: windowsInputKeyboard, keyboard: keyboardHookEvent{VKCode: 0x41, ScanCode: 0x1E, Message: wmKeyUp}},
 		{kind: windowsInputMouse, mouse: mouseHookEvent{Message: 0x020C, MouseData: 1 << 16}},

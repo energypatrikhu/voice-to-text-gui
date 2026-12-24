@@ -11,9 +11,10 @@ import (
 )
 
 const (
-	whKeyboardLL = 13
-	whMouseLL    = 14
-	hcAction     = 0
+	whKeyboardLL        = 13
+	whMouseLL           = 14
+	hcAction            = 0
+	keyboardHookExtended = 0x01
 	wmQuit       = 0x0012
 	wmKeyDown    = 0x0100
 	wmKeyUp      = 0x0101
@@ -51,6 +52,7 @@ type nativeMessage struct {
 type keyboardHookEvent struct {
 	VKCode   uint32
 	ScanCode uint32
+	Flags    uint32
 	Message  uint32
 }
 
@@ -182,7 +184,7 @@ func (h *windowsInputHooks) run(events *windowsInputEventQueue, ready chan<- err
 				events.push(windowsInputEvent{
 					kind: windowsInputKeyboard,
 					keyboard: keyboardHookEvent{
-						VKCode: event.VKCode, ScanCode: event.ScanCode, Message: uint32(wParam),
+						VKCode: event.VKCode, ScanCode: event.ScanCode, Flags: event.Flags, Message: uint32(wParam),
 					},
 				})
 			}
