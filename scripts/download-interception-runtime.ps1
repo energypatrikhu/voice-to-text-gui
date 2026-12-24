@@ -1,5 +1,5 @@
 param(
-    [string]$Destination = "build/native"
+    [string]$Destination = "bin"
 )
 
 $ErrorActionPreference = "Stop"
