@@ -103,6 +103,7 @@ type windowsPlatform struct {
 	service *DesktopService
 
 	mu               sync.Mutex
+	ttsMu            sync.Mutex
 	cancel           context.CancelFunc
 	keys             chan types.KeyboardEvent
 	mice             chan types.MouseEvent
