@@ -22,3 +22,6 @@ vite.config.ts.*
 resources/app
 *.syso
 
+# Generated native binaries and Task cache; never commit fetched runtimes.
+backend/cache/
+.task/

@@ -18,6 +18,8 @@ dev_mode:
     watched_extension: ["*.go"]
     git_ignore: true
   executes:
+    - cmd: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/prepare-native-runtime.ps1
+      type: blocking
     - cmd: cd frontend && bun install
       type: once
     - cmd: cd frontend && bun run dev:frontend

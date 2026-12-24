@@ -25,17 +25,6 @@ const (
 	sherpaRuntimeURL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8/sherpa-onnx-v1.13.8-win-x64-shared-MT-Release.tar.bz2"
 	sherpaRuntimeSHA = "6dffdc715a4465b989446a6105265d2cb345e7101591a17d35534b6758f6e8df"
 
-	// Rumble-2-Flash requires the Qwen3-ASR control-token and tokenizer
-	// fixes introduced after v1.13.8. Keep its runtime separate from TTS.
-	sherpaASRRuntimeURL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-v2.0.4-win-x64-shared-MT-Release.tar.bz2"
-	sherpaASRRuntimeSHA = "111d4a471e049b65137bef589837f4fdcab4d4732cc4e4a7f2412f16063d41bc"
-
-	rumbleASRModelName = "sherpa-onnx-rumble-2-flash-int8-2026-12-04"
-	rumbleASRArchiveURL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/" + rumbleASRModelName + ".tar.bz2"
-	rumbleASRArchiveSHA = "c79f486d5a042af4c1ab7b53e481422fa7692a02a5f3bc8985e2c984439d1c41"
-
-	sherpaASRCUDARuntimeURL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-v2.0.4-cuda-12.x-cudnn-9.x-onnxruntime1.28.2-win-x64-cuda.tar.bz2"
-	sherpaASRCUDARuntimeSHA = "86a80e72f1decb73cd287c811d95c9bacbd604c3957eefa51f53346484ec42e3"
 )
 
 type speechAssetProgress func(message string)
@@ -58,18 +47,6 @@ func ensureSherpaRuntime(dataDir string, progress speechAssetProgress) (string, 
 	)
 }
 
-func ensureSherpaASRRuntime(dataDir string, progress speechAssetProgress) (string, error) {
-	return ensureSherpaRuntimeAt(
-		dataDir,
-		"sherpa-runtime-asr-mt",
-		"sherpa-runtime-asr-mt-unpacked",
-		"sherpa-onnx-asr-runtime-v2.0.4.tar.bz2",
-		"v2.0.4-win-x64-shared-MT-Release",
-		sherpaASRRuntimeURL,
-		sherpaASRRuntimeSHA,
-		progress,
-	)
-}
 
 func ensureSherpaRuntimeAt(
 	dataDir, runtimeDirName, extractDirName, archiveName, runtimeVersion, url, expectedSHA string,
@@ -158,145 +135,6 @@ func ensureSherpaAssets(dataDir, language string, progress speechAssetProgress) 
 	return capiDLL, model, tokens, data, nil
 }
 
-type rumbleASRAssets struct {
-	cpuLibrary   string
-	cudaLibrary  string
-	convFrontend string
-	encoder      string
-	decoder      string
-	tokenizerDir string
-	cudaError    error
-}
-
-func hasNVIDIAWindowsDriver() bool {
-	root := os.Getenv("SystemRoot")
-	if root == "" {
-		root = `C:\Windows`
-	}
-	info, err := os.Stat(filepath.Join(root, "System32", "nvcuda.dll"))
-	return err == nil && info.Mode().IsRegular()
-}
-
-func ensureSherpaASRCUDARuntime(dataDir string, progress speechAssetProgress) (string, error) {
-	speechProvisionMu.Lock()
-	defer speechProvisionMu.Unlock()
-
-	root := filepath.Join(dataDir, "speech")
-	cache := filepath.Join(root, "downloads")
-	extractDir := filepath.Join(root, "sherpa-runtime-asr-cuda12-unpacked")
-	runtimeDir := filepath.Join(root, "sherpa-runtime-asr-cuda12")
-	if err := os.MkdirAll(cache, 0o700); err != nil {
-		return "", fmt.Errorf("create CUDA speech runtime directory: %w", err)
-	}
-
-	capiDLL := filepath.Join(runtimeDir, "sherpa-onnx-c-api.dll")
-	runtimeVersion := "v2.0.4-cuda-12-cudnn-9-onnxruntime-1.28.2-win-x64"
-	versionFile := filepath.Join(runtimeDir, ".runtime-version")
-	versionData, versionErr := os.ReadFile(versionFile)
-	runtimeReady := versionErr == nil && strings.TrimSpace(string(versionData)) == runtimeVersion &&
-		regularSpeechFile(capiDLL) &&
-		regularSpeechFile(filepath.Join(runtimeDir, "sherpa-onnx-cxx-api.dll")) &&
-		regularSpeechFile(filepath.Join(runtimeDir, "onnxruntime.dll")) &&
-		regularSpeechFile(filepath.Join(runtimeDir, "onnxruntime_providers_cuda.dll"))
-	if !runtimeReady {
-		if progress != nil {
-			progress("Downloading optional Sherpa-ONNX v2.0.4 CUDA runtime (approximately 579 MiB compressed)")
-		}
-		archive := filepath.Join(cache, "sherpa-onnx-asr-cuda12-runtime-v2.0.4.tar.bz2")
-		if err := downloadSpeechAsset(sherpaASRCUDARuntimeURL, archive, sherpaASRCUDARuntimeSHA, progress); err != nil {
-			return "", fmt.Errorf("download Sherpa-ONNX CUDA runtime: %w", err)
-		}
-		if err := os.RemoveAll(extractDir); err != nil {
-			return "", fmt.Errorf("clean previous CUDA runtime extraction: %w", err)
-		}
-		if err := extractTarBz2(archive, extractDir); err != nil {
-			return "", fmt.Errorf("extract Sherpa-ONNX CUDA runtime: %w", err)
-		}
-		if err := os.RemoveAll(runtimeDir); err != nil {
-			return "", fmt.Errorf("replace previous CUDA runtime: %w", err)
-		}
-		if err := copySherpaRuntime(extractDir, runtimeDir); err != nil {
-			return "", fmt.Errorf("install Sherpa-ONNX CUDA runtime: %w", err)
-		}
-		if !regularSpeechFile(filepath.Join(runtimeDir, "onnxruntime_providers_cuda.dll")) {
-			return "", fmt.Errorf("CUDA runtime archive does not contain onnxruntime_providers_cuda.dll")
-		}
-		if err := os.WriteFile(versionFile, []byte(runtimeVersion+"\n"), 0o600); err != nil {
-			return "", fmt.Errorf("write Sherpa-ONNX CUDA runtime version: %w", err)
-		}
-		_ = os.RemoveAll(extractDir)
-		_ = os.Remove(archive)
-	}
-	return capiDLL, nil
-}
-
-func ensureRumbleASRAssets(dataDir string, progress speechAssetProgress) (rumbleASRAssets, error) {
-	asrProvisionMu.Lock()
-	defer asrProvisionMu.Unlock()
-
-	assets := rumbleASRAssets{}
-	var err error
-	assets.cpuLibrary, err = ensureSherpaASRRuntime(dataDir, progress)
-	if err != nil {
-		return rumbleASRAssets{}, err
-	}
-
-	root := filepath.Join(dataDir, "speech")
-	cache := filepath.Join(root, "downloads")
-	modelDir := filepath.Join(root, "models", rumbleASRModelName)
-	assets.convFrontend = filepath.Join(modelDir, "conv_frontend.onnx")
-	assets.encoder = filepath.Join(modelDir, "encoder.int8.onnx")
-	assets.decoder = filepath.Join(modelDir, "decoder.int8.onnx")
-	assets.tokenizerDir = filepath.Join(modelDir, "tokenizer")
-
-	modelReady := regularSpeechFile(assets.convFrontend) &&
-		regularSpeechFile(assets.encoder) &&
-		regularSpeechFile(assets.decoder) &&
-		regularSpeechFile(filepath.Join(assets.tokenizerDir, "vocab.json")) &&
-		regularSpeechFile(filepath.Join(assets.tokenizerDir, "merges.txt")) &&
-		regularSpeechFile(filepath.Join(assets.tokenizerDir, "tokenizer_config.json"))
-	if !modelReady {
-		if progress != nil {
-			progress("Downloading Rumble-2-Flash multilingual INT8 model (approximately 534 MiB compressed)")
-		}
-		if err := os.MkdirAll(cache, 0o700); err != nil {
-			return rumbleASRAssets{}, err
-		}
-		archive := filepath.Join(cache, rumbleASRModelName+".tar.bz2")
-		if err := downloadSpeechAsset(rumbleASRArchiveURL, archive, rumbleASRArchiveSHA, progress); err != nil {
-			return rumbleASRAssets{}, fmt.Errorf("download Rumble-2-Flash ASR model: %w", err)
-		}
-		if err := os.RemoveAll(modelDir); err != nil {
-			return rumbleASRAssets{}, err
-		}
-		if err := extractTarBz2(archive, modelDir); err != nil {
-			return rumbleASRAssets{}, fmt.Errorf("extract Rumble-2-Flash ASR model: %w", err)
-		}
-		_ = os.Remove(archive)
-		modelReady = regularSpeechFile(assets.convFrontend) &&
-			regularSpeechFile(assets.encoder) &&
-			regularSpeechFile(assets.decoder) &&
-			regularSpeechFile(filepath.Join(assets.tokenizerDir, "vocab.json")) &&
-			regularSpeechFile(filepath.Join(assets.tokenizerDir, "merges.txt")) &&
-			regularSpeechFile(filepath.Join(assets.tokenizerDir, "tokenizer_config.json"))
-		if !modelReady {
-			return rumbleASRAssets{}, fmt.Errorf("downloaded Rumble-2-Flash ASR model is incomplete")
-		}
-	}
-
-	if hasNVIDIAWindowsDriver() {
-		if assets.cudaError = checkSherpaCUDADependencies(); assets.cudaError == nil {
-			assets.cudaLibrary, assets.cudaError = ensureSherpaASRCUDARuntime(dataDir, progress)
-		}
-	}
-
-	// Remove previous model assets only after the new model is present and
-	// verified, so an interrupted download never removes the working model.
-	_ = os.RemoveAll(filepath.Join(root, "models", "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8"))
-	_ = os.RemoveAll(filepath.Join(root, "models", "sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25"))
-	_ = os.RemoveAll(filepath.Join(root, "models", "sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-1120ms-int8-2026-06-11"))
-	return assets, nil
-}
 
 func (p *windowsPlatform) ensureASREngine() error {
 	runtimeDir, modelPath, err := ensureWhisperASRAssets(p.service.dataDir, func(message string) {

@@ -35,9 +35,14 @@ tasks:
     cmds:
       - wails3 generate icons -input build/appicon.png -windowsfilename build/windows/icon.ico -macfilename ""
 
+  native-runtime:
+    desc: Download and build ignored Windows native runtime assets
+    cmds:
+      - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/prepare-native-runtime.ps1
+
   build:
-    desc: Build the Windows amd64 Wails application with Sherpa-ONNX speech recognition and synthesis
-    deps: [frontend, icons]
+    desc: Build the Windows amd64 Wails application with Whisper and Sherpa-ONNX speech engines
+    deps: [frontend, icons, native-runtime]
     cmds:
       - wails3 generate syso -arch amd64 -icon build/windows/icon.ico -manifest build/windows/wails.exe.manifest -out backend/wails_windows_amd64.syso
       - cmd: mkdir bin 2>NUL
