@@ -298,7 +298,7 @@ func ensureRumbleASRAssets(dataDir string, progress speechAssetProgress) (rumble
 }
 
 func (p *windowsPlatform) ensureASREngine() error {
-	assets, err := ensureRumbleASRAssets(p.service.dataDir, func(message string) {
+	runtimeDir, modelPath, err := ensureWhisperASRAssets(p.service.dataDir, func(message string) {
 		p.service.log("Speech assets: "+message, "Info", false)
 	})
 	if err != nil {
@@ -307,20 +307,7 @@ func (p *windowsPlatform) ensureASREngine() error {
 	if p.speechClosed.Load() {
 		return fmt.Errorf("speech runtime is shutting down")
 	}
-
-	provider := "cpu"
-	library := assets.cpuLibrary
-	if assets.cudaError != nil {
-		p.service.log("NVIDIA GPU detected, but the CUDA runtime could not be prepared; using CPU: "+assets.cudaError.Error(), "Warning", false)
-	}
-	if assets.cudaLibrary != "" && assets.cudaError == nil {
-		provider = "cuda"
-		library = assets.cudaLibrary
-	}
-	key := strings.Join([]string{
-		provider, library, assets.convFrontend, assets.encoder, assets.decoder, assets.tokenizerDir,
-	}, "|")
-
+	key := strings.Join([]string{runtimeDir, modelPath}, "|")
 	p.asrMu.Lock()
 	defer p.asrMu.Unlock()
 	if p.speechClosed.Load() {
@@ -334,30 +321,20 @@ func (p *windowsPlatform) ensureASREngine() error {
 		p.asrEngine = nil
 		p.asrModelKey = ""
 	}
-
-	engine, engineErr := newSherpaASREngine(
-		library, assets.convFrontend, assets.encoder, assets.decoder, assets.tokenizerDir, provider,
+	engine, err := newWhisperASREngine(
+		filepath.Join(runtimeDir, "voice-whisper.dll"),
+		modelPath,
+		runtimeDir,
 	)
-	if engineErr != nil && provider == "cuda" {
-		p.service.log("CUDA ASR initialization failed; falling back to CPU: "+engineErr.Error(), "Warning", false)
-		provider = "cpu"
-		library = assets.cpuLibrary
-		key = strings.Join([]string{
-			provider, library, assets.convFrontend, assets.encoder, assets.decoder, assets.tokenizerDir,
-		}, "|")
-		engine, engineErr = newSherpaASREngine(
-			library, assets.convFrontend, assets.encoder, assets.decoder, assets.tokenizerDir, provider,
-		)
-	}
-	if engineErr != nil {
-		return fmt.Errorf("initialize Rumble-2-Flash with %s provider: %w", provider, engineErr)
+	if err != nil {
+		return fmt.Errorf("initialize Hungarian Whisper Turbo: %w", err)
 	}
 	p.asrEngine = engine
 	p.asrModelKey = key
 	return nil
 }
 
-func (p *windowsPlatform) transcribeWithSherpa(samples []float32, language string) (string, error) {
+func (p *windowsPlatform) transcribeWithWhisper(samples []float32, language string) (string, error) {
 	p.asrMu.Lock()
 	engine := p.asrEngine
 	p.asrMu.Unlock()
@@ -370,7 +347,7 @@ func (p *windowsPlatform) transcribeWithSherpa(samples []float32, language strin
 		p.asrMu.Unlock()
 	}
 	if engine == nil {
-		return "", fmt.Errorf("Sherpa-ONNX recognizer is not initialized")
+		return "", fmt.Errorf("Whisper.cpp recognizer is not initialized")
 	}
 	return engine.Transcribe(samples, language)
 }
@@ -407,7 +384,7 @@ func (p *windowsPlatform) prepareSpeechAssets(announceStartup bool) {
 			provider = p.asrEngine.provider
 		}
 		p.asrMu.Unlock()
-		p.service.log(fmt.Sprintf("Speech recognition is ready (engine=Sherpa-ONNX v2.0.4 Rumble-2-Flash 0.5B INT8, languages=45 incl. Hungarian [language selector enabled], provider=%s)", strings.ToUpper(provider)), "Info", false)
+		p.service.log(fmt.Sprintf("Speech recognition is ready (engine=whisper.cpp v1.9.5, model=Hungarian Whisper Large-v3 Turbo Q5_0, provider=%s)", strings.ToUpper(provider)), "Info", false)
 	}
 
 	feedback := nestedMap(config, "feedback")

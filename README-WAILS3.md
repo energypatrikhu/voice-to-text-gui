@@ -85,14 +85,16 @@ The Interception driver itself is a separate Windows kernel driver and must alre
 
 ## Speech engines and models
 
-Speech recognition and synthesis are provisioned automatically. The application downloads the Rumble-2-Flash multilingual INT8 model and the selected feedback voice into %APPDATA%\voice-to-text\speech\. No Python environment or manual model installation is required.
+Speech recognition and synthesis are provisioned automatically. The application downloads the Hungarian Whisper model on first launch and the selected feedback voice as needed. No Python environment, external server, or separate speech worker is required.
 
-- **Recognition:** Sherpa-ONNX v2.0.4 with Rumble-2-Flash 0.5B INT8 (approximately 534 MiB compressed / 618 MiB unpacked), supporting 45 languages including Hungarian. This runtime includes the Rumble-specific Qwen3-ASR tokenizer and default `<digits><nofiller><verbatim>` control-prompt fixes. The application's language selector is passed to the recognizer on every recording (Hungarian or English); automatic detection is retained only when no supported language is selected. Rumble-2-Flash uses the Qwen3-ASR architecture and is Apache-2.0 licensed.
-- **Execution:** CPU is always available. The ASR runtime is installed separately from TTS at `speech/sherpa-runtime-asr-mt`; Piper TTS deliberately remains on Sherpa-ONNX v1.13.8 because the newer runtime deprecated its existing VITS `espeak-ng-data` configuration path. When an NVIDIA display driver is detected, the application can provision the matching Sherpa-ONNX v2.0.4 CUDA provider runtime (approximately 579 MiB compressed). The separate NVIDIA CUDA 12.8+ and cuDNN 9.x dependency DLLs must also be present; the app searches `PATH`, `CUDA_PATH`, `CUDNN_PATH`, and standard per-user NVIDIA Python-package locations, then preloads and validates them before calling Sherpa. If any dependency is missing, CUDA is skipped and CPU recognition starts instead. The app does not currently download the separate CUDA/cuDNN dependency bundles. CUDA is NVIDIA-only; AMD and Intel GPUs use CPU. ONNX Runtime can still run individual unsupported operators on CPU.
-- **Recognition mode:** Rumble-2-Flash is an offline model, not a streaming recognizer. Audio is captured while push-to-talk is active and the complete recording is decoded locally after capture ends. The application does not simulate streaming by repeatedly decoding the growing recording.
-- **Speech synthesis:** Sherpa-ONNX CPU runtime plus the selected Piper voice. Hungarian uses Berta medium; English uses LibriTTS-R medium.
-- Downloads are SHA-256 verified, report progress in the application log, and are cached for later launches. The recognizer remains resident between recordings.
-- First launch requires internet access to download the model and the applicable runtime. Once cached, recognition and synthesis run locally without network access.
+- **Recognition:** whisper.cpp v1.9.5 with the Hungarian fine-tuned Whisper Large-v3 Turbo Q5_0 GGML model (approximately 547 MiB). The model is optimized for Hungarian transcription and uses the whisper.cpp native C API through a small in-process Windows DLL.
+- **GPU acceleration:** the Windows native runtime is built with the GGML Vulkan backend. Vulkan is cross-vendor and can use supported NVIDIA, AMD, and Intel GPUs without a separate CUDA or cuDNN installation. The app detects available Vulkan devices when the recognizer is initialized. If Vulkan is unavailable, the driver is missing, or GPU initialization fails, recognition falls back to the CPU backend. CPU backend variants are built for runtime CPU feature selection rather than requiring the build machine's instruction set.
+- **Recognition mode:** audio is captured as mono 16 kHz float32 and decoded locally after push-to-talk recording ends. The model stays loaded between recordings. Transcription is not streamed while the user is speaking.
+- **Language:** Hungarian is the default language; English remains selectable. The Hungarian model is fine-tuned specifically for Hungarian, so Hungarian is the recommended recognition language.
+- **Speech synthesis:** Sherpa-ONNX v1.13.8 CPU runtime plus the selected Piper voice. Hungarian uses Berta medium; English uses LibriTTS-R medium.
+- Model downloads are SHA-256 prefix-verified and cached under %APPDATA%\\voice-to-text\\speech\\; the native Whisper runtime ZIP is bundled in the application and extracted automatically. Once the model is cached, recognition runs locally without network access.
+
+The Whisper runtime is built for Windows x64 from the pinned whisper.cpp v1.9.5 source with Vulkan enabled. The native runtime package includes the CPU and Vulkan GGML backends, so an unavailable Vulkan driver does not prevent CPU operation.
 
 ## Unicode keyboard output
 
@@ -106,8 +108,8 @@ Without Interception, text is injected as UTF-16 KEYEVENTF_UNICODE input in a si
 - Settings/macros persistence and import of existing user settings.
 - Windows global keyboard/mouse hooks and hold/toggle activation.
 - WASAPI capture and playback.
-- Local multilingual Sherpa-ONNX Rumble-2-Flash transcription with per-recording language selection.
-- Sherpa-ONNX offline speech recognition and synthesis.
+- Local Hungarian Whisper Large-v3 Turbo transcription with Vulkan GPU acceleration and CPU fallback.
+- whisper.cpp offline speech recognition and Sherpa-ONNX Piper synthesis.
 - Unicode text injection using UTF-16 Windows SendInput with Interception scan-code output and Unicode fallback.
 - Runtime switching between `SendInput` and Interception, with driver availability detection and a native DLL lookup.
 - Activation/deactivation sounds, including user-selected audio.

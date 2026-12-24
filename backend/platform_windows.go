@@ -108,7 +108,7 @@ type windowsPlatform struct {
 	ttsEngine         *sherpaTTSEngine
 	ttsModelKey       string
 	asrMu             sync.Mutex
-	asrEngine         *sherpaASREngine
+	asrEngine         *whisperASREngine
 	asrModelKey       string
 	interceptionActive bool
 	cancel            context.CancelFunc
@@ -663,42 +663,16 @@ func (p *windowsPlatform) transcribe(audio []float32, prefix string) {
 		p.service.log("Recording too short (keep the activation shortcut held longer or use toggle mode)", "Warning", false)
 		return
 	}
-
-	audioDuration := time.Duration(len(audio)) * time.Second / 16000
+	audioDuration := time.Duration(len(audio)) * time.Second / sherpaASRSampleRate
 	recognitionConfig := nestedMap(p.service.configSnapshot(), "speechRecognition")
-	language := sherpaASRLanguageName(stringValue(recognitionConfig["language"]))
+	language := whisperASRLanguageCode(stringValue(recognitionConfig["language"]))
 	transcriptionStarted := time.Now()
-	transcript, err := p.transcribeWithSherpa(audio, language)
+	transcript, err := p.transcribeWithWhisper(audio, language)
 	if err != nil {
-		p.service.log("Sherpa-ONNX transcription failed: "+err.Error(), "Error", false)
+		p.service.log("Whisper.cpp transcription failed: "+err.Error(), "Error", false)
 		return
 	}
-	transcript = strings.TrimSpace(strings.TrimPrefix(transcript, "[BLANK_AUDIO]"))
-
-	// A forced language prompt can occasionally produce no text on short or
-	// noisy clips. Retry only empty results with Rumble's automatic language
-	// detection; successful forced-language decodes incur no extra inference.
-	languageLog := "automatic"
-	if language != "" {
-		languageLog = language
-		if transcript == "" {
-			p.service.log(
-				"Rumble-2-Flash returned no text with the selected language; retrying with automatic language detection",
-				"Info",
-				false,
-			)
-			fallbackTranscript, fallbackErr := p.transcribeWithSherpa(audio, "")
-			if fallbackErr != nil {
-				p.service.log("Sherpa-ONNX automatic-language retry failed: "+fallbackErr.Error(), "Error", false)
-				return
-			}
-			transcript = strings.TrimSpace(strings.TrimPrefix(fallbackTranscript, "[BLANK_AUDIO]"))
-			if transcript != "" {
-				languageLog = "automatic fallback"
-			}
-		}
-	}
-
+	transcript = strings.TrimSpace(transcript)
 	transcriptionDuration := time.Since(transcriptionStarted)
 	realTimeFactor := 0.0
 	if audioDuration > 0 {
@@ -706,21 +680,20 @@ func (p *windowsPlatform) transcribe(audio []float32, prefix string) {
 	}
 	p.service.log(fmt.Sprintf(
 		"Speech recognition completed in %.2fs for %.1fs of audio (%.2fx real-time, language=%s)",
-		transcriptionDuration.Seconds(), audioDuration.Seconds(), realTimeFactor, languageLog,
+		transcriptionDuration.Seconds(), audioDuration.Seconds(), realTimeFactor, language,
 	), "Info", false)
 	if transcript == "" {
 		peak, rms := speechSignalLevels(audio)
 		p.service.log(
-			fmt.Sprintf("Rumble-2-Flash returned no text for %.1fs of audio (peak=%.4f, RMS=%.4f)", audioDuration.Seconds(), peak, rms),
+			fmt.Sprintf("Whisper.cpp returned no text for %.1fs of audio (peak=%.4f, RMS=%.4f)", audioDuration.Seconds(), peak, rms),
 			"Warning",
 			false,
 		)
 		return
 	}
-	p.service.log(fmt.Sprintf("Rumble-2-Flash produced a transcript (%d characters)", len([]rune(transcript))), "Info", false)
+	p.service.log(fmt.Sprintf("Whisper.cpp produced a transcript (%d characters)", len([]rune(transcript))), "Info", false)
 	p.service.processTranscript(transcript, prefix)
 }
-
 
 func speechSignalLevels(samples []float32) (peak, rms float64) {
 	if len(samples) == 0 {

@@ -32,6 +32,17 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v4
 
+      - name: Set up MSVC
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Install Vulkan SDK
+        uses: jakoch/install-vulkan-sdk-action@v1
+        with:
+          vulkan_version: 1.4.309.0
+          install_runtime: false
+          cache: true
+          stripdown: false
+
       - name: Set up Go
         uses: actions/setup-go@v6
         with:
@@ -42,6 +53,35 @@ jobs:
         uses: oven-sh/setup-bun@v2
         with:
           bun-version: latest
+
+      - name: Build whisper.cpp Vulkan runtime
+        shell: pwsh
+        run: |
+          cmake -S native/whisper -B build/native-whisper -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl
+          if ($LASTEXITCODE -ne 0) { throw "whisper.cpp CMake configuration failed" }
+
+          cmake --build build/native-whisper --config Release --parallel 4 --target voice-whisper
+          if ($LASTEXITCODE -ne 0) { throw "whisper.cpp Vulkan build failed" }
+
+          $package = "build/whisper-runtime"
+          $destination = "backend/resources/native/windows/amd64/whisper-runtime.zip"
+          New-Item -ItemType Directory -Force $package | Out-Null
+          New-Item -ItemType Directory -Force (Split-Path $destination) | Out-Null
+          $dlls = Get-ChildItem -Path "build/native-whisper" -Filter "*.dll" -File -Recurse
+          if (-not $dlls) { throw "No native Whisper runtime DLLs were produced" }
+          foreach ($dll in $dlls) {
+            $target = Join-Path $package $dll.Name
+            if (Test-Path $target) { throw "Duplicate runtime DLL name: $($dll.Name)" }
+            Copy-Item $dll.FullName $target
+          }
+          $required = @("voice-whisper.dll", "whisper.dll", "ggml.dll", "ggml-base.dll", "ggml-cpu.dll", "ggml-vulkan.dll")
+          foreach ($name in $required) {
+            if (-not (Test-Path (Join-Path $package $name))) { throw "Required Whisper runtime DLL is missing: $name" }
+          }
+          if (Test-Path $destination) { Remove-Item $destination -Force }
+          Compress-Archive -Path (Join-Path $package "*") -DestinationPath $destination -CompressionLevel Optimal
+          Get-ChildItem $package | Select-Object Name, Length
+          Get-Item $destination | Select-Object FullName, Length
 
       - name: Download Go dependencies
         run: go mod download
@@ -75,6 +115,13 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force bin | Out-Null
           go build -tags production -trimpath -buildvcs=false -ldflags="-w -s -H windowsgui" -o bin/voice-to-text.exe ./backend
+
+      - name: Upload Whisper native runtime
+        uses: actions/upload-artifact@v4
+        with:
+          name: whisper-native-runtime
+          path: backend/resources/native/windows/amd64/whisper-runtime.zip
+          if-no-files-found: error
 
       - name: Upload Windows build
         uses: actions/upload-artifact@v4
