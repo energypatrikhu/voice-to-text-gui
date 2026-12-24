@@ -715,6 +715,22 @@ func writeWAV(path string, samples []float32, rate int) error {
 }
 
 func (p *windowsPlatform) TypeText(text string, delay time.Duration) error {
+	p.outputMu.Lock()
+	defer p.outputMu.Unlock()
+
+	if p.interceptionActive {
+		for _, character := range text {
+			strokes, err := interceptionStrokesForRune(character)
+			if err != nil {
+				return err
+			}
+			if err := sendInterceptionStrokes(strokes, delay, delay); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+
 	for _, r := range text {
 		for _, unit := range utf16.Encode([]rune{r}) {
 			inputs := []keyboardInput{
@@ -732,6 +748,55 @@ func (p *windowsPlatform) TypeText(text string, delay time.Duration) error {
 	return nil
 }
 
+// sendInterceptionStrokes mirrors node-hardware: press every stroke in the
+// sequence, then release every stroke in the same order. Modifier sequences
+// therefore keep Shift/AltGr held while the character key is pressed.
+func sendInterceptionStrokes(strokes []uint16, delayAfterPress, delayAfterRelease time.Duration) error {
+	if len(strokes) == 0 {
+		return nil
+	}
+
+	pressed := make([]uint16, 0, len(strokes))
+	for _, key := range strokes {
+		if err := hid.KeyDown(key); err != nil {
+			var cleanupErr error
+			for i := len(pressed) - 1; i >= 0; i-- {
+				cleanupErr = errors.Join(cleanupErr, hid.KeyUp(pressed[i]))
+			}
+			return errors.Join(fmt.Errorf("Interception key-down 0x%04X: %w", key, err), cleanupErr)
+		}
+		pressed = append(pressed, key)
+	}
+	if delayAfterPress > 0 {
+		time.Sleep(delayAfterPress)
+	}
+
+	var releaseErr error
+	for _, key := range strokes {
+		releaseErr = errors.Join(releaseErr, hid.KeyUp(key))
+	}
+	if releaseErr != nil {
+		// Best-effort second release pass prevents a transient failure from
+		// leaving a modifier key logically held in the driver.
+		for i := len(strokes) - 1; i >= 0; i-- {
+			releaseErr = errors.Join(releaseErr, hid.KeyUp(strokes[i]))
+		}
+	}
+	if delayAfterPress > 0 {
+		time.Sleep(delayAfterPress)
+	}
+	if delayAfterRelease > 0 {
+		time.Sleep(delayAfterRelease)
+	} else {
+		time.Sleep(time.Millisecond)
+	}
+	if releaseErr != nil {
+		return fmt.Errorf("Interception key-up failed: %w", releaseErr)
+	}
+	return nil
+}
+
+
 func keyInput(vk uint16, down bool) keyboardInput {
 	flags := uint32(0)
 	if !down {
@@ -741,6 +806,21 @@ func keyInput(vk uint16, down bool) keyboardInput {
 }
 
 func (p *windowsPlatform) SendKey(key string) error {
+	p.outputMu.Lock()
+	defer p.outputMu.Unlock()
+
+	if p.interceptionActive {
+		strokes, err := interceptionStrokesForKey(key)
+		if err != nil {
+			return err
+		}
+		// The original helper defaults both Interception delays to 50 ms.
+		return sendInterceptionStrokes(strokes, 50*time.Millisecond, 50*time.Millisecond)
+	}
+	return p.sendInputKey(key)
+}
+
+func (p *windowsPlatform) sendInputKey(key string) error {
 	name := strings.ToLower(key)
 	vk, ok := map[string]uint16{
 		"enter": vkReturn, "escape": vkEscape, "space": vkSpace,
