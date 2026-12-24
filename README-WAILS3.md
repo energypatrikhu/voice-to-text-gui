@@ -5,6 +5,7 @@ This branch is the native Windows migration of the original Electron application
 ## Requirements
 
 - Windows 10/11 x64
+- Administrator approval at startup (the Windows manifest preserves the original `requireAdministrator` execution level)
 - Go 1.26+
 - Wails 3.1.0 CLI
 - Bun
