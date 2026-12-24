@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"strings"
+	"unicode"
 )
 
 // Interception key values use Set-1 scan codes. The high byte 0xE0 marks
@@ -75,7 +76,7 @@ func interceptionStrokesForRune(char rune) ([]uint16, error) {
 		}
 		return []uint16{interceptionCode(0x38, true), code}, nil
 	}
-	if code, ok := interceptionBaseKeys[rune(strings.ToLower(string(char))[0])]; ok && strings.ToLower(string(char)) != string(char) {
+	if code, ok := interceptionBaseKeys[unicode.ToLower(char)]; ok && strings.ToLower(string(char)) != string(char) {
 		return []uint16{code}, nil
 	}
 	return nil, fmt.Errorf("Interception does not have a scan-code mapping for %q (U+%04X)", char, char)
