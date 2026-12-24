@@ -56,8 +56,6 @@
       );
       $app.keyboardBackendStatus = status;
 
-      if (backend === "interception" && !status.interceptionActive) {
-      }
     } catch (error) {
       backendInstallError =
         error instanceof Error ? error.message : String(error);
