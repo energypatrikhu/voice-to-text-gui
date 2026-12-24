@@ -859,7 +859,7 @@ func writeWAV(path string, samples []float32, rate int) error {
 	return err
 }
 
-const interceptionMinimumTypingDelay = 10 * time.Millisecond
+const interceptionMinimumTypingDelay = 4 * time.Millisecond
 
 func normalizeInterceptionTypingDelay(delay time.Duration) time.Duration {
 	if delay <= 0 {
