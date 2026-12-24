@@ -229,9 +229,10 @@ func (p *windowsPlatform) stopRecording(cancel bool) {
 
 func (p *windowsPlatform) transcribe(audio []float32,prefix string) {
 	if len(audio)<4000 { p.service.log("Recording too short","Warning",true);return }
-	root:=p.service.dataDir
+	root:=filepath.Join(p.service.dataDir,"speech")
+	if err:=os.MkdirAll(filepath.Join(root,"models"),0o755);err!=nil { p.service.log("Speech folder creation failed: "+err.Error(),"Error",false);return }
 	bin:=os.Getenv("VOICE_TO_TEXT_WHISPER_BIN")
-	if bin=="" { bin=filepath.Join(root,"speech","whisper-cli.exe") }
+	if bin=="" { bin=filepath.Join(root,"whisper-cli.exe") }
 	config:=p.service.configSnapshot()
 	lang:=stringValue(nestedMap(config,"speechRecognition")["language"])
 	model:=os.Getenv("VOICE_TO_TEXT_WHISPER_MODEL_HU")
@@ -239,7 +240,7 @@ func (p *windowsPlatform) transcribe(audio []float32,prefix string) {
 	if model=="" {
 		name:="ggml-pusmogo-hu-q5_0.bin"
 		if strings.HasPrefix(lang,"en") { name="ggml-large-v3-turbo-q5_0.bin" }
-		model=filepath.Join(root,"speech","models",name)
+		model=filepath.Join(root,"models",name)
 	}
 	if _,err:=os.Stat(bin);err!=nil { p.service.log("whisper-cli.exe missing: "+bin,"Error",false);return }
 	if _,err:=os.Stat(model);err!=nil { p.service.log("Whisper model missing: "+model,"Error",false);return }
@@ -340,6 +341,7 @@ func (p *windowsPlatform) Speak(text string) error {
 	config:=p.service.configSnapshot()
 	language:=languageFromConfig(config)
 	root:=filepath.Join(p.service.dataDir,"speech")
+	if err:=os.MkdirAll(root,0o755);err!=nil { return err }
 	bin:=os.Getenv("VOICE_TO_TEXT_TTS_BIN")
 	if bin=="" { bin=filepath.Join(root,"sherpa-onnx-non-streaming-tts-x64.exe") }
 	voice:="hu_HU-berta-medium"
