@@ -834,6 +834,7 @@
               <button
                 type="button"
                 aria-pressed="{$config.others.keyboardBackend === 'winapi'}"
+                disabled={installingBackend !== null}
                 on:click={() => selectKeyboardBackend("winapi")}
                 class="rounded-md px-3 py-2 transition-colors {$config.others.keyboardBackend === 'winapi' ? 'bg-blue-600 text-white' : 'text-neutral-300 hover:bg-neutral-700'}"
               >
@@ -842,6 +843,7 @@
               <button
                 type="button"
                 aria-pressed="{$config.others.keyboardBackend === 'interception'}"
+                disabled={installingBackend !== null}
                 on:click={() => selectKeyboardBackend("interception")}
                 class="rounded-md px-3 py-2 transition-colors {$config.others.keyboardBackend === 'interception' ? 'bg-blue-600 text-white' : 'text-neutral-300 hover:bg-neutral-700'}"
               >
@@ -850,6 +852,7 @@
               <button
                 type="button"
                 aria-pressed="{$config.others.keyboardBackend === 'virtualhid'}"
+                disabled={installingBackend !== null}
                 on:click={() => selectKeyboardBackend("virtualhid")}
                 class="rounded-md px-3 py-2 transition-colors {$config.others.keyboardBackend === 'virtualhid' ? 'bg-blue-600 text-white' : 'text-neutral-300 hover:bg-neutral-700'}"
               >
