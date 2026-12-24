@@ -273,13 +273,13 @@ func newSherpaASREngine(
 		}
 	}
 
-	// Sherpa-ONNX v1.13.8 Windows x64 C ABI. Rumble-2-Flash uses the
+	// Sherpa-ONNX v2.0.4 Windows x64 C ABI. Rumble-2-Flash uses the
 	// Qwen3-ASR config layout. Offsets match the upstream c-api.h:
 	// feature sample_rate/dim 0/4; model tokens 104, threads 112, provider 120;
 	// qwen3_asr frontend 416, encoder 424, decoder 432, tokenizer 440,
 	// max_total_len 448, max_new_tokens 452, temperature 456, top_p 460,
 	// seed 464, hotwords 472; decoding method 528.
-	storage := new([128]uintptr) // 1024 bytes; larger than the C config.
+	storage := new([256]uintptr) // 2048 bytes; zeroed and larger than the C config.
 	base := unsafe.Pointer(&storage[0])
 	writeI32 := func(offset uintptr, value int32) {
 		*(*int32)(unsafe.Add(base, offset)) = value

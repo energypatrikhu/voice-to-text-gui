@@ -19,15 +19,22 @@ import (
 )
 
 const (
+	// Piper TTS remains on v1.13.8 because Sherpa-ONNX 2.x deprecated
+	// the VITS espeak-ng data_dir path used by the bundled Piper voices.
 	sherpaRuntimeURL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8/sherpa-onnx-v1.13.8-win-x64-shared-MT-Release.tar.bz2"
 	sherpaRuntimeSHA = "6dffdc715a4465b989446a6105265d2cb345e7101591a17d35534b6758f6e8df"
+
+	// Rumble-2-Flash requires the Qwen3-ASR control-token and tokenizer
+	// fixes introduced after v1.13.8. Keep its runtime separate from TTS.
+	sherpaASRRuntimeURL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-v2.0.4-win-x64-shared-MT-Release.tar.bz2"
+	sherpaASRRuntimeSHA = "111d4a471e049b65137bef589837f4fdcab4d4732cc4e4a7f2412f16063d41bc"
 
 	rumbleASRModelName = "sherpa-onnx-rumble-2-flash-int8-2026-12-04"
 	rumbleASRArchiveURL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/" + rumbleASRModelName + ".tar.bz2"
 	rumbleASRArchiveSHA = "c79f486d5a042af4c1ab7b53e481422fa7692a02a5f3bc8985e2c984439d1c41"
 
-	sherpaCUDARuntimeURL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8/sherpa-onnx-v1.13.8-cuda-12.x-cudnn-9.x-onnxruntime1.28.2-win-x64-cuda.tar.bz2"
-	sherpaCUDARuntimeSHA = "066c5b54dbafaa1388001a9c9837ac1374dbba6d6678f193ca06aa0d8e94d8c3"
+	sherpaASRCUDARuntimeURL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-v2.0.4-cuda-12.x-cudnn-9.x-onnxruntime1.28.2-win-x64-cuda.tar.bz2"
+	sherpaASRCUDARuntimeSHA = "86a80e72f1decb73cd287c811d95c9bacbd604c3957eefa51f53346484ec42e3"
 )
 
 type speechAssetProgress func(message string)
@@ -38,19 +45,47 @@ var (
 )
 
 func ensureSherpaRuntime(dataDir string, progress speechAssetProgress) (string, error) {
+	return ensureSherpaRuntimeAt(
+		dataDir,
+		"sherpa-runtime-mt",
+		"sherpa-runtime-mt-unpacked",
+		"sherpa-onnx-runtime-v1.13.8.tar.bz2",
+		"v1.13.8-win-x64-shared-MT-Release",
+		sherpaRuntimeURL,
+		sherpaRuntimeSHA,
+		progress,
+	)
+}
+
+func ensureSherpaASRRuntime(dataDir string, progress speechAssetProgress) (string, error) {
+	return ensureSherpaRuntimeAt(
+		dataDir,
+		"sherpa-runtime-asr-mt",
+		"sherpa-runtime-asr-mt-unpacked",
+		"sherpa-onnx-asr-runtime-v2.0.4.tar.bz2",
+		"v2.0.4-win-x64-shared-MT-Release",
+		sherpaASRRuntimeURL,
+		sherpaASRRuntimeSHA,
+		progress,
+	)
+}
+
+func ensureSherpaRuntimeAt(
+	dataDir, runtimeDirName, extractDirName, archiveName, runtimeVersion, url, expectedSHA string,
+	progress speechAssetProgress,
+) (string, error) {
 	speechProvisionMu.Lock()
 	defer speechProvisionMu.Unlock()
 
 	root := filepath.Join(dataDir, "speech")
 	cache := filepath.Join(root, "downloads")
-	extractDir := filepath.Join(root, "sherpa-runtime-mt-unpacked")
-	runtimeDir := filepath.Join(root, "sherpa-runtime-mt")
+	extractDir := filepath.Join(root, extractDirName)
+	runtimeDir := filepath.Join(root, runtimeDirName)
 	if err := os.MkdirAll(cache, 0o700); err != nil {
 		return "", fmt.Errorf("create speech asset directory: %w", err)
 	}
 
 	capiDLL := filepath.Join(runtimeDir, "sherpa-onnx-c-api.dll")
-	runtimeVersion := "v1.13.8-win-x64-shared-MT-Release"
 	versionFile := filepath.Join(runtimeDir, ".runtime-version")
 	versionData, versionErr := os.ReadFile(versionFile)
 	runtimeReady := versionErr == nil && strings.TrimSpace(string(versionData)) == runtimeVersion &&
@@ -59,11 +94,11 @@ func ensureSherpaRuntime(dataDir string, progress speechAssetProgress) (string, 
 		regularSpeechFile(filepath.Join(runtimeDir, "onnxruntime.dll"))
 	if !runtimeReady {
 		if progress != nil {
-			progress("Downloading offline speech engine (Sherpa-ONNX shared-MT)")
+			progress("Downloading Sherpa-ONNX " + runtimeVersion)
 		}
-		archive := filepath.Join(cache, "sherpa-onnx-runtime.tar.bz2")
-		if err := downloadSpeechAsset(sherpaRuntimeURL, archive, sherpaRuntimeSHA, progress); err != nil {
-			return "", fmt.Errorf("download Sherpa-ONNX runtime: %w", err)
+		archive := filepath.Join(cache, archiveName)
+		if err := downloadSpeechAsset(url, archive, expectedSHA, progress); err != nil {
+			return "", fmt.Errorf("download Sherpa-ONNX runtime %s: %w", runtimeVersion, err)
 		}
 		if err := os.RemoveAll(extractDir); err != nil {
 			return "", fmt.Errorf("clean previous Sherpa-ONNX extraction: %w", err)
@@ -80,6 +115,7 @@ func ensureSherpaRuntime(dataDir string, progress speechAssetProgress) (string, 
 		if err := os.WriteFile(versionFile, []byte(runtimeVersion+"\n"), 0o600); err != nil {
 			return "", fmt.Errorf("write Sherpa-ONNX runtime version: %w", err)
 		}
+		_ = os.RemoveAll(extractDir)
 		_ = os.Remove(archive)
 	}
 	return capiDLL, nil
@@ -140,20 +176,20 @@ func hasNVIDIAWindowsDriver() bool {
 	return err == nil && info.Mode().IsRegular()
 }
 
-func ensureSherpaCUDARuntime(dataDir string, progress speechAssetProgress) (string, error) {
+func ensureSherpaASRCUDARuntime(dataDir string, progress speechAssetProgress) (string, error) {
 	speechProvisionMu.Lock()
 	defer speechProvisionMu.Unlock()
 
 	root := filepath.Join(dataDir, "speech")
 	cache := filepath.Join(root, "downloads")
-	extractDir := filepath.Join(root, "sherpa-runtime-cuda12-unpacked")
-	runtimeDir := filepath.Join(root, "sherpa-runtime-cuda12")
+	extractDir := filepath.Join(root, "sherpa-runtime-asr-cuda12-unpacked")
+	runtimeDir := filepath.Join(root, "sherpa-runtime-asr-cuda12")
 	if err := os.MkdirAll(cache, 0o700); err != nil {
 		return "", fmt.Errorf("create CUDA speech runtime directory: %w", err)
 	}
 
 	capiDLL := filepath.Join(runtimeDir, "sherpa-onnx-c-api.dll")
-	runtimeVersion := "v1.13.8-cuda-12-cudnn-9-onnxruntime-1.28.2-win-x64"
+	runtimeVersion := "v2.0.4-cuda-12-cudnn-9-onnxruntime-1.28.2-win-x64"
 	versionFile := filepath.Join(runtimeDir, ".runtime-version")
 	versionData, versionErr := os.ReadFile(versionFile)
 	runtimeReady := versionErr == nil && strings.TrimSpace(string(versionData)) == runtimeVersion &&
@@ -163,10 +199,10 @@ func ensureSherpaCUDARuntime(dataDir string, progress speechAssetProgress) (stri
 		regularSpeechFile(filepath.Join(runtimeDir, "onnxruntime_providers_cuda.dll"))
 	if !runtimeReady {
 		if progress != nil {
-			progress("Downloading optional NVIDIA CUDA speech runtime (approximately 568 MiB)")
+			progress("Downloading optional Sherpa-ONNX v2.0.4 CUDA runtime (approximately 579 MiB compressed)")
 		}
-		archive := filepath.Join(cache, "sherpa-onnx-cuda12-runtime.tar.bz2")
-		if err := downloadSpeechAsset(sherpaCUDARuntimeURL, archive, sherpaCUDARuntimeSHA, progress); err != nil {
+		archive := filepath.Join(cache, "sherpa-onnx-asr-cuda12-runtime-v2.0.4.tar.bz2")
+		if err := downloadSpeechAsset(sherpaASRCUDARuntimeURL, archive, sherpaASRCUDARuntimeSHA, progress); err != nil {
 			return "", fmt.Errorf("download Sherpa-ONNX CUDA runtime: %w", err)
 		}
 		if err := os.RemoveAll(extractDir); err != nil {
@@ -199,7 +235,7 @@ func ensureRumbleASRAssets(dataDir string, progress speechAssetProgress) (rumble
 
 	assets := rumbleASRAssets{}
 	var err error
-	assets.cpuLibrary, err = ensureSherpaRuntime(dataDir, progress)
+	assets.cpuLibrary, err = ensureSherpaASRRuntime(dataDir, progress)
 	if err != nil {
 		return rumbleASRAssets{}, err
 	}
@@ -249,7 +285,7 @@ func ensureRumbleASRAssets(dataDir string, progress speechAssetProgress) (rumble
 
 	if hasNVIDIAWindowsDriver() {
 		if assets.cudaError = checkSherpaCUDADependencies(); assets.cudaError == nil {
-			assets.cudaLibrary, assets.cudaError = ensureSherpaCUDARuntime(dataDir, progress)
+			assets.cudaLibrary, assets.cudaError = ensureSherpaASRCUDARuntime(dataDir, progress)
 		}
 	}
 
@@ -371,7 +407,7 @@ func (p *windowsPlatform) prepareSpeechAssets(announceStartup bool) {
 			provider = p.asrEngine.provider
 		}
 		p.asrMu.Unlock()
-		p.service.log(fmt.Sprintf("Speech recognition is ready (engine=Sherpa-ONNX Rumble-2-Flash 0.5B INT8, languages=45 incl. Hungarian [language selector enabled], provider=%s)", strings.ToUpper(provider)), "Info", false)
+		p.service.log(fmt.Sprintf("Speech recognition is ready (engine=Sherpa-ONNX v2.0.4 Rumble-2-Flash 0.5B INT8, languages=45 incl. Hungarian [language selector enabled], provider=%s)", strings.ToUpper(provider)), "Info", false)
 	}
 
 	feedback := nestedMap(config, "feedback")
