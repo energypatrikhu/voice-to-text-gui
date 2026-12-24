@@ -386,7 +386,7 @@ func (p *windowsPlatform) prepareSpeechAssets() {
 		ttsLanguage = "hu"
 	}
 	progress := func(message string) {
-		p.service.log("Speech assets: "+message, "Info", true)
+		p.service.log("Speech assets: "+message, "Info", false)
 	}
 
 	if _, _, err := ensureWhisperAssets(p.service.dataDir, recognitionLanguage, progress); err != nil {
