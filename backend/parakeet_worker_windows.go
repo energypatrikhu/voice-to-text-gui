@@ -3,9 +3,7 @@
 package main
 
 import (
-	"archive/zip"
 	"bufio"
-	"bytes"
 	_ "embed"
 	"encoding/json"
 	"errors"
@@ -19,7 +17,7 @@ import (
 	"time"
 )
 
-//go:embed resources/native/windows/amd64/parakeet-worker.zip
+//go:embed resources/native/windows/amd64/Parakeet.Worker.exe
 var bundledParakeetWorker []byte
 
 type parakeetWorkerMessage struct {
@@ -55,50 +53,21 @@ func (w *parakeetWorker) processError() error {
 }
 
 func extractParakeetWorker(destination string) (string, error) {
-	if len(bundledParakeetWorker) < 22 {
-		return "", errors.New("bundled Parakeet worker archive is missing; publish backend/parakeet-worker and rebuild parakeet-worker.zip")
-	}
-	reader, err := zip.NewReader(bytes.NewReader(bundledParakeetWorker), int64(len(bundledParakeetWorker)))
-	if err != nil {
-		return "", fmt.Errorf("open bundled Parakeet worker: %w", err)
+	// A real self-contained .NET worker is tens or hundreds of MiB. This
+	// catches the old 22-byte placeholder before trying to launch it.
+	if len(bundledParakeetWorker) < 1<<20 {
+		return "", fmt.Errorf("embedded Parakeet.Worker.exe is missing or incomplete (%d bytes); run the Windows build task so dotnet publish runs before go build", len(bundledParakeetWorker))
 	}
 	root, err := filepath.Abs(destination)
 	if err != nil {
 		return "", err
 	}
-	for _, file := range reader.File {
-		name := filepath.Clean(filepath.FromSlash(file.Name))
-		if name == "." || filepath.IsAbs(name) || name == ".." || strings.HasPrefix(name, ".."+string(filepath.Separator)) {
-			return "", fmt.Errorf("unsafe worker archive path %q", file.Name)
-		}
-		target := filepath.Join(root, name)
-		if file.FileInfo().IsDir() {
-			if err := os.MkdirAll(target, 0o700); err != nil {
-				return "", err
-			}
-			continue
-		}
-		if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
-			return "", err
-		}
-		input, err := file.Open()
-		if err != nil {
-			return "", err
-		}
-		output, err := os.OpenFile(target, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o700)
-		if err != nil {
-			_ = input.Close()
-			return "", err
-		}
-		_, copyErr := io.Copy(output, input)
-		closeOutputErr, closeInputErr := output.Close(), input.Close()
-		if err := errors.Join(copyErr, closeOutputErr, closeInputErr); err != nil {
-			return "", err
-		}
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		return "", err
 	}
 	executable := filepath.Join(root, "Parakeet.Worker.exe")
-	if info, err := os.Stat(executable); err != nil || !info.Mode().IsRegular() {
-		return "", errors.New("Parakeet.Worker.exe is missing from the embedded archive")
+	if err := os.WriteFile(executable, bundledParakeetWorker, 0o700); err != nil {
+		return "", fmt.Errorf("extract embedded Parakeet worker: %w", err)
 	}
 	return executable, nil
 }

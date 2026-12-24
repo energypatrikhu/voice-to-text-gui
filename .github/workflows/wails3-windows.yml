@@ -50,13 +50,13 @@ jobs:
         with:
           bun-version: latest
 
-      - name: Publish self-contained Parakeet worker
+      - name: Publish self-contained Parakeet worker for embedding
         shell: pwsh
         run: |
           $publish = "backend/resources/native/windows/amd64/parakeet-worker"
           New-Item -ItemType Directory -Force $publish | Out-Null
           dotnet publish backend/parakeet-worker/Parakeet.Worker.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o $publish
-          Compress-Archive -Path "$publish/*" -DestinationPath "backend/resources/native/windows/amd64/parakeet-worker.zip" -Force
+          Copy-Item -Force "$publish/Parakeet.Worker.exe" "backend/resources/native/windows/amd64/Parakeet.Worker.exe"
 
       - name: Install Go dependencies
         run: go mod tidy

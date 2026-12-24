@@ -35,14 +35,14 @@ tasks:
       - wails3 generate icons -input build/appicon.png -windowsfilename build/windows/icon.ico
 
   parakeet-worker:
-    desc: Publish the self-contained Parakeet inference worker
+    desc: Publish the self-contained Parakeet worker and stage its executable for Go embedding
     cmds:
       - git submodule update --init --recursive
       - dotnet publish backend/parakeet-worker/Parakeet.Worker.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o backend/resources/native/windows/amd64/parakeet-worker
-      - powershell -NoProfile -Command "Compress-Archive -Path 'backend/resources/native/windows/amd64/parakeet-worker/*' -DestinationPath 'backend/resources/native/windows/amd64/parakeet-worker.zip' -Force"
+      - powershell -NoProfile -Command "Copy-Item -Force 'backend/resources/native/windows/amd64/parakeet-worker/Parakeet.Worker.exe' 'backend/resources/native/windows/amd64/Parakeet.Worker.exe'"
 
   build:
-    desc: Build the Windows amd64 Wails application
+    desc: Build the Windows amd64 Wails application with the Parakeet worker embedded
     deps: [frontend, icons, parakeet-worker]
     cmds:
       - wails3 generate syso -arch amd64 -icon build/windows/icon.ico -manifest build/windows/wails.exe.manifest -out backend/wails_windows_amd64.syso
