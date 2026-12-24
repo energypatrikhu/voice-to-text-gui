@@ -46,7 +46,7 @@ Or pass exact versions directly to the script:
 
 The special `latest` selector is deliberately rejected. The preparation script prints whether a newer stable release exists. The app itself performs no runtime update checks; updating a runtime requires deliberately changing its pin and rebuilding.
 
-The Interception v1.0.1 release does not publish a checksum alongside its archive, so its known SHA-256 is kept as a verification fallback. If a future Interception release does not publish a GitHub asset digest or SHA256SUMS.txt, supply its verified archive digest using `$env:INTERCEPTION_SHA256` or `-InterceptionSha256`; the script fails closed instead of downloading an unverified archive. Whisper releases publish a release asset digest or checksum file.
+The pinned Interception v1.0.1 and Whisper v1.9.6 archives use direct GitHub release URLs and locally pinned SHA-256 digests, so ordinary builds do not need the GitHub REST API to resolve those assets. The Interception v1.0.1 release does not publish a checksum alongside its archive; its independently recorded SHA-256 is pinned in the preparation script. The Whisper v1.9.6 digest is pinned from the upstream release asset metadata. For custom runtime versions, the script resolves GitHub release metadata and uses its asset digest or `SHA256SUMS.txt`; set `$env:GH_TOKEN` or `$env:GITHUB_TOKEN` to authenticate those API requests. If a custom Interception release has no upstream checksum, supply its verified archive digest using `$env:INTERCEPTION_SHA256` or `-InterceptionSha256`; the script fails closed instead of downloading an unverified archive.
 
 Sherpa-ONNX TTS remains pinned to v1.13.8 because newer 2.x releases changed the Piper VITS espeak-ng data_dir path used by the current voice integration.
 

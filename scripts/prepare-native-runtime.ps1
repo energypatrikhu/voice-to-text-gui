@@ -31,6 +31,10 @@ $interceptionKnownArchiveHashes = @{
 }
 $utf8NoBom = New-Object System.Text.UTF8Encoding -ArgumentList $false
 
+$whisperKnownArchiveHashes = @{
+    "v1.9.6" = "381ca61dfc5835c9dc8414caf38795120954c6fb3207f7436cd66d932efb5ddb"
+}
+
 function Resolve-VersionSelector([string] $Value, [string] $EnvironmentValue, [string] $DefaultValue) {
     $selected = $DefaultValue
     if (-not [string]::IsNullOrWhiteSpace($EnvironmentValue)) {
@@ -67,6 +71,54 @@ function Get-Sha256([string] $Path) {
     }
 }
 
+function Get-GitHubHeaders([string] $UserAgent) {
+    $headers = @{
+        Accept = "application/vnd.github+json"
+        "X-GitHub-Api-Version" = "2022-11-28"
+        "User-Agent" = $UserAgent
+    }
+
+    # Optional authentication raises the REST API limit for custom version pins.
+    # GH_TOKEN is the GitHub CLI convention; GITHUB_TOKEN also works in CI.
+    $token = $env:GH_TOKEN
+    if ([string]::IsNullOrWhiteSpace($token)) {
+        $token = $env:GITHUB_TOKEN
+    }
+    if (-not [string]::IsNullOrWhiteSpace($token)) {
+        $headers.Authorization = "Bearer $($token.Trim())"
+    }
+
+    return $headers
+}
+
+function New-PinnedGitHubReleaseAsset(
+    [string] $Owner,
+    [string] $Repository,
+    [string] $Version,
+    [string] $AssetName
+) {
+    $tag = $Version.Trim()
+    if (-not $tag.StartsWith("v", [System.StringComparison]::OrdinalIgnoreCase)) {
+        $tag = "v$tag"
+    }
+
+    # Fixed release URLs avoid making ordinary builds depend on the GitHub API.
+    # The archive is still verified against the locally pinned SHA-256 digest.
+    $assetUrl = "https://github.com/$Owner/$Repository/releases/download/$([uri]::EscapeDataString($tag))/$([uri]::EscapeDataString($AssetName))"
+    return [pscustomobject]@{
+        tag_name = $tag
+        draft = $false
+        prerelease = $false
+        assets = @(
+            [pscustomobject]@{
+                name = $AssetName
+                browser_download_url = $assetUrl
+                digest = $null
+            }
+        )
+    }
+}
+
 function Get-GitHubRelease([string] $Owner, [string] $Repository, [string] $Version) {
     $baseUrl = "https://api.github.com/repos/$Owner/$Repository/releases"
     $tag = $Version
@@ -75,11 +127,7 @@ function Get-GitHubRelease([string] $Owner, [string] $Repository, [string] $Vers
     }
     $uri = "$baseUrl/tags/$([uri]::EscapeDataString($tag))"
 
-    $headers = @{
-        Accept = "application/vnd.github+json"
-        "X-GitHub-Api-Version" = "2022-11-28"
-        "User-Agent" = "voice-to-text-gui-runtime-preparer"
-    }
+    $headers = Get-GitHubHeaders "voice-to-text-gui-runtime-preparer"
 
     try {
         $release = Invoke-RestMethod -Method Get -Uri $uri -Headers $headers -UseBasicParsing -TimeoutSec 30
@@ -100,11 +148,7 @@ function Get-GitHubRelease([string] $Owner, [string] $Repository, [string] $Vers
 
 function Get-LatestStableGitHubRelease([string] $Owner, [string] $Repository) {
     $uri = "https://api.github.com/repos/$Owner/$Repository/releases?per_page=100"
-    $headers = @{
-        Accept = "application/vnd.github+json"
-        "X-GitHub-Api-Version" = "2022-11-28"
-        "User-Agent" = "voice-to-text-gui-runtime-update-check"
-    }
+    $headers = Get-GitHubHeaders "voice-to-text-gui-runtime-update-check"
 
     $releases = Invoke-RestMethod -Method Get -Uri $uri -Headers $headers -UseBasicParsing -TimeoutSec 30
     $stable = @(
@@ -145,18 +189,14 @@ function Show-PinnedReleaseUpdateStatus([string] $Owner, [string] $Repository, [
         }
     }
     catch {
-        Write-Warning "Could not check stable updates for $Owner/$Repository; the pinned version $PinnedTag will still be used. $($_.Exception.Message)"
+        Write-Host "[UPDATE CHECK UNAVAILABLE] Could not query $Owner/$Repository; the pinned version $PinnedTag will still be used. $($_.Exception.Message)" -ForegroundColor DarkYellow
     }
 }
 
 function Show-PinnedGitTagUpdateStatus([string] $Owner, [string] $Repository, [string] $Tag, [string] $PinnedCommit) {
     try {
         $uri = "https://api.github.com/repos/$Owner/$Repository/git/ref/tags/$([uri]::EscapeDataString($Tag))"
-        $headers = @{
-            Accept = "application/vnd.github+json"
-            "X-GitHub-Api-Version" = "2022-11-28"
-            "User-Agent" = "voice-to-text-gui-model-update-check"
-        }
+        $headers = Get-GitHubHeaders "voice-to-text-gui-model-update-check"
         $reference = Invoke-RestMethod -Method Get -Uri $uri -Headers $headers -UseBasicParsing -TimeoutSec 30
         $currentCommit = $reference.object.sha
         if ($currentCommit -ne $PinnedCommit) {
@@ -168,7 +208,7 @@ function Show-PinnedGitTagUpdateStatus([string] $Owner, [string] $Repository, [s
         }
     }
     catch {
-        Write-Warning "Could not check the pinned model tag $Owner/$Repository '$Tag'; existing asset pins will still be used. $($_.Exception.Message)"
+        Write-Host "[UPDATE CHECK UNAVAILABLE] Could not query $Owner/$Repository tag '$Tag'; existing asset pins will still be used. $($_.Exception.Message)" -ForegroundColor DarkYellow
     }
 }
 
@@ -291,7 +331,19 @@ function Copy-ZipEntryToFile($Entry, [string] $Destination) {
 }
 
 function Ensure-InterceptionAssets {
-    $release = Get-GitHubRelease "oblitum" "Interception" $InterceptionVersion
+    $versionTag = $InterceptionVersion.Trim()
+    if (-not $versionTag.StartsWith("v", [System.StringComparison]::OrdinalIgnoreCase)) {
+        $versionTag = "v$versionTag"
+    }
+
+    if ($interceptionKnownArchiveHashes.ContainsKey($versionTag)) {
+        $release = New-PinnedGitHubReleaseAsset "oblitum" "Interception" $versionTag "Interception.zip"
+        Write-Host "[PINNED ASSET] Using the direct Interception $versionTag release URL; SHA-256 verification is enabled."
+    }
+    else {
+        $release = Get-GitHubRelease "oblitum" "Interception" $InterceptionVersion
+    }
+
     $asset = Get-ReleaseAsset $release "Interception.zip"
     $fallbackHash = $null
     if ($interceptionKnownArchiveHashes.ContainsKey($release.tag_name)) {
@@ -381,9 +433,25 @@ function Test-WhisperRuntimeArchive([string] $Path) {
 }
 
 function Ensure-WhisperRuntime {
-    $release = Get-GitHubRelease "li-ruijie" "whisper-cpp-win-vulkan" $WhisperVersion
+    $versionTag = $WhisperVersion.Trim()
+    if (-not $versionTag.StartsWith("v", [System.StringComparison]::OrdinalIgnoreCase)) {
+        $versionTag = "v$versionTag"
+    }
+
+    if ($whisperKnownArchiveHashes.ContainsKey($versionTag)) {
+        $release = New-PinnedGitHubReleaseAsset "li-ruijie" "whisper-cpp-win-vulkan" $versionTag "whisper-bin-win-vulkan-x64.zip"
+        Write-Host "[PINNED ASSET] Using the direct Whisper $versionTag release URL; SHA-256 verification is enabled."
+    }
+    else {
+        $release = Get-GitHubRelease "li-ruijie" "whisper-cpp-win-vulkan" $WhisperVersion
+    }
+
     $asset = Get-ReleaseAsset $release "whisper-bin-win-vulkan-x64.zip"
-    $expectedHash = Get-ReleaseAssetSha256 $release $asset "" ""
+    $fallbackHash = $null
+    if ($whisperKnownArchiveHashes.ContainsKey($release.tag_name)) {
+        $fallbackHash = $whisperKnownArchiveHashes[$release.tag_name]
+    }
+    $expectedHash = Get-ReleaseAssetSha256 $release $asset "" $fallbackHash
     $version = "li-ruijie/whisper-cpp-win-vulkan@$($release.tag_name)"
 
     Download-VerifiedAsset $asset $whisperArchivePath $expectedHash
