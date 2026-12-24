@@ -874,9 +874,6 @@ func (s *DesktopService) executeCommand(command string, fromSpeech bool) {
 	}
 }
 func (s *DesktopService) expandInlineMacros(text string, depth int) string {
-	if depth >= 8 {
-		return ""
-	}
 	config := s.configSnapshot()
 	prefix := stringValue(nestedMap(config, "commands")["prefix"])
 	splitter := stringValue(nestedMap(config, "commands")["splitter"])
@@ -888,6 +885,10 @@ func (s *DesktopService) expandInlineMacros(text string, depth int) string {
 	}
 	pattern := "\\{" + regexp.QuoteMeta(prefix) + "(?:makró|makrók|szöveg|szövegek|macro|macros|text|texts)" + regexp.QuoteMeta(splitter) + "([^{}]+)\\}"
 	re := regexp.MustCompile("(?i)" + pattern)
+	if depth >= 8 {
+		// Remove only unresolved recursive references; preserve surrounding text.
+		return re.ReplaceAllString(text, "")
+	}
 	return re.ReplaceAllStringFunc(text, func(match string) string {
 		parts := re.FindStringSubmatch(match)
 		if len(parts) < 2 {
