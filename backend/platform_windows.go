@@ -673,26 +673,77 @@ func (p *windowsPlatform) transcribe(audio []float32, prefix string) {
 		p.service.log("Sherpa-ONNX transcription failed: "+err.Error(), "Error", false)
 		return
 	}
+	transcript = strings.TrimSpace(strings.TrimPrefix(transcript, "[BLANK_AUDIO]"))
+
+	// A forced language prompt can occasionally produce no text on short or
+	// noisy clips. Retry only empty results with Rumble's automatic language
+	// detection; successful forced-language decodes incur no extra inference.
+	languageLog := "automatic"
+	if language != "" {
+		languageLog = language
+		if transcript == "" {
+			p.service.log(
+				"Rumble-2-Flash returned no text with the selected language; retrying with automatic language detection",
+				"Info",
+				false,
+			)
+			fallbackTranscript, fallbackErr := p.transcribeWithSherpa(audio, "")
+			if fallbackErr != nil {
+				p.service.log("Sherpa-ONNX automatic-language retry failed: "+fallbackErr.Error(), "Error", false)
+				return
+			}
+			transcript = strings.TrimSpace(strings.TrimPrefix(fallbackTranscript, "[BLANK_AUDIO]"))
+			if transcript != "" {
+				languageLog = "automatic fallback"
+			}
+		}
+	}
+
 	transcriptionDuration := time.Since(transcriptionStarted)
 	realTimeFactor := 0.0
 	if audioDuration > 0 {
 		realTimeFactor = transcriptionDuration.Seconds() / audioDuration.Seconds()
 	}
-	languageLog := "automatic"
-	if language != "" {
-		languageLog = language
-	}
 	p.service.log(fmt.Sprintf(
 		"Speech recognition completed in %.2fs for %.1fs of audio (%.2fx real-time, language=%s)",
 		transcriptionDuration.Seconds(), audioDuration.Seconds(), realTimeFactor, languageLog,
 	), "Info", false)
-	transcript = strings.TrimSpace(strings.TrimPrefix(transcript, "[BLANK_AUDIO]"))
 	if transcript == "" {
-		p.service.log(fmt.Sprintf("Rumble-2-Flash returned no text for %.1fs of audio", audioDuration.Seconds()), "Warning", false)
+		peak, rms := speechSignalLevels(audio)
+		p.service.log(
+			fmt.Sprintf("Rumble-2-Flash returned no text for %.1fs of audio (peak=%.4f, RMS=%.4f)", audioDuration.Seconds(), peak, rms),
+			"Warning",
+			false,
+		)
 		return
 	}
 	p.service.log(fmt.Sprintf("Rumble-2-Flash produced a transcript (%d characters)", len([]rune(transcript))), "Info", false)
 	p.service.processTranscript(transcript, prefix)
+}
+
+
+func speechSignalLevels(samples []float32) (peak, rms float64) {
+	if len(samples) == 0 {
+		return 0, 0
+	}
+	var sumSquares float64
+	var valid int
+	for _, sample := range samples {
+		value := float64(sample)
+		if math.IsNaN(value) || math.IsInf(value, 0) {
+			continue
+		}
+		absolute := math.Abs(value)
+		if absolute > peak {
+			peak = absolute
+		}
+		sumSquares += value * value
+		valid++
+	}
+	if valid > 0 {
+		rms = math.Sqrt(sumSquares / float64(valid))
+	}
+	return peak, rms
 }
 
 func writeWAV(path string, samples []float32, rate int) error {

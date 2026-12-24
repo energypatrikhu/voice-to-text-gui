@@ -15,10 +15,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-const (
-	sherpaASRSampleRate              = 16000
-	sherpaASRDecodingMethodOffset uintptr = 544 // Sherpa-ONNX v2.0.4 Windows x64 C ABI.
-)
+const sherpaASRSampleRate = 16000
 
 // sherpaASREngine owns a resident Sherpa-ONNX Rumble-2-Flash offline
 // recognizer. Each push-to-talk recording is submitted as one full waveform.
@@ -323,7 +320,7 @@ func newSherpaASREngine(
 	writeF32(460, 0.8)
 	writeI32(464, 42)
 	writePtr(472, &emptyBytes[0])
-	writePtr(sherpaASRDecodingMethodOffset, &greedyBytes[0])
+	writePtr(544, &greedyBytes[0])
 
 	engine.recognizer = createRecognizer((*byte)(base))
 	runtime.KeepAlive(storage)

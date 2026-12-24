@@ -3,6 +3,7 @@
 package main
 
 import (
+	"math"
 	"os"
 	"path/filepath"
 	"testing"
@@ -34,6 +35,20 @@ func TestMissingSherpaCUDADependenciesAreReported(t *testing.T) {
 	missing := missingSherpaCUDADependencies([]string{t.TempDir()})
 	if len(missing) == 0 || missing[0] != "cublasLt64_12.dll" {
 		t.Fatalf("missing dependencies = %v, want first missing DLL cublasLt64_12.dll", missing)
+	}
+}
+
+func TestSpeechSignalLevels(t *testing.T) {
+	peak, rms := speechSignalLevels([]float32{0, 0.5, -0.5, 0})
+	if peak != 0.5 {
+		t.Fatalf("peak = %f, want 0.5", peak)
+	}
+	if rms < 0.3535 || rms > 0.3536 {
+		t.Fatalf("RMS = %f, want approximately 0.35355", rms)
+	}
+	peak, rms = speechSignalLevels([]float32{0, float32(math.NaN()), float32(math.Inf(1))})
+	if peak != 0 || rms != 0 {
+		t.Fatalf("non-finite samples produced peak=%f RMS=%f, want both zero", peak, rms)
 	}
 }
 
