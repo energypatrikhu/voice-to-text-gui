@@ -761,7 +761,7 @@ func (s *DesktopService) executeCommand(command string, fromSpeech bool) {
 			}
 
 			// Text and voice commands both execute macros by typing their contents.
-			if err := s.typeOutput(text, false); err != nil {
+			if err := s.typeMacroText(text); err != nil {
 				s.log("Macro output failed: "+err.Error(), "Error", false)
 			}
 			return
@@ -920,6 +920,139 @@ func (s *DesktopService) typeOutput(text string, isCommand bool) error {
 				return err
 			}
 		}
+	}
+	return nil
+}
+
+func (s *DesktopService) typeMacroText(text string) error {
+	config := s.configSnapshot()
+	output := nestedMap(config, "output")
+	others := nestedMap(config, "others")
+	mtaMode := boolValue(others["mtaConsoleInputMode"])
+
+	delay := time.Duration(numberValue(output["typingDelay"], 50)) * time.Millisecond
+	if !boolValue(output["animated"]) {
+		delay = 0
+	}
+
+	if mtaMode {
+		if err := s.platform.SendKey("f8"); err != nil {
+			return err
+		}
+	}
+
+	tokenPattern := regexp.MustCompile(`\{([^{}]+)\}`)
+	last := 0
+	for _, match := range tokenPattern.FindAllStringSubmatchIndex(text, -1) {
+		if match[0] > last {
+			if err := s.typeMacroLiteral(text[last:match[0]], delay); err != nil {
+				return err
+			}
+		}
+
+		token := text[match[2]:match[3]]
+		if err := s.typeMacroToken(token, delay); err != nil {
+			return err
+		}
+		last = match[1]
+	}
+
+	if last < len(text) {
+		if err := s.typeMacroLiteral(text[last:], delay); err != nil {
+			return err
+		}
+	}
+
+	if mtaMode {
+		if err := s.platform.SendKey("enter"); err != nil {
+			return err
+		}
+		return s.platform.SendKey("f8")
+	}
+	return nil
+}
+
+func (s *DesktopService) typeMacroLiteral(text string, delay time.Duration) error {
+	for _, segment := range splitText(text, 90) {
+		if err := s.platform.TypeText(segment, delay); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *DesktopService) typeMacroToken(token string, delay time.Duration) error {
+	name := strings.ToLower(token)
+
+	literals := map[string]string{
+		"comma": ",",
+		"minus": "-",
+		"period": ".",
+		"semicolon": ";",
+		"equals": "=",
+		"slash": "/",
+		"backslash": "\\",
+		"curlybracketopen": "{",
+		"curlybracketclosed": "}",
+		"bracketopen": "(",
+		"bracketclosed": ")",
+		"squarebracketopen": "[",
+		"squarebracketclosed": "]",
+	}
+	if literal, ok := literals[name]; ok {
+		return s.typeMacroLiteral(literal, delay)
+	}
+
+	config := s.configSnapshot()
+	commandPrefix := stringValue(nestedMap(config, "commands")["prefix"])
+	if commandPrefix == "" {
+		commandPrefix = "!"
+	}
+	if strings.HasPrefix(token, commandPrefix) {
+		s.executeCommand(token, true)
+		return nil
+	}
+
+	keyTokens := map[string]string{
+		"backspace": "backspace",
+		"tab": "tab",
+		"enter": "enter",
+		"capslock": "capslock",
+		"escape": "escape",
+		"space": "space",
+		"pageup": "pageup",
+		"pagedown": "pagedown",
+		"end": "end",
+		"home": "home",
+		"insert": "insert",
+		"delete": "delete",
+		"ctrl": "ctrl",
+		"alt": "alt",
+		"shift": "shift",
+		"win": "win",
+		"scrolllock": "scrolllock",
+		"printscreen": "printscreen",
+		"pausebreak": "pausebreak",
+	}
+	for i := 1; i <= 24; i++ {
+		key := "f" + strconv.Itoa(i)
+		keyTokens[key] = key
+	}
+	for _, key := range []string{
+		"0", "1", "2", "3", "4", "5", "6", "7", "8", "9",
+		"a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m",
+		"n", "o", "p", "q", "r", "s", "t", "u", "v", "w", "x", "y", "z",
+	} {
+		keyTokens[key] = key
+	}
+
+	if key, ok := keyTokens[name]; ok {
+		return s.platform.SendKey(key)
+	}
+
+	switch name {
+	case "é", "ó", "ü", "ö", "ő", "ű", "ú", "á", "í":
+		return s.typeMacroLiteral(name, delay)
 	}
 	return nil
 }
