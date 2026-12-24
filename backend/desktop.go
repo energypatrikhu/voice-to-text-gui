@@ -38,6 +38,7 @@ type platformRuntime interface {
 	KeyboardBackendStatus() KeyboardBackendStatus
 	SetKeyboardBackend(backend string) error
 	InstallKeyboardBackendDriver(backend string) error
+	OpenVirtualHIDControl() error
 	RefreshSpeechModels()
 }
 
@@ -515,6 +516,10 @@ func (s *DesktopService) SaveConfig(value map[string]any) error {
 
 func (s *DesktopService) GetKeyboardBackendStatus() KeyboardBackendStatus {
 	return s.platform.KeyboardBackendStatus()
+}
+
+func (s *DesktopService) OpenVirtualHIDControl() error {
+	return s.platform.OpenVirtualHIDControl()
 }
 
 func (s *DesktopService) InstallKeyboardBackendDriver(backend string) (KeyboardBackendStatus, error) {
