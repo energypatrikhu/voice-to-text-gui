@@ -634,16 +634,48 @@ func keyInput(vk uint16, down bool) keyboardInput {
 }
 
 func (p *windowsPlatform) SendKey(key string) error {
+	name := strings.ToLower(key)
 	vk, ok := map[string]uint16{
-		"enter": vkReturn, "f8": vkF1 + 7, "escape": vkEscape, "space": vkSpace,
+		"enter": vkReturn, "escape": vkEscape, "space": vkSpace,
 		"tab": vkTab, "backspace": vkBack, "delete": vkDelete, "insert": vkInsert,
 		"home": vkHome, "end": vkEnd, "pageup": vkPrior, "pagedown": vkNext,
-		"left": vkLeft, "right": vkRight, "up": vkUp, "down": vkDown,
+		"left": vkLeft, "arrowleft": vkLeft, "right": vkRight, "arrowright": vkRight,
+		"up": vkUp, "arrowup": vkUp, "down": vkDown, "arrowdown": vkDown,
 		"capslock": vkCapital, "ctrl": vkControl, "shift": vkShift, "alt": vkMenu,
-	}[strings.ToLower(key)]
-	if !ok && len(key) == 1 {
-		vk = uint16(strings.ToUpper(key)[0])
-		ok = true
+		"win": vkLWin, "numlock": 0x90, "scrolllock": 0x91,
+		"printscreen": 0x2C, "pausebreak": 0x13,
+		"numpadmultiply": 0x6A, "numpadadd": 0x6B,
+		"numpadsubtract": 0x6D, "numpaddecimal": 0x6E, "numpaddivide": 0x6F,
+	}[name]
+
+	if !ok && strings.HasPrefix(name, "f") {
+		if number, err := strconv.Atoi(strings.TrimPrefix(name, "f")); err == nil && number >= 1 && number <= 24 {
+			if number <= 12 {
+				vk = vkF1 + uint16(number-1)
+			} else {
+				vk = uint16(0x7C + number - 13)
+			}
+			ok = true
+		}
+	}
+	if !ok && strings.HasPrefix(name, "numpad") {
+		if number, err := strconv.Atoi(strings.TrimPrefix(name, "numpad")); err == nil && number >= 0 && number <= 9 {
+			vk = vkNumpad0 + uint16(number)
+			ok = true
+		}
+	}
+	if !ok && len([]rune(key)) == 1 {
+		runes := []rune(key)
+		if runes[0] >= 'a' && runes[0] <= 'z' {
+			vk = uint16(runes[0] - 'a' + 'A')
+			ok = true
+		} else if runes[0] >= 'A' && runes[0] <= 'Z' {
+			vk = uint16(runes[0])
+			ok = true
+		} else if runes[0] >= '0' && runes[0] <= '9' {
+			vk = uint16(runes[0])
+			ok = true
+		}
 	}
 	if !ok {
 		return fmt.Errorf("unsupported key %q", key)
