@@ -172,7 +172,10 @@ func (e *sherpaASREngine) Transcribe(samples []float32) (string, error) {
 	if length == 0 {
 		return "", nil
 	}
-	return unsafe.String((*byte)(unsafe.Pointer(textPointer)), length), nil
+	// The native result owns this buffer and is destroyed by the deferred
+	// call above. Clone it before returning so callers never hold a Go string
+	// backed by freed C memory.
+	return strings.Clone(unsafe.String((*byte)(unsafe.Pointer(textPointer)), length)), nil
 }
 
 func cStringLength(pointer uintptr) int {
