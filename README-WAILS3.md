@@ -15,12 +15,13 @@ The frontend build is emitted to backend/frontend/dist, where the Wails entry po
 ## Requirements
 
 - Windows 10/11 x64
-- Go 1.26+
+- Go 1.27.5
+- Visual Studio C++ Build Tools with MSVC-targeted Clang, LLD, and the Windows SDK
 - Wails 3.1.0 CLI
 - Bun
 - Microsoft WebView2 Runtime
 
-The native runtime cache is populated from pinned prebuilt Windows x64 releases: whisper.cpp Vulkan server v1.9.6 and Interception v1.0.1. Update checks run during build/runtime preparation and print notices when newer stable releases exist. The running application does not check for runtime updates or switch runtime versions. No C++ compiler, CMake, Ninja, Git, Visual Studio Build Tools, or Vulkan SDK is needed. Vulkan acceleration requires a supported GPU driver; the prebuilt package also includes runtime-dispatched CPU backends. The x64 Microsoft Visual C++ 2015–2022 Redistributable is required by the prebuilt Whisper binaries.
+The native runtime cache uses pinned prebuilt Windows x64 releases: whisper.cpp Vulkan server v1.9.6 and the Interception v1.0.1 driver installer. The Interception API itself is compiled statically from the vendored upstream C source and header. Update checks run during build/runtime preparation and print notices when newer stable releases exist. The running application does not check for runtime updates or switch runtime versions. Windows builds require the Visual Studio C++ Build Tools Clang component, LLD, and Windows SDK for cgo; no MinGW/GCC toolchain or Vulkan SDK is needed. Vulkan acceleration requires a supported GPU driver; the prebuilt Whisper package also includes runtime-dispatched CPU backends. The x64 Microsoft Visual C++ 2015–2022 Redistributable is required by the prebuilt Whisper binaries.
 
 ## Development
 
@@ -32,7 +33,7 @@ From the repository root:
     Pop-Location
     task dev
 
-The Wails development configuration runs scripts/prepare-native-runtime.ps1 before starting the Go process. This makes direct wails3 dev launches work as well as task dev. The script checks upstream stable release metadata, reports newer versions without changing the pins, resolves the exact pinned Interception v1.0.1 and whisper.cpp Windows x64 Vulkan v1.9.6 releases from GitHub, verifies release checksums, and caches the selected archives and embedded files under the ignored backend/cache/native/windows/amd64 directory. The Interception DLL and matching driver installer are taken from the same release. Go embeds the cached assets and their resolved version identifiers into the application at compile time.
+The Wails development configuration runs scripts/prepare-native-runtime.ps1 before starting the Go process. Use task dev to launch Wails with the required MSVC Clang cgo environment configured automatically. Direct wails3 dev launches must use the same environment; run them through scripts/with-cgo.ps1. The preparation script checks upstream stable release metadata, reports newer versions without changing the pins, resolves the exact pinned Interception v1.0.1 and whisper.cpp Windows x64 Vulkan v1.9.6 releases, verifies release checksums, and caches the selected archives and embedded files under the ignored backend/cache/native/windows/amd64 directory. Only the Interception command-line driver installer and version are extracted and embedded; the C API is compiled from source.
 
 **Pinned versions are the default.** The script always resolves exact release tags and reuses a local archive only when its checksum matches the selected release. The current pins are Whisper v1.9.6 and Interception v1.0.1. You can override either pin for a test build without editing the script:
 

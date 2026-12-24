@@ -51,5 +51,6 @@ tasks:
 
   test:
     desc: Run Go tests with the upstream Interception C API enabled
+    deps: [native-runtime]
     cmds:
       - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/with-cgo.ps1 -Command "go test ./..."

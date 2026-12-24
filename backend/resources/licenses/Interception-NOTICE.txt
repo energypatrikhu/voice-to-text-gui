@@ -1,42 +1,38 @@
 Interception, copyright (c) 2008 Francisco Lopes.
 Source: https://github.com/oblitum/Interception
 Pinned revision: 39eecbbc46a52e0402f783b872ef62b0254a896a
-interception_windows.c is the upstream library's interception.c, renamed;
-interception.h is unchanged.
 
-The upstream README describes Interception as dual-licensed. It offers the
-library and its source under the LGPL for non-commercial purposes; commercial
-use requires a separate license from the author. The driver and installer are
-not included here. Do not treat these notices as commercial clearance. Consult
-the upstream terms and, where appropriate, legal counsel before distribution.
+backend/native/interception/interception.c and interception.h are the
+unmodified upstream library sources from the pinned revision's library/
+directory. The C source is compiled into the Windows application with cgo
+and the INTERCEPTION_STATIC definition; no interception.dll is loaded.
 
-The upstream LGPL-3.0 text and the GPL-3.0 text incorporated by it are included
-in this directory. The library is provided without warranty; see those texts.
+The upstream README describes Interception as dual-licensed. For
+non-commercial purposes, the library and its source code are available
+under the LGPL, with rights to distribute the related driver and installer
+binary assets when communication with the drivers occurs solely through
+the library and its API. Commercial use requires a separate license from
+the author. The driver and installer are not part of the upstream C source.
+Do not treat this notice as commercial clearance; consult the upstream
+license terms and, where appropriate, legal counsel before distribution.
+
+The upstream LGPL-3.0 text and the GPL-3.0 text incorporated by it are
+included alongside this notice. The library is provided without warranty;
+see those license texts.
 
 Build and relinking:
-The Windows cgo build compiles interception_windows.c with INTERCEPTION_STATIC
-and links the resulting library code into the Go executable. It does not load a
-helper DLL. A tested toolchain is Visual Studio C++ Build Tools with its
-MSVC-targeted Clang and Windows SDK. The toolchain is not bundled here.
+The Windows cgo build statically compiles interception.c using the
+INTERCEPTION_STATIC definition and links it into the Go executable. The
+required toolchain is Go 1.27.5 with Visual Studio C++ Build Tools, its
+MSVC-targeted Clang, LLD, and the Windows SDK. The task dev, test, and build
+commands configure this toolchain through scripts/with-cgo.ps1. The
+Interception user-mode API is not dynamically loaded, and the app extracts
+only the matching command-line driver installer from the verified upstream
+release archive.
 
-For a Windows x64 build, install Go 1.27 or newer, Node.js, the repository
-dependencies and the Visual Studio toolchain described above, then run
-go-port\build\build-windows.ps1 from the repository root. See the repository
-README for setup and options. In a Visual Studio x64 developer environment,
-add its VC\Tools\Llvm\x64\bin directory to PATH, set CC=clang and
-CGO_ENABLED=1, and run the following command from go-port to compile and run
-the package's tests without opening the driver:
-go test -ldflags=-extldflags=-fuse-ld=lld ./internal/input
-The package compiles this directory's upstream C source as part of the build;
-replace that source with the modified library version before rebuilding to
-relink with it. No Interception DLL extraction or runtime helper is involved.
-
-If distributing a statically linked combined work under the LGPL, satisfy the
-applicable license conditions, including providing the library's corresponding
-source and notices and enabling recipients to modify the library and relink the
-application with that modified version. Supply the complete corresponding
-application source and build instructions needed to rebuild/relink, or suitable
-relinkable application materials, as required by LGPL 3 section 4. Include any
-required installation information for user products. Merely shipping this
-notice or this directory is not sufficient by itself. Verify the obligations
-for the actual distribution and upstream's non-commercial limitation.
+When distributing a statically linked combined work under the LGPL,
+satisfy the applicable license conditions, including providing the
+library's corresponding source and notices and enabling recipients to
+modify the library and relink the application with that modified version.
+Consult LGPL-3.0 section 4 and the upstream licensing terms for the actual
+distribution model.
