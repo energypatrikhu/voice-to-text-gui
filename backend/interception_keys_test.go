@@ -5,59 +5,89 @@ import (
 	"testing"
 )
 
-func TestInterceptionLegacyNodeHardwareRuneMappings(t *testing.T) {
+type recordingInterceptionStrokeSender struct {
+	calls   int
+	batches [][]interceptionKeyboardStroke
+}
+
+func (sender *recordingInterceptionStrokeSender) SendStrokes(strokes []interceptionKeyboardStroke) error {
+	sender.calls++
+	sender.batches = append(sender.batches, append([]interceptionKeyboardStroke(nil), strokes...))
+	return nil
+}
+
+func TestInterceptionRuneMappingsUseScanCodesAndStateFlags(t *testing.T) {
 	tests := []struct {
 		name string
 		char rune
-		want []uint16
+		want []interceptionKeyboardStroke
 	}{
-		{name: "plain letter", char: 'a', want: []uint16{0x1E}},
-		{name: "uppercase letter", char: 'A', want: []uint16{0x2A, 0x1E}},
-		{name: "Hungarian accented letter", char: 'ő', want: []uint16{0x1A}},
-		{name: "uppercase Hungarian accented letter", char: 'Ő', want: []uint16{0x2A, 0x1A}},
-		{name: "exclamation uses Shift plus physical 4 key", char: '!', want: []uint16{0x2A, 0x05}},
-		{name: "question mark", char: '?', want: []uint16{0x2A, 0x33}},
-		{name: "AltGr at sign", char: '@', want: []uint16{0xE038, 0x2F}},
-		{name: "AltGr euro", char: '€', want: []uint16{0xE038, 0x16}},
-		{name: "space", char: ' ', want: []uint16{0x39}},
-		{name: "tab", char: '\t', want: []uint16{0x0F}},
+		{name: "plain letter", char: 'a', want: []interceptionKeyboardStroke{{Code: 0x1E, State: interceptionKeyDown}, {Code: 0x1E, State: interceptionKeyUp}}},
+		{name: "uppercase letter", char: 'A', want: []interceptionKeyboardStroke{{Code: 0x2A, State: 0}, {Code: 0x1E, State: 0}, {Code: 0x1E, State: 1}, {Code: 0x2A, State: 1}}},
+		{name: "Hungarian accented letter", char: 'ő', want: []interceptionKeyboardStroke{{Code: 0x1A, State: 0}, {Code: 0x1A, State: 1}}},
+		{name: "uppercase Hungarian accented letter", char: 'Ő', want: []interceptionKeyboardStroke{{Code: 0x2A, State: 0}, {Code: 0x1A, State: 0}, {Code: 0x1A, State: 1}, {Code: 0x2A, State: 1}}},
+		{name: "exclamation uses Shift plus physical 4", char: '!', want: []interceptionKeyboardStroke{{Code: 0x2A, State: 0}, {Code: 0x05, State: 0}, {Code: 0x05, State: 1}, {Code: 0x2A, State: 1}}},
+		{name: "AltGr at sign uses E0 state", char: '@', want: []interceptionKeyboardStroke{{Code: 0x38, State: 2}, {Code: 0x2F, State: 0}, {Code: 0x2F, State: 1}, {Code: 0x38, State: 3}}},
+		{name: "AltGr euro uses E0 state", char: '€', want: []interceptionKeyboardStroke{{Code: 0x38, State: 2}, {Code: 0x16, State: 0}, {Code: 0x16, State: 1}, {Code: 0x38, State: 3}}},
+		{name: "space", char: ' ', want: []interceptionKeyboardStroke{{Code: 0x39, State: 0}, {Code: 0x39, State: 1}}},
 	}
 	for _, test := range tests {
-		got, err := interceptionStrokesForRune(test.char)
-		if err != nil {
-			t.Fatalf("%s: unexpected error: %v", test.name, err)
-		}
-		if !reflect.DeepEqual(got, test.want) {
-			t.Errorf("%s: got %#v, want %#v", test.name, got, test.want)
-		}
+		t.Run(test.name, func(t *testing.T) {
+			got, err := interceptionStrokesForRune(test.char)
+			if err != nil {
+				t.Fatalf("unexpected mapping error: %v", err)
+			}
+			if !reflect.DeepEqual(got, test.want) {
+				t.Errorf("got %#v, want %#v", got, test.want)
+			}
+		})
 	}
 }
 
-func TestInterceptionUnsupportedLegacyRune(t *testing.T) {
-	if _, err := interceptionStrokesForRune('😀'); err == nil {
-		t.Fatal("expected unmapped rune to return an error")
+func TestInterceptionNamedKeysUseE0StateFlags(t *testing.T) {
+	tests := []struct { key string; code uint16 }{
+		{key: "pagedown", code: 0x51},
+		{key: "arrowleft", code: 0x4B},
+		{key: "numpaddivide", code: 0x35},
+		{key: "rctrl", code: 0x1D},
+		{key: "altgr", code: 0x38},
+	}
+	for _, test := range tests {
+		t.Run(test.key, func(t *testing.T) {
+			got, err := interceptionStrokesForKey(test.key)
+			if err != nil { t.Fatal(err) }
+			want := []interceptionKeyboardStroke{{Code: test.code, State: 2}, {Code: test.code, State: 3}}
+			if !reflect.DeepEqual(got, want) { t.Fatalf("got %#v, want %#v", got, want) }
+		})
 	}
 }
 
 func TestInterceptionNamedKeys(t *testing.T) {
-	tests := []struct {
-		key  string
-		want []uint16
-	}{
-		{key: "f8", want: []uint16{0x42}},
-		{key: "enter", want: []uint16{0x1C}},
-		{key: "pageup", want: []uint16{0x49}},
-		{key: "pagedown", want: []uint16{0xE051}},
-		{key: "arrowleft", want: []uint16{0xE04B}},
-		{key: "numpaddivide", want: []uint16{0xE035}},
+	tests := []struct { key string; want []interceptionKeyboardStroke }{
+		{key: "f8", want: []interceptionKeyboardStroke{{Code: 0x42, State: 0}, {Code: 0x42, State: 1}}},
+		{key: "enter", want: []interceptionKeyboardStroke{{Code: 0x1C, State: 0}, {Code: 0x1C, State: 1}}},
+		{key: "pageup", want: []interceptionKeyboardStroke{{Code: 0x49, State: 2}, {Code: 0x49, State: 3}}},
 	}
 	for _, test := range tests {
-		got, err := interceptionStrokesForKey(test.key)
-		if err != nil {
-			t.Fatalf("%s: unexpected error: %v", test.key, err)
-		}
-		if !reflect.DeepEqual(got, test.want) {
-			t.Errorf("%s: got %#v, want %#v", test.key, got, test.want)
-		}
+		t.Run(test.key, func(t *testing.T) {
+			got, err := interceptionStrokesForKey(test.key)
+			if err != nil { t.Fatal(err) }
+			if !reflect.DeepEqual(got, test.want) { t.Fatalf("got %#v, want %#v", got, test.want) }
+		})
 	}
+}
+
+func TestInterceptionTextUsesOneOrderedBatch(t *testing.T) {
+	sender := &recordingInterceptionStrokeSender{}
+	if err := sendInterceptionText(sender, "aA!@"); err != nil { t.Fatal(err) }
+	if sender.calls != 1 || len(sender.batches) != 1 { t.Fatalf("native send calls = %d, want 1", sender.calls) }
+	want, err := interceptionStrokesForText("aA!@")
+	if err != nil { t.Fatal(err) }
+	if !reflect.DeepEqual(sender.batches[0], want) { t.Fatalf("batch = %#v, want %#v", sender.batches[0], want) }
+	if len(sender.batches[0]) != 14 { t.Fatalf("batch has %d strokes, want 14", len(sender.batches[0])) }
+}
+
+func TestInterceptionUnsupportedRune(t *testing.T) {
+	if _, err := interceptionStrokesForRune('😀'); err == nil { t.Fatal("expected unmapped rune to return an error") }
+	if _, err := interceptionStrokesForKey("not-a-key"); err == nil { t.Fatal("expected unsupported key to return an error") }
 }

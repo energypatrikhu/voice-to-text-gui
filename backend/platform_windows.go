@@ -12,13 +12,10 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
-	"unicode/utf16"
 	"unsafe"
 
 	"github.com/gen2brain/wasapi"
@@ -62,8 +59,6 @@ const (
 	vkLMenu     = 0xA4
 	vkRMenu     = 0xA5
 
-	keyeventKeyup    = 0x0002
-	keyeventUnicode  = 0x0004
 	maxRecordingTime = 5 * time.Minute
 )
 
@@ -76,25 +71,8 @@ var (
 	procGetKeyboardState         = user32.NewProc("GetKeyboardState")
 	procGetKeyboardLayout        = user32.NewProc("GetKeyboardLayout")
 	procToUnicodeEx              = user32.NewProc("ToUnicodeEx")
-	procSendInput                = user32.NewProc("SendInput")
 	kernel32                     = windows.NewLazySystemDLL("kernel32.dll")
 )
-
-type keyboardInput struct {
-	VK    uint16
-	Scan  uint16
-	Flags uint32
-	Time  uint32
-	Extra uintptr
-}
-
-// INPUT is 40 bytes on Windows x64. The 32-byte union storage also covers
-// MOUSEINPUT, which is the largest member of the native INPUT union.
-type winInput struct {
-	Type uint32
-	_    uint32
-	Data [32]byte
-}
 
 type windowsPlatform struct {
 	service *DesktopService
@@ -866,281 +844,6 @@ func normalizeInterceptionTypingDelay(delay time.Duration) time.Duration {
 		return interceptionMinimumTypingDelay
 	}
 	return delay
-}
-
-func (p *windowsPlatform) TypeText(text string, delay time.Duration) error {
-	if text == "" {
-		return nil
-	}
-
-	p.outputMu.Lock()
-	defer p.outputMu.Unlock()
-
-	switch p.keyboardBackend {
-	case "interception":
-		if !p.interceptionActive || p.interceptionBackend == nil {
-			return fmt.Errorf("Interception is selected but its driver is unavailable; install the driver and restart Windows if requested")
-		}
-		// Unlike SendInput, Interception forwards individual physical key
-		// strokes. Keep a minimum key hold and inter-character gap when
-		// animation is disabled so target applications don't drop rapid input.
-		strokeDelay := normalizeInterceptionTypingDelay(delay)
-		runes := []rune(text)
-		for i := 0; i < len(runes); {
-			strokes, mapErr := interceptionStrokesForRune(runes[i])
-			if mapErr == nil {
-				if err := sendInterceptionStrokes(p.interceptionBackend, strokes, strokeDelay, strokeDelay); err != nil {
-					return err
-				}
-				i++
-				continue
-			}
-
-			// The original Interception keyboard map does not cover every
-			// Unicode character. Use WinAPI only for those unmapped runs.
-			start := i
-			for i < len(runes) {
-				if _, err := interceptionStrokesForRune(runes[i]); err == nil {
-					break
-				}
-				i++
-			}
-			segment := string(runes[start:i])
-			if err := sendUnicodeText(segment, delay); err != nil {
-				return errors.Join(
-					fmt.Errorf("Interception cannot represent %q using the Hungarian key map: %w", segment, mapErr),
-					fmt.Errorf("Windows Unicode SendInput failed: %w", err),
-				)
-			}
-			p.service.log(
-				fmt.Sprintf("Used Unicode SendInput for %d character(s) not covered by the Interception key map", i-start),
-				"Info",
-				false,
-			)
-		}
-		return nil
-
-	case "winapi":
-		return sendUnicodeText(text, delay)
-	default:
-		return fmt.Errorf("unknown keyboard backend %q", p.keyboardBackend)
-	}
-}
-
-// unicodeKeyboardInputs builds the same UTF-16 key-down/key-up pairs as the
-// legacy Electron Keysender implementation. The full string is kept in one
-// INPUT array, including complete surrogate pairs for non-BMP characters.
-func unicodeKeyboardInputs(text string) []keyboardInput {
-	if text == "" {
-		return nil
-	}
-	units := utf16.Encode([]rune(text))
-	inputs := make([]keyboardInput, 0, len(units)*2)
-	for _, unit := range units {
-		inputs = append(inputs,
-			keyboardInput{Scan: unit, Flags: keyeventUnicode},
-			keyboardInput{Scan: unit, Flags: keyeventUnicode | keyeventKeyup},
-		)
-	}
-	return inputs
-}
-
-// sendUnicodeText sends one batched SendInput request when animation is off.
-// With a typing delay, it preserves the configured per-character cadence.
-func sendUnicodeText(text string, delay time.Duration) error {
-	if text == "" {
-		return nil
-	}
-	if delay <= 0 {
-		return sendKeyboardInputs(unicodeKeyboardInputs(text))
-	}
-	for _, character := range text {
-		if err := sendKeyboardInputs(unicodeKeyboardInputs(string(character))); err != nil {
-			return fmt.Errorf("send Unicode character U+%04X: %w", character, err)
-		}
-		time.Sleep(delay)
-	}
-	return nil
-}
-
-// waitInterceptionSync mirrors node-hardware's waitSync implementation.
-// The legacy sender busy-waits when the inter-character delay is zero; using
-// time.Sleep here yields the OS thread and changes the no-animation cadence.
-func waitInterceptionSync(duration time.Duration) {
-	deadline := time.Now().Add(duration)
-	for time.Now().Before(deadline) {
-	}
-}
-
-// sendInterceptionStrokes mirrors node-hardware: press every stroke in the
-// sequence, then release every stroke in the same order. Modifier sequences
-// therefore keep Shift/AltGr held while the character key is pressed.
-type interceptionKeySender interface {
-	SendKey(code, state uint16) error
-}
-
-// sendInterceptionStrokes presses modifiers before the character and releases
-// them only after the character key-up. This is important for Shift+4 => "!".
-func sendInterceptionStrokes(backend interceptionKeySender, strokes []uint16, delayAfterPress, delayAfterRelease time.Duration) error {
-	if len(strokes) == 0 {
-		return nil
-	}
-
-	pressed := make([]uint16, 0, len(strokes))
-	for _, key := range strokes {
-		if err := backend.SendKey(key, interceptionKeyDown); err != nil {
-			var cleanupErr error
-			for i := len(pressed) - 1; i >= 0; i-- {
-				cleanupErr = errors.Join(cleanupErr, backend.SendKey(pressed[i], interceptionKeyUp))
-			}
-			return errors.Join(fmt.Errorf("Interception key-down 0x%04X: %w", key, err), cleanupErr)
-		}
-		pressed = append(pressed, key)
-	}
-	if delayAfterPress > 0 {
-		time.Sleep(delayAfterPress)
-	} else if len(strokes) > 1 {
-		// Make sure Windows observes Shift/AltGr before the character key-down,
-		// including when animated typing is disabled.
-		waitInterceptionSync(time.Millisecond)
-	}
-
-	var releaseErr error
-	for i := len(strokes) - 1; i >= 0; i-- {
-		releaseErr = errors.Join(releaseErr, backend.SendKey(strokes[i], interceptionKeyUp))
-	}
-	if releaseErr != nil {
-		for i := len(strokes) - 1; i >= 0; i-- {
-			releaseErr = errors.Join(releaseErr, backend.SendKey(strokes[i], interceptionKeyUp))
-		}
-	}
-	if delayAfterRelease > 0 {
-		time.Sleep(delayAfterRelease)
-	} else {
-		waitInterceptionSync(time.Millisecond)
-	}
-	if releaseErr != nil {
-		return fmt.Errorf("Interception key-up failed: %w", releaseErr)
-	}
-	return nil
-}
-
-func keyInput(vk uint16, down bool) keyboardInput {
-	flags := uint32(0)
-	if !down {
-		flags = keyeventKeyup
-	}
-	return keyboardInput{VK: vk, Flags: flags}
-}
-
-func (p *windowsPlatform) SendKey(key string) error {
-	p.outputMu.Lock()
-	defer p.outputMu.Unlock()
-
-	switch p.keyboardBackend {
-	case "interception":
-		if !p.interceptionActive || p.interceptionBackend == nil {
-			return fmt.Errorf("Interception is selected but its driver is unavailable; install the driver and restart Windows if requested")
-		}
-		var (
-			strokes []uint16
-			err error
-		)
-		if runes := []rune(key); len(runes) == 1 {
-			strokes, err = interceptionStrokesForRune(runes[0])
-		} else {
-			strokes, err = interceptionStrokesForKey(key)
-		}
-		if err != nil {
-			return err
-		}
-		return sendInterceptionStrokes(p.interceptionBackend, strokes, 50*time.Millisecond, 50*time.Millisecond)
-
-	case "winapi":
-		return p.sendInputKey(key)
-	default:
-		return fmt.Errorf("unknown keyboard backend %q", p.keyboardBackend)
-	}
-}
-
-func (p *windowsPlatform) sendInputKey(key string) error {
-	name := strings.ToLower(key)
-	vk, ok := map[string]uint16{
-		"enter": vkReturn, "escape": vkEscape, "space": vkSpace,
-		"tab": vkTab, "backspace": vkBack, "delete": vkDelete, "insert": vkInsert,
-		"home": vkHome, "end": vkEnd, "pageup": vkPrior, "pagedown": vkNext,
-		"left": vkLeft, "arrowleft": vkLeft, "right": vkRight, "arrowright": vkRight,
-		"up": vkUp, "arrowup": vkUp, "down": vkDown, "arrowdown": vkDown,
-		"capslock": vkCapital, "ctrl": vkControl, "shift": vkShift, "alt": vkMenu,
-		"win": vkLWin, "numlock": 0x90, "scrolllock": 0x91,
-		"printscreen": 0x2C, "pausebreak": 0x13,
-		"numpadmultiply": 0x6A, "numpadadd": 0x6B,
-		"numpadsubtract": 0x6D, "numpaddecimal": 0x6E, "numpaddivide": 0x6F,
-	}[name]
-
-	if !ok && strings.HasPrefix(name, "f") {
-		if number, err := strconv.Atoi(strings.TrimPrefix(name, "f")); err == nil && number >= 1 && number <= 24 {
-			if number <= 12 {
-				vk = vkF1 + uint16(number-1)
-			} else {
-				vk = uint16(0x7C + number - 13)
-			}
-			ok = true
-		}
-	}
-	if !ok && strings.HasPrefix(name, "numpad") {
-		if number, err := strconv.Atoi(strings.TrimPrefix(name, "numpad")); err == nil && number >= 0 && number <= 9 {
-			vk = vkNumpad0 + uint16(number)
-			ok = true
-		}
-	}
-	if !ok && len([]rune(key)) == 1 {
-		runes := []rune(key)
-		if runes[0] >= 'a' && runes[0] <= 'z' {
-			vk = uint16(runes[0] - 'a' + 'A')
-			ok = true
-		} else if runes[0] >= 'A' && runes[0] <= 'Z' {
-			vk = uint16(runes[0])
-			ok = true
-		} else if runes[0] >= '0' && runes[0] <= '9' {
-			vk = uint16(runes[0])
-			ok = true
-		}
-	}
-	if !ok {
-		return fmt.Errorf("unsupported key %q", key)
-	}
-	return sendKeyboardInputs([]keyboardInput{keyInput(vk, true), keyInput(vk, false)})
-}
-
-func sendKeyboardInputs(inputs []keyboardInput) error {
-	if len(inputs) == 0 {
-		return nil
-	}
-
-	native := make([]winInput, len(inputs))
-	for i, input := range inputs {
-		native[i].Type = 1 // INPUT_KEYBOARD
-		binary.LittleEndian.PutUint16(native[i].Data[0:2], input.VK)
-		binary.LittleEndian.PutUint16(native[i].Data[2:4], input.Scan)
-		binary.LittleEndian.PutUint32(native[i].Data[4:8], input.Flags)
-		binary.LittleEndian.PutUint32(native[i].Data[8:12], input.Time)
-		binary.LittleEndian.PutUint64(native[i].Data[16:24], uint64(input.Extra))
-	}
-
-	sent, _, _ := procSendInput.Call(
-		uintptr(len(native)),
-		uintptr(unsafe.Pointer(&native[0])),
-		unsafe.Sizeof(native[0]),
-	)
-	if int(sent) != len(native) {
-		err := syscall.GetLastError()
-		if err != nil {
-			return fmt.Errorf("SendInput inserted %d of %d keyboard events: %w", sent, len(native), err)
-		}
-		return fmt.Errorf("SendInput inserted %d of %d keyboard events; input may be blocked by Windows integrity levels", sent, len(native))
-	}
-	return nil
 }
 
 func (p *windowsPlatform) Speak(text string) error {

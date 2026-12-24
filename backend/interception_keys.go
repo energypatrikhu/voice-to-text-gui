@@ -6,19 +6,49 @@ import (
 	"unicode"
 )
 
-// Interception key values use Set-1 scan codes. The high byte 0xE0 marks
-// an extended key; github.com/rpdg/winput/hid translates that to E0 state.
-func interceptionCode(scan uint16, extended bool) uint16 {
-	if extended {
-		return 0xE000 | scan
-	}
-	return scan
+const (
+	interceptionKeyDown = uint16(0x00)
+	interceptionKeyUp   = uint16(0x01)
+	interceptionKeyE0   = uint16(0x02)
+	interceptionKeyE1   = uint16(0x04)
+)
+
+type interceptionKeyboardStroke struct {
+	Code        uint16
+	State       uint16
+	Information uint32
 }
 
-// The text map below is a direct Go port of @energypatrikhu/node-hardware
-// 0.0.12's src/keycode.ts. That implementation deliberately targets the
-// Hungarian physical keyboard layout. Keep its scan codes and modifier
-// precedence intact: ordinary keys, Shift, then AltGr.
+type interceptionKeyMapping struct {
+	code  uint16
+	flags uint16
+}
+
+type interceptionStrokeSender interface {
+	SendStrokes(strokes []interceptionKeyboardStroke) error
+}
+
+func interceptionStrokeForKey(key interceptionKeyMapping, down bool) interceptionKeyboardStroke {
+	state := key.flags
+	if !down {
+		state |= interceptionKeyUp
+	}
+	return interceptionKeyboardStroke{Code: key.code, State: state}
+}
+
+func interceptionStrokesForMapping(key interceptionKeyMapping, modifiers ...interceptionKeyMapping) []interceptionKeyboardStroke {
+	strokes := make([]interceptionKeyboardStroke, 0, (len(modifiers)+1)*2)
+	for _, modifier := range modifiers {
+		strokes = append(strokes, interceptionStrokeForKey(modifier, true))
+	}
+	strokes = append(strokes, interceptionStrokeForKey(key, true))
+	strokes = append(strokes, interceptionStrokeForKey(key, false))
+	for i := len(modifiers)-1; i >= 0; i-- {
+		strokes = append(strokes, interceptionStrokeForKey(modifiers[i], false))
+	}
+	return strokes
+}
+
 var interceptionHungarianKeyMap = map[rune]uint16{
 	'0': 0x29, '1': 0x02, '2': 0x03, '3': 0x04, '4': 0x05,
 	'5': 0x06, '6': 0x07, '7': 0x08, '8': 0x09, '9': 0x0A,
@@ -57,70 +87,128 @@ var interceptionHungarianAltGrSpecial = map[rune]rune{
 	'ł': 'k', 'Ł': 'l', 'ß': 'á',
 }
 
-// interceptionStrokesForRune reproduces node-hardware's translateToKeyCodes.
-// Modifier strokes are returned before the character stroke. Their key-up
-// events must be sent in that same order, matching the original implementation.
-func interceptionStrokesForRune(char rune) ([]uint16, error) {
-	if code, ok := interceptionHungarianKeyMap[char]; ok {
-		return []uint16{code}, nil
+func interceptionMappingForRune(character rune) (interceptionKeyMapping, []interceptionKeyMapping, error) {
+	if code, ok := interceptionHungarianKeyMap[character]; ok {
+		return interceptionKeyMapping{code: code}, nil, nil
 	}
-	if base, ok := interceptionHungarianShiftMap[char]; ok {
-		return []uint16{0x2A, interceptionHungarianKeyMap[base]}, nil
+	if base, ok := interceptionHungarianShiftMap[character]; ok {
+		code, exists := interceptionHungarianKeyMap[base]
+		if !exists {
+			return interceptionKeyMapping{}, nil, fmt.Errorf("missing base key mapping for %q", character)
+		}
+		return interceptionKeyMapping{code: code}, []interceptionKeyMapping{{code: 0x2A}}, nil
 	}
-	if base, ok := interceptionHungarianShiftSpecial[char]; ok {
-		return []uint16{0x2A, interceptionHungarianKeyMap[base]}, nil
+	if base, ok := interceptionHungarianShiftSpecial[character]; ok {
+		code, exists := interceptionHungarianKeyMap[base]
+		if !exists {
+			return interceptionKeyMapping{}, nil, fmt.Errorf("missing shifted key mapping for %q", character)
+		}
+		return interceptionKeyMapping{code: code}, []interceptionKeyMapping{{code: 0x2A}}, nil
 	}
-	if base, ok := interceptionHungarianAltGrSpecial[char]; ok {
-		// node-hardware encodes AltGr as the E0-prefixed Right Alt key only.
-		return []uint16{interceptionCode(0x38, true), interceptionHungarianKeyMap[base]}, nil
+	if base, ok := interceptionHungarianAltGrSpecial[character]; ok {
+		code, exists := interceptionHungarianKeyMap[base]
+		if !exists {
+			return interceptionKeyMapping{}, nil, fmt.Errorf("missing AltGr base key mapping for %q", character)
+		}
+		return interceptionKeyMapping{code: code}, []interceptionKeyMapping{{code: 0x38, flags: interceptionKeyE0}}, nil
 	}
-	if code, ok := interceptionHungarianKeyMap[unicode.ToLower(char)]; ok {
-		return []uint16{code}, nil
+	if code, ok := interceptionHungarianKeyMap[unicode.ToLower(character)]; ok {
+		return interceptionKeyMapping{code: code}, nil, nil
 	}
-	return nil, fmt.Errorf("no node-hardware Hungarian keyboard mapping for character %q", char)
+	return interceptionKeyMapping{}, nil, fmt.Errorf("no Hungarian keyboard mapping for character %q", character)
 }
 
-var interceptionNamedKeys = map[string][]uint16{
-	"escape": {0x01}, "esc": {0x01},
-	"backspace": {0x0E}, "tab": {0x0F}, "enter": {0x1C},
-	"capslock": {0x3A}, "space": {0x39}, "insert": {0x52}, "home": {0x47}, "pageup": {0x49}, "pgup": {0x49}, "pagedown": {0xE051}, "pgdn": {0xE051},
-	"end": {0xE04F}, "delete": {0xE053},
-	"left": {0xE04B}, "arrowleft": {0xE04B}, "leftarrow": {0xE04B},
-	"up": {0xE048}, "arrowup": {0xE048}, "uparrow": {0xE048},
-	"right": {0xE04D}, "arrowright": {0xE04D}, "rightarrow": {0xE04D},
-	"down": {0xE050}, "arrowdown": {0xE050}, "downarrow": {0xE050},
-	"ctrl": {0x1D}, "lctrl": {0x1D}, "rctrl": {0xE01D},
-	"shift": {0x2A}, "lshift": {0x2A}, "rshift": {0x36},
-	"alt": {0x38}, "lalt": {0x38}, "altgr": {0xE038}, "win": {0xE05B}, "lwin": {0xE05B}, "context": {0xE05D},
-	"numlock": {0x45}, "scrolllock": {0x46}, "printscreen": {0x37}, "pausebreak": {0x1D},
-	"numpadmultiply": {0x37}, "numpadadd": {0x4E}, "numpadsubtract": {0x4A},
-	"numpaddecimal": {0x53}, "numpaddivide": {0xE035},
-	"numpad0": {0x52}, "numpad1": {0x4F}, "numpad2": {0x50}, "numpad3": {0x51},
-	"numpad4": {0x4B}, "numpad5": {0x4C}, "numpad6": {0x4D}, "numpad7": {0x47},
-	"numpad8": {0x48}, "numpad9": {0x49},
-	"comma": {0x33}, "minus": {0x35}, "period": {0x34},
-	"prtsc": {0x37}, "scrlk": {0x46}, "pause": {0x1D},
+func interceptionStrokesForRune(character rune) ([]interceptionKeyboardStroke, error) {
+	key, modifiers, err := interceptionMappingForRune(character)
+	if err != nil {
+		return nil, err
+	}
+	return interceptionStrokesForMapping(key, modifiers...), nil
 }
 
-func interceptionStrokesForKey(name string) ([]uint16, error) {
-	key := strings.ToLower(strings.TrimSpace(name))
-	if codes, ok := interceptionNamedKeys[key]; ok {
-		return append([]uint16(nil), codes...), nil
+func interceptionStrokesForText(text string) ([]interceptionKeyboardStroke, error) {
+	var strokes []interceptionKeyboardStroke
+	for _, character := range text {
+		characterStrokes, err := interceptionStrokesForRune(character)
+		if err != nil {
+			return nil, err
+		}
+		strokes = append(strokes, characterStrokes...)
 	}
-	if len([]rune(name)) == 1 {
-		return interceptionStrokesForRune([]rune(name)[0])
+	return strokes, nil
+}
+
+func sendInterceptionStrokes(sender interceptionStrokeSender, strokes []interceptionKeyboardStroke) error {
+	if len(strokes) == 0 {
+		return nil
+	}
+	if sender == nil {
+		return fmt.Errorf("Interception stroke sender is nil")
+	}
+	return sender.SendStrokes(strokes)
+}
+
+func sendInterceptionText(sender interceptionStrokeSender, text string) error {
+	strokes, err := interceptionStrokesForText(text)
+	if err != nil {
+		return err
+	}
+	return sendInterceptionStrokes(sender, strokes)
+}
+
+var interceptionNamedKeys = map[string]interceptionKeyMapping{
+	"escape": {code: 0x01}, "esc": {code: 0x01},
+	"backspace": {code: 0x0E}, "tab": {code: 0x0F}, "enter": {code: 0x1C},
+	"capslock": {code: 0x3A}, "space": {code: 0x39}, "insert": {code: 0x52, flags: interceptionKeyE0},
+	"home": {code: 0x47, flags: interceptionKeyE0}, "pageup": {code: 0x49, flags: interceptionKeyE0},
+	"pgup": {code: 0x49, flags: interceptionKeyE0}, "pagedown": {code: 0x51, flags: interceptionKeyE0},
+	"pgdn": {code: 0x51, flags: interceptionKeyE0}, "end": {code: 0x4F, flags: interceptionKeyE0},
+	"delete": {code: 0x53, flags: interceptionKeyE0},
+	"left": {code: 0x4B, flags: interceptionKeyE0}, "arrowleft": {code: 0x4B, flags: interceptionKeyE0},
+	"leftarrow": {code: 0x4B, flags: interceptionKeyE0},
+	"up": {code: 0x48, flags: interceptionKeyE0}, "arrowup": {code: 0x48, flags: interceptionKeyE0},
+	"uparrow": {code: 0x48, flags: interceptionKeyE0},
+	"right": {code: 0x4D, flags: interceptionKeyE0}, "arrowright": {code: 0x4D, flags: interceptionKeyE0},
+	"rightarrow": {code: 0x4D, flags: interceptionKeyE0},
+	"down": {code: 0x50, flags: interceptionKeyE0}, "arrowdown": {code: 0x50, flags: interceptionKeyE0},
+	"downarrow": {code: 0x50, flags: interceptionKeyE0},
+	"ctrl": {code: 0x1D}, "lctrl": {code: 0x1D}, "rctrl": {code: 0x1D, flags: interceptionKeyE0},
+	"shift": {code: 0x2A}, "lshift": {code: 0x2A}, "rshift": {code: 0x36},
+	"alt": {code: 0x38}, "lalt": {code: 0x38}, "altgr": {code: 0x38, flags: interceptionKeyE0},
+	"win": {code: 0x5B, flags: interceptionKeyE0}, "lwin": {code: 0x5B, flags: interceptionKeyE0},
+	"context": {code: 0x5D, flags: interceptionKeyE0},
+	"numlock": {code: 0x45}, "scrolllock": {code: 0x46}, "printscreen": {code: 0x37},
+	"pausebreak": {code: 0x1D},
+	"numpadmultiply": {code: 0x37}, "numpadadd": {code: 0x4E}, "numpadsubtract": {code: 0x4A},
+	"numpaddecimal": {code: 0x53}, "numpaddivide": {code: 0x35, flags: interceptionKeyE0},
+	"numpad0": {code: 0x52}, "numpad1": {code: 0x4F}, "numpad2": {code: 0x50},
+	"numpad3": {code: 0x51}, "numpad4": {code: 0x4B}, "numpad5": {code: 0x4C},
+	"numpad6": {code: 0x4D}, "numpad7": {code: 0x47}, "numpad8": {code: 0x48},
+	"numpad9": {code: 0x49},
+	"comma": {code: 0x33}, "minus": {code: 0x35}, "period": {code: 0x34},
+	"prtsc": {code: 0x37}, "scrlk": {code: 0x46}, "pause": {code: 0x1D},
+}
+
+func interceptionStrokesForKey(name string) ([]interceptionKeyboardStroke, error) {
+	trimmed := strings.TrimSpace(name)
+	key := strings.ToLower(trimmed)
+	if mapping, ok := interceptionNamedKeys[key]; ok {
+		return interceptionStrokesForMapping(mapping), nil
 	}
 	if strings.HasPrefix(key, "f") {
-		var n int
-		if _, err := fmt.Sscanf(key, "f%d", &n); err == nil && n >= 1 && n <= 12 {
-			if n <= 10 {
-				return []uint16{uint16(0x3A + n)}, nil
+		var number int
+		if _, err := fmt.Sscanf(key, "f%d", &number); err == nil && number >= 1 && number <= 12 {
+			code := uint16(0x3A + number)
+			if number == 11 {
+				code = 0x57
+			} else if number == 12 {
+				code = 0x58
 			}
-			if n == 11 {
-				return []uint16{0x57}, nil
-			}
-			return []uint16{0x58}, nil
+			return interceptionStrokesForMapping(interceptionKeyMapping{code: code}), nil
 		}
+	}
+	if len([]rune(trimmed)) == 1 {
+		return interceptionStrokesForRune([]rune(trimmed)[0])
 	}
 	return nil, fmt.Errorf("unsupported Interception key %q", name)
 }

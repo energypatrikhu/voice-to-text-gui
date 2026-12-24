@@ -11,21 +11,10 @@ import (
 
 const (
 	interceptionMaxKeyboards = 10
-	interceptionKeyDown      = uint16(0)
-	interceptionKeyUp        = uint16(1)
 )
 
-// interceptionKeyboardStroke matches InterceptionKeyStroke exactly.
-type interceptionKeyboardStroke struct {
-	Code        uint16
-	State       uint16
-	Information uint32
-}
-
-// interceptionKeyboardBackend deliberately mirrors node-interception's
-// keyboard selection and send path instead of using winput's device filter.
-// The legacy helper selects the first keyboard slot with a hardware ID,
-// including virtual HID devices, and sends one stroke per interception_send.
+// interceptionKeyboardBackend owns one native Interception context and one
+// selected keyboard device. Sending is serialized by windowsPlatform.outputMu.
 type interceptionKeyboardBackend struct {
 	dll             *syscall.DLL
 	createContext   *syscall.Proc
@@ -75,9 +64,10 @@ func newInterceptionKeyboardBackend(dllPath string) (*interceptionKeyboardBacken
 	}
 	backend.context = context
 
-	// node-interception.getKeyboards() scans slots 1..10 and returns devices
-	// whose getHardwareId() result is non-null. Preserve that exact ordering
-	// and selection behavior rather than filtering device types or DDHID IDs.
+	// Device IDs 1..10 are keyboard slots in the upstream Interception API.
+	// Match node-hardware's established behavior: choose the first slot that
+	// reports a hardware ID. This context only sends strokes, so it deliberately
+	// does not install a receive filter that could capture or block real input.
 	for slot := uintptr(1); slot <= interceptionMaxKeyboards; slot++ {
 		var hardwareID [500]uint16
 		length, _, _ := backend.getHardwareID.Call(
@@ -107,27 +97,25 @@ func (b *interceptionKeyboardBackend) DeviceSlot() uint32 {
 	return uint32(b.device)
 }
 
-func (b *interceptionKeyboardBackend) SendKey(code, state uint16) error {
+// SendStrokes submits an array of keyboard strokes in one interception_send
+// call. The native API accepts multiple strokes and returns the number written.
+func (b *interceptionKeyboardBackend) SendStrokes(strokes []interceptionKeyboardStroke) error {
+	if len(strokes) == 0 { return nil }
 	if b == nil || b.context == 0 || b.device == 0 {
 		return fmt.Errorf("Interception keyboard backend is not initialized")
-	}
-
-	stroke := interceptionKeyboardStroke{
-		Code:  code,
-		State: state,
 	}
 	sent, _, callErr := b.send.Call(
 		b.context,
 		b.device,
-		uintptr(unsafe.Pointer(&stroke)),
-		1,
+		uintptr(unsafe.Pointer(&strokes[0])),
+		uintptr(len(strokes)),
 	)
-	runtime.KeepAlive(&stroke)
-	if sent == 0 {
+	runtime.KeepAlive(strokes)
+	if int(sent) != len(strokes) {
 		if callErr != nil && callErr != syscall.Errno(0) {
-			return fmt.Errorf("interception_send keyboard stroke 0x%04X/state 0x%04X: %w", code, state, callErr)
+			return fmt.Errorf("interception_send wrote %d of %d keyboard strokes: %w", sent, len(strokes), callErr)
 		}
-		return fmt.Errorf("interception_send rejected keyboard stroke 0x%04X/state 0x%04X", code, state)
+		return fmt.Errorf("interception_send wrote %d of %d keyboard strokes", sent, len(strokes))
 	}
 	return nil
 }
