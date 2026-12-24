@@ -4,6 +4,8 @@ package main
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
@@ -18,10 +20,13 @@ const sherpaASRSampleRate = 16000
 // sherpaASREngine owns a resident Sherpa-ONNX Parakeet TDT v3 offline
 // recognizer. Each push-to-talk recording is submitted as one full waveform.
 type sherpaASREngine struct {
-	library    windows.Handle
-	recognizer uintptr
-	provider   string
-	mu         sync.Mutex
+	library             windows.Handle
+	cudaProvider        windows.Handle
+	cudaDependencies    []windows.Handle
+	dllDirectoryCookies []uintptr
+	recognizer          uintptr
+	provider            string
+	mu                  sync.Mutex
 
 	destroyRecognizer func(uintptr)
 	createStream      func(uintptr) uintptr
@@ -32,6 +37,176 @@ type sherpaASREngine struct {
 	destroyResult     func(uintptr)
 }
 
+// Keep this list aligned with ONNX Runtime's Windows CUDA/cuDNN preload
+// list for CUDA 12 and cuDNN 9. cuBLAS-Lt must be loaded before cuBLAS.
+var sherpaCUDADependencyDLLs = []string{
+	"cublasLt64_12.dll",
+	"cublas64_12.dll",
+	"cufft64_11.dll",
+	"cudart64_12.dll",
+	"cudnn_engines_runtime_compiled64_9.dll",
+	"cudnn_engines_precompiled64_9.dll",
+	"cudnn_heuristic64_9.dll",
+	"cudnn_ops64_9.dll",
+	"cudnn_adv64_9.dll",
+	"cudnn_graph64_9.dll",
+	"cudnn64_9.dll",
+	"cudnn_engines_tensor_ir64_9.dll",
+}
+
+func sherpaCUDADLLSearchDirs(runtimeDir string) []string {
+	var candidates []string
+	candidates = append(candidates, runtimeDir)
+	candidates = append(candidates, filepath.SplitList(os.Getenv("PATH"))...)
+
+	for _, key := range []string{"CUDA_PATH", "CUDA_PATH_V12_8", "CUDNN_PATH", "CUDNN_HOME"} {
+		root := strings.TrimSpace(os.Getenv(key))
+		if root == "" {
+			continue
+		}
+		candidates = append(candidates, root, filepath.Join(root, "bin"))
+	}
+
+	// ONNX Runtime also supports NVIDIA's per-user Python packages and
+	// PyTorch's Lib directory. Search their standard Windows install paths
+	// without requiring Python to be installed or invoked.
+	for _, root := range []string{os.Getenv("LOCALAPPDATA"), os.Getenv("APPDATA")} {
+		if root == "" {
+			continue
+		}
+		patterns := []string{
+			filepath.Join(root, "Programs", "Python", "Python*", "Lib", "site-packages", "nvidia", "*", "bin"),
+			filepath.Join(root, "Programs", "Python", "Python*", "Lib", "site-packages", "torch", "lib"),
+			filepath.Join(root, "Python", "Python*", "site-packages", "nvidia", "*", "bin"),
+			filepath.Join(root, "Python", "Python*", "site-packages", "torch", "lib"),
+		}
+		for _, pattern := range patterns {
+			matches, _ := filepath.Glob(pattern)
+			candidates = append(candidates, matches...)
+		}
+	}
+
+	seen := make(map[string]bool)
+	dirs := make([]string, 0, len(candidates))
+	for _, dir := range candidates {
+		dir = strings.TrimSpace(dir)
+		if dir == "" {
+			continue
+		}
+		info, err := os.Stat(dir)
+		if err != nil || !info.IsDir() {
+			continue
+		}
+		key := strings.ToLower(filepath.Clean(dir))
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		dirs = append(dirs, dir)
+	}
+	return dirs
+}
+
+func findSherpaCUDADLL(name string, dirs []string) string {
+	for _, dir := range dirs {
+		candidate := filepath.Join(dir, name)
+		if regularSpeechFile(candidate) {
+			return candidate
+		}
+	}
+	return ""
+}
+
+func missingSherpaCUDADependencies(dirs []string) []string {
+	var missing []string
+	for _, name := range sherpaCUDADependencyDLLs {
+		if findSherpaCUDADLL(name, dirs) == "" {
+			missing = append(missing, name)
+		}
+	}
+	return missing
+}
+
+func checkSherpaCUDADependencies() error {
+	missing := missingSherpaCUDADependencies(sherpaCUDADLLSearchDirs(""))
+	if len(missing) == 0 {
+		return nil
+	}
+	return fmt.Errorf(
+		"CUDA 12.8+ / cuDNN 9.x dependencies are not available (missing: %s)",
+		strings.Join(missing, ", "),
+	)
+}
+
+func releaseSherpaCUDAHandles(provider windows.Handle, dependencies []windows.Handle, cookies []uintptr) {
+	if provider != 0 {
+		_ = windows.FreeLibrary(provider)
+	}
+	for i := len(dependencies) - 1; i >= 0; i-- {
+		if dependencies[i] != 0 {
+			_ = windows.FreeLibrary(dependencies[i])
+		}
+	}
+	for i := len(cookies) - 1; i >= 0; i-- {
+		if cookies[i] != 0 {
+			_ = windows.RemoveDllDirectory(cookies[i])
+		}
+	}
+}
+
+// prepareSherpaCUDAProvider preloads and keeps the CUDA/cuDNN dependencies
+// resident before Sherpa enters ONNX Runtime. A missing DLL is returned as a
+// normal Go error, allowing CPU fallback before a native C++ exception occurs.
+func prepareSherpaCUDAProvider(runtimeDir string) (windows.Handle, []windows.Handle, []uintptr, error) {
+	const (
+		loadLibrarySearchDLLLoadDir  = 0x00000100
+		loadLibrarySearchDefaultDirs = 0x00001000
+	)
+	dirs := sherpaCUDADLLSearchDirs(runtimeDir)
+	var cookies []uintptr
+	for _, dir := range dirs {
+		path, err := windows.UTF16PtrFromString(dir)
+		if err != nil {
+			continue
+		}
+		cookie, err := windows.AddDllDirectory(path)
+		if err == nil && cookie != 0 {
+			cookies = append(cookies, cookie)
+		}
+	}
+
+	var dependencies []windows.Handle
+	cleanup := func() {
+		releaseSherpaCUDAHandles(0, dependencies, cookies)
+	}
+	missing := missingSherpaCUDADependencies(dirs)
+	if len(missing) > 0 {
+		cleanup()
+		return 0, nil, nil, fmt.Errorf(
+			"CUDA execution provider is unavailable: missing %s. Install CUDA 12.8+ and cuDNN 9.x, or expose their DLL folders through PATH, CUDA_PATH, or CUDNN_PATH; CPU recognition will be used",
+			strings.Join(missing, ", "),
+		)
+	}
+
+	for _, name := range sherpaCUDADependencyDLLs {
+		path := findSherpaCUDADLL(name, dirs)
+		handle, err := windows.LoadLibraryEx(path, 0, loadLibrarySearchDLLLoadDir|loadLibrarySearchDefaultDirs)
+		if err != nil {
+			cleanup()
+			return 0, nil, nil, fmt.Errorf("preload CUDA dependency %s: %w", name, err)
+		}
+		dependencies = append(dependencies, handle)
+	}
+
+	providerPath := filepath.Join(runtimeDir, "onnxruntime_providers_cuda.dll")
+	provider, err := windows.LoadLibraryEx(providerPath, 0, loadLibrarySearchDLLLoadDir|loadLibrarySearchDefaultDirs)
+	if err != nil {
+		cleanup()
+		return 0, nil, nil, fmt.Errorf("load ONNX Runtime CUDA provider (%s): %w", providerPath, err)
+	}
+	return provider, dependencies, cookies, nil
+}
+
 func newSherpaASREngine(
 	libraryPath, encoderPath, decoderPath, joinerPath, tokensPath, provider string,
 ) (_ *sherpaASREngine, err error) {
@@ -39,16 +214,29 @@ func newSherpaASREngine(
 		loadLibrarySearchDLLLoadDir  = 0x00000100
 		loadLibrarySearchDefaultDirs = 0x00001000
 	)
-	library, err := windows.LoadLibraryEx(libraryPath, 0, loadLibrarySearchDLLLoadDir|loadLibrarySearchDefaultDirs)
-	if err != nil {
-		return nil, fmt.Errorf("load Sherpa-ONNX %s C API (%s): %w", provider, libraryPath, err)
+
+	engine := &sherpaASREngine{provider: provider}
+	if provider == "cuda" {
+		providerHandle, dependencies, cookies, err := prepareSherpaCUDAProvider(filepath.Dir(libraryPath))
+		if err != nil {
+			return nil, err
+		}
+		engine.cudaProvider = providerHandle
+		engine.cudaDependencies = dependencies
+		engine.dllDirectoryCookies = cookies
 	}
 
-	engine := &sherpaASREngine{library: library, provider: provider}
+	library, err := windows.LoadLibraryEx(libraryPath, 0, loadLibrarySearchDLLLoadDir|loadLibrarySearchDefaultDirs)
+	if err != nil {
+		releaseSherpaCUDAHandles(engine.cudaProvider, engine.cudaDependencies, engine.dllDirectoryCookies)
+		return nil, fmt.Errorf("load Sherpa-ONNX %s C API (%s): %w", provider, libraryPath, err)
+	}
+	engine.library = library
 	ok := false
 	defer func() {
 		if !ok {
 			_ = windows.FreeLibrary(library)
+			releaseSherpaCUDAHandles(engine.cudaProvider, engine.cudaDependencies, engine.dllDirectoryCookies)
 		}
 	}()
 
@@ -204,6 +392,10 @@ func (e *sherpaASREngine) Close() {
 		_ = windows.FreeLibrary(e.library)
 		e.library = 0
 	}
+	releaseSherpaCUDAHandles(e.cudaProvider, e.cudaDependencies, e.dllDirectoryCookies)
+	e.cudaProvider = 0
+	e.cudaDependencies = nil
+	e.dllDirectoryCookies = nil
 }
 
 func mergeSherpaChunks(chunks []string) string {

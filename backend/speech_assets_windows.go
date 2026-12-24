@@ -247,7 +247,12 @@ func ensureParakeetASRAssets(dataDir string, progress speechAssetProgress) (para
 	// A failed CUDA download/installation is non-fatal: the CPU runtime stays
 	// available and is used automatically.
 	if hasNVIDIAWindowsDriver() {
-		assets.cudaLibrary, assets.cudaError = ensureSherpaCUDARuntime(dataDir, progress)
+		// The Sherpa CUDA archive contains ONNX Runtime's provider, not the
+		// separate NVIDIA CUDA/cuDNN runtime DLL bundles. Check first so we do
+		// not download hundreds of MiB for a provider that cannot be loaded.
+		if assets.cudaError = checkSherpaCUDADependencies(); assets.cudaError == nil {
+			assets.cudaLibrary, assets.cudaError = ensureSherpaCUDARuntime(dataDir, progress)
+		}
 	}
 
 	// Remove models from previous ASR engines after the replacement is verified.

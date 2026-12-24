@@ -9,6 +9,13 @@ import (
 	"unicode/utf16"
 )
 
+func TestMissingSherpaCUDADependenciesAreReported(t *testing.T) {
+	missing := missingSherpaCUDADependencies([]string{t.TempDir()})
+	if len(missing) == 0 || missing[0] != "cublasLt64_12.dll" {
+		t.Fatalf("missing dependencies = %v, want first missing DLL cublasLt64_12.dll", missing)
+	}
+}
+
 func TestWriteWAVRoundTrip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "roundtrip.wav")
 	samples := []float32{0, 0.5, -0.5, 0.25}
