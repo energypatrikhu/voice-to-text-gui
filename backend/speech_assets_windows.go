@@ -254,7 +254,7 @@ func (p *windowsPlatform) prepareSpeechAssets(announceStartup bool) {
 	if err := p.ensureASREngine(); err != nil {
 		p.service.log("Automatic speech recognition setup failed: "+err.Error(), "Error", false)
 	} else {
-		p.service.log("Speech recognition is ready (engine=Sherpa-ONNX Qwen3-ASR 0.6B INT8, language=auto; Hungarian supported, backend=CPU)", "Info", false)
+		p.service.log("Speech recognition is ready (engine=Sherpa-ONNX Qwen3-ASR 0.6B INT8, language=Hungarian [forced], backend=CPU)", "Info", false)
 	}
 
 	feedback := nestedMap(config, "feedback")

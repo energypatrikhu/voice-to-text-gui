@@ -34,6 +34,7 @@ type sherpaASREngine struct {
 	getResult         func(uintptr) uintptr
 	destroyResult     func(uintptr)
 	setOption         func(uintptr, *byte, *byte)
+	getOption         func(uintptr, *byte) uintptr
 }
 
 func newSherpaASREngine(libraryPath, convFrontendPath, encoderPath, decoderPath, tokenizerDir string) (_ *sherpaASREngine, err error) {
@@ -78,6 +79,7 @@ func newSherpaASREngine(libraryPath, convFrontendPath, encoderPath, decoderPath,
 		{&engine.getResult, "SherpaOnnxGetOfflineStreamResult"},
 		{&engine.destroyResult, "SherpaOnnxDestroyOfflineRecognizerResult"},
 		{&engine.setOption, "SherpaOnnxOfflineStreamSetOption"},
+		{&engine.getOption, "SherpaOnnxOfflineStreamGetOption"},
 	} {
 		if err := bind(item.target, item.name); err != nil {
 			return nil, err
@@ -170,6 +172,19 @@ func (e *sherpaASREngine) Transcribe(samples []float32) (string, error) {
 	e.setOption(stream, &languageKey[0], &languageValue[0])
 	runtime.KeepAlive(languageKey)
 	runtime.KeepAlive(languageValue)
+
+	appliedLanguage := e.getOption(stream, &languageKey[0])
+	if appliedLanguage == 0 {
+		return "", fmt.Errorf("Sherpa-ONNX did not retain the forced %s language option", sherpaASRLanguage)
+	}
+	appliedLength := cStringLength(appliedLanguage)
+	if appliedLength == 0 || !strings.EqualFold(
+		unsafe.String((*byte)(unsafe.Pointer(appliedLanguage)), appliedLength),
+		sherpaASRLanguage,
+	) {
+		return "", fmt.Errorf("Sherpa-ONNX language option mismatch; expected %q", sherpaASRLanguage)
+	}
+	runtime.KeepAlive(languageKey)
 
 	e.acceptWaveform(stream, sherpaASRSampleRate, &samples[0], int32(len(samples)))
 	runtime.KeepAlive(samples)
