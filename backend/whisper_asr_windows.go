@@ -3,202 +3,327 @@
 package main
 
 import (
+	"bytes"
+	"context"
+	"encoding/binary"
 	"fmt"
+	"io"
+	"math"
+	"mime/multipart"
+	"net"
+	"net/http"
+	"os/exec"
+	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
-
-	"github.com/ebitengine/purego"
-	"golang.org/x/sys/windows"
+	"syscall"
+	"time"
 )
 
-const (
-	loadLibrarySearchDLLLoadDir = 0x00000100
-	loadLibrarySearchDefaultDirs = 0x00001000
-)
+const whisperASRSampleRate = 16000
 
 type whisperASREngine struct {
-	library windows.Handle
-	handle uintptr
-	dllDirectoryCookie uintptr
-	provider string
-	threads int32
-	mu sync.Mutex
-	warmed bool
-
-	create func(*byte, *byte, int32, *byte, int32, *byte, int32) uintptr
-	transcribe func(uintptr, *float32, int32, *byte, *byte, int32, *byte, int32) int32
-	warmup func(uintptr, *byte, int32) int32
-	destroy func(uintptr)
+	cmd        *exec.Cmd
+	cancel     context.CancelFunc
+	ctx        context.Context
+	done       chan struct{}
+	processMu  sync.Mutex
+	processErr error
+	baseURL    string
+	client     *http.Client
+	provider   string
+	mu         sync.Mutex
 }
 
-func whisperASRLanguageCode(string) string {
-	// This fine-tune is trained for Hungarian; always use its native language.
-	return "hu"
-}
-
-func whisperCString(value string) []byte {
-	return append([]byte(value), 0)
-}
-
-func whisperBufferString(value []byte) string {
-	for i, b := range value {
-		if b == 0 {
-			return string(value[:i])
-		}
-	}
-	return string(value)
-}
-
-func newWhisperASREngine(libraryPath, modelPath, runtimeDir string) (_ *whisperASREngine, err error) {
-	engine := &whisperASREngine{threads: int32(max(1, min(8, runtime.NumCPU())))}
-	runtimePathUTF16, err := windows.UTF16PtrFromString(runtimeDir)
+func newWhisperASREngine(serverPath, modelPath string) (*whisperASREngine, error) {
+	serverPath, err := filepath.Abs(serverPath)
 	if err != nil {
-		return nil, fmt.Errorf("encode Whisper runtime directory: %w", err)
+		return nil, fmt.Errorf("resolve whisper-server path: %w", err)
 	}
-	cookie, err := windows.AddDllDirectory(runtimePathUTF16)
+	modelPath, err = filepath.Abs(modelPath)
 	if err != nil {
-		return nil, fmt.Errorf("register Whisper runtime DLL directory: %w", err)
+		return nil, fmt.Errorf("resolve Whisper model path: %w", err)
 	}
-	engine.dllDirectoryCookie = cookie
-	library, err := windows.LoadLibraryEx(libraryPath, 0, loadLibrarySearchDLLLoadDir|loadLibrarySearchDefaultDirs)
-	if err != nil {
-		_ = windows.RemoveDllDirectory(cookie)
-		return nil, fmt.Errorf("load native Whisper wrapper (%s): %w", libraryPath, err)
+
+	threads := max(1, min(8, runtime.NumCPU()))
+	engine, gpuErr := startWhisperServer(serverPath, modelPath, threads, false)
+	if gpuErr == nil {
+		engine.provider = "Vulkan when available; CPU backend otherwise"
+		return engine, nil
 	}
-	engine.library = library
-	ok := false
-	defer func() {
-		if !ok {
-			_ = windows.FreeLibrary(library)
-			if engine.dllDirectoryCookie != 0 {
-				_ = windows.RemoveDllDirectory(engine.dllDirectoryCookie)
-				engine.dllDirectoryCookie = 0
-			}
-		}
-	}()
-	bind := func(target any, name string) (bindErr error) {
-		defer func() {
-			if recovered := recover(); recovered != nil {
-				bindErr = fmt.Errorf("bind native Whisper function %s: %v", name, recovered)
-			}
-		}()
-		purego.RegisterLibFunc(target, uintptr(library), name)
-		return nil
+
+	engine, cpuErr := startWhisperServer(serverPath, modelPath, threads, true)
+	if cpuErr != nil {
+		return nil, fmt.Errorf("start Vulkan-enabled Whisper server: %v; CPU fallback: %w", gpuErr, cpuErr)
 	}
-	for _, item := range []struct {
-		target any
-		name string
-	}{
-		{&engine.create, "voice_whisper_create"},
-		{&engine.transcribe, "voice_whisper_transcribe"},
-		{&engine.warmup, "voice_whisper_warmup"},
-		{&engine.destroy, "voice_whisper_free"},
-	} {
-		if err := bind(item.target, item.name); err != nil {
-			return nil, err
-		}
-	}
-	model := whisperCString(modelPath)
-	runtimePath := whisperCString(runtimeDir)
-	provider := make([]byte, 512)
-	errorBuffer := make([]byte, 2048)
-	engine.handle = engine.create(
-		&model[0], &runtimePath[0], engine.threads,
-		&provider[0], int32(len(provider)),
-		&errorBuffer[0], int32(len(errorBuffer)),
-	)
-	runtime.KeepAlive(model)
-	runtime.KeepAlive(runtimePath)
-	runtime.KeepAlive(provider)
-	runtime.KeepAlive(errorBuffer)
-	if engine.handle == 0 {
-		return nil, fmt.Errorf("initialize whisper.cpp: %s", whisperBufferString(errorBuffer))
-	}
-	engine.provider = whisperBufferString(provider)
-	if engine.provider == "" {
-		engine.provider = "CPU"
-	}
-	ok = true
+	engine.provider = "CPU fallback (Vulkan server startup failed)"
 	return engine, nil
 }
 
-// WarmUp runs a discarded inference to initialize the selected CPU/Vulkan
-// execution path before the first user recording. It never returns or inserts
-// the synthetic warm-up transcript into the active application.
-func (e *whisperASREngine) WarmUp() error {
-	if e == nil {
-		return fmt.Errorf("Whisper recognizer is not loaded")
+func startWhisperServer(serverPath, modelPath string, threads int, forceCPU bool) (*whisperASREngine, error) {
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		return nil, fmt.Errorf("reserve local Whisper server port: %w", err)
 	}
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if e.handle == 0 {
-		return fmt.Errorf("Whisper recognizer is not loaded")
+	port := listener.Addr().(*net.TCPAddr).Port
+	_ = listener.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	args := []string{
+		"-m", modelPath,
+		"-t", strconv.Itoa(threads),
+		"-l", "hu",
+		"--host", "127.0.0.1",
+		"--port", strconv.Itoa(port),
+		"-nt",
+		"-nc",
+		"-bo", "1",
 	}
-	if e.warmed {
+	if forceCPU {
+		args = append(args, "-ng")
+	}
+
+	cmd := exec.CommandContext(ctx, serverPath, args...)
+	cmd.Dir = filepath.Dir(serverPath)
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	cmd.Stdout = io.Discard
+	cmd.Stderr = io.Discard
+	if err := cmd.Start(); err != nil {
+		cancel()
+		return nil, fmt.Errorf("start whisper-server.exe: %w", err)
+	}
+
+	engine := &whisperASREngine{
+		cmd:      cmd,
+		cancel:   cancel,
+		ctx:      ctx,
+		done:     make(chan struct{}),
+		baseURL:  "http://127.0.0.1:" + strconv.Itoa(port),
+		client:   &http.Client{Timeout: 10 * time.Minute},
+		provider: "automatic",
+	}
+	go func() {
+		err := cmd.Wait()
+		engine.processMu.Lock()
+		engine.processErr = err
+		engine.processMu.Unlock()
+		close(engine.done)
+	}()
+
+	if err := engine.waitUntilReady(3 * time.Minute); err != nil {
+		engine.stopProcess()
+		return nil, err
+	}
+	return engine, nil
+}
+
+func (e *whisperASREngine) waitUntilReady(timeout time.Duration) error {
+	deadline := time.NewTimer(timeout)
+	defer deadline.Stop()
+	ticker := time.NewTicker(200 * time.Millisecond)
+	defer ticker.Stop()
+	probe := &http.Client{Timeout: time.Second}
+
+	for {
+		if err := e.processError(); err != nil {
+			return fmt.Errorf("whisper-server.exe exited before becoming ready: %w", err)
+		}
+
+		response, err := probe.Get(e.baseURL + "/")
+		if err == nil {
+			_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
+			_ = response.Body.Close()
+			if response.StatusCode == http.StatusOK {
+				return nil
+			}
+		}
+
+		select {
+		case <-deadline.C:
+			return fmt.Errorf("whisper-server.exe did not become ready within %s", timeout)
+		case <-e.done:
+			return fmt.Errorf("whisper-server.exe exited before becoming ready: %w", e.currentProcessError())
+		case <-ticker.C:
+		}
+	}
+}
+
+func (e *whisperASREngine) currentProcessError() error {
+	e.processMu.Lock()
+	defer e.processMu.Unlock()
+	if e.processErr != nil {
+		return e.processErr
+	}
+	return fmt.Errorf("process stopped")
+}
+
+func (e *whisperASREngine) processError() error {
+	select {
+	case <-e.done:
+		return e.currentProcessError()
+	default:
 		return nil
 	}
-	if e.warmup == nil {
-		return fmt.Errorf("native Whisper warm-up function is unavailable")
+}
+
+func (e *whisperASREngine) stopProcess() {
+	if e.cancel != nil {
+		e.cancel()
 	}
-	errorBuffer := make([]byte, 2048)
-	status := e.warmup(e.handle, &errorBuffer[0], int32(len(errorBuffer)))
-	runtime.KeepAlive(errorBuffer)
-	if status != 0 {
-		return fmt.Errorf("native Whisper warm-up: %s (status %d)", whisperBufferString(errorBuffer), status)
+	if e.done == nil {
+		return
 	}
-	e.warmed = true
-	return nil
+
+	select {
+	case <-e.done:
+		return
+	case <-time.After(5 * time.Second):
+	}
+	if e.cmd != nil && e.cmd.Process != nil {
+		_ = e.cmd.Process.Kill()
+	}
+	select {
+	case <-e.done:
+	case <-time.After(2 * time.Second):
+	}
+}
+
+func (e *whisperASREngine) WarmUp() error {
+	samples := make([]float32, whisperASRSampleRate*2)
+	for i := range samples {
+		timeSeconds := float64(i) / float64(whisperASRSampleRate)
+		samples[i] = float32(
+			0.035*math.Sin(2*math.Pi*137*timeSeconds) +
+				0.018*math.Sin(2*math.Pi*271*timeSeconds),
+		)
+	}
+	_, err := e.Transcribe(samples, "hu")
+	return err
 }
 
 func (e *whisperASREngine) Transcribe(samples []float32, language string) (string, error) {
-	if e == nil {
-		return "", fmt.Errorf("Whisper recognizer is not loaded")
-	}
 	if len(samples) == 0 {
-		return "", nil
+		return "", fmt.Errorf("no audio samples were provided")
 	}
-	if len(samples) > int(^uint32(0)>>1) {
-		return "", fmt.Errorf("audio recording is too large for whisper.cpp")
-	}
+
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if e.handle == 0 {
-		return "", fmt.Errorf("Whisper recognizer is not loaded")
+	if e.ctx == nil || e.ctx.Err() != nil {
+		return "", fmt.Errorf("Whisper server is closed")
 	}
-	languageBytes := whisperCString(whisperASRLanguageCode(language))
-	transcript := make([]byte, 256*1024)
-	errorBuffer := make([]byte, 2048)
-	status := e.transcribe(
-		e.handle, &samples[0], int32(len(samples)), &languageBytes[0],
-		&transcript[0], int32(len(transcript)), &errorBuffer[0], int32(len(errorBuffer)),
-	)
-	runtime.KeepAlive(samples)
-	runtime.KeepAlive(languageBytes)
-	runtime.KeepAlive(transcript)
-	runtime.KeepAlive(errorBuffer)
-	if status != 0 {
-		return "", fmt.Errorf("native Whisper transcription: %s (status %d)", whisperBufferString(errorBuffer), status)
+	if err := e.processError(); err != nil {
+		return "", fmt.Errorf("Whisper server is not running: %w", err)
 	}
-	return strings.TrimSpace(whisperBufferString(transcript)), nil
+
+	wav, err := encodeWhisperWAV(samples)
+	if err != nil {
+		return "", err
+	}
+	var body bytes.Buffer
+	form := multipart.NewWriter(&body)
+	audioPart, err := form.CreateFormFile("file", "recording.wav")
+	if err != nil {
+		return "", fmt.Errorf("create Whisper audio upload: %w", err)
+	}
+	if _, err := audioPart.Write(wav); err != nil {
+		return "", fmt.Errorf("write Whisper audio upload: %w", err)
+	}
+	if strings.TrimSpace(language) == "" {
+		language = "hu"
+	}
+	fields := [][2]string{
+		{"language", language},
+		{"response_format", "text"},
+		{"temperature", "0.0"},
+		{"temperature_inc", "0.0"},
+		{"no_speech_thold", "0.6"},
+		{"no_timestamps", "true"},
+	}
+	for _, field := range fields {
+		if err := form.WriteField(field[0], field[1]); err != nil {
+			return "", fmt.Errorf("write Whisper request parameter %s: %w", field[0], err)
+		}
+	}
+	if err := form.Close(); err != nil {
+		return "", fmt.Errorf("finish Whisper audio upload: %w", err)
+	}
+
+	requestContext, cancel := context.WithTimeout(e.ctx, 10*time.Minute)
+	defer cancel()
+	request, err := http.NewRequestWithContext(requestContext, http.MethodPost, e.baseURL+"/inference", &body)
+	if err != nil {
+		return "", fmt.Errorf("create Whisper inference request: %w", err)
+	}
+	request.Header.Set("Content-Type", form.FormDataContentType())
+
+	response, err := e.client.Do(request)
+	if err != nil {
+		return "", fmt.Errorf("send audio to local Whisper server: %w", err)
+	}
+	defer response.Body.Close()
+
+	responseBody, err := io.ReadAll(io.LimitReader(response.Body, 4<<20))
+	if err != nil {
+		return "", fmt.Errorf("read local Whisper response: %w", err)
+	}
+	if response.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("local Whisper server returned HTTP %s: %s", response.Status, strings.TrimSpace(string(responseBody)))
+	}
+	return strings.TrimSpace(string(responseBody)), nil
 }
 
 func (e *whisperASREngine) Close() {
-	if e == nil {
-		return
-	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if e.handle != 0 && e.destroy != nil {
-		e.destroy(e.handle)
-		e.handle = 0
+	e.stopProcess()
+	if e.client != nil {
+		e.client.CloseIdleConnections()
 	}
-	if e.library != 0 {
-		_ = windows.FreeLibrary(e.library)
-		e.library = 0
+	e.cmd = nil
+	e.ctx = nil
+	e.cancel = nil
+}
+
+func encodeWhisperWAV(samples []float32) ([]byte, error) {
+	if len(samples) > (int(^uint32(0))-36)/2 {
+		return nil, fmt.Errorf("audio is too large for a WAV container")
 	}
-	if e.dllDirectoryCookie != 0 {
-		_ = windows.RemoveDllDirectory(e.dllDirectoryCookie)
-		e.dllDirectoryCookie = 0
+	dataSize := uint32(len(samples) * 2)
+	wav := make([]byte, 44+int(dataSize))
+	copy(wav[0:4], "RIFF")
+	binary.LittleEndian.PutUint32(wav[4:8], 36+dataSize)
+	copy(wav[8:12], "WAVE")
+	copy(wav[12:16], "fmt ")
+	binary.LittleEndian.PutUint32(wav[16:20], 16)
+	binary.LittleEndian.PutUint16(wav[20:22], 1)
+	binary.LittleEndian.PutUint16(wav[22:24], 1)
+	binary.LittleEndian.PutUint32(wav[24:28], whisperASRSampleRate)
+	binary.LittleEndian.PutUint32(wav[28:32], whisperASRSampleRate*2)
+	binary.LittleEndian.PutUint16(wav[32:34], 2)
+	binary.LittleEndian.PutUint16(wav[34:36], 16)
+	copy(wav[36:40], "data")
+	binary.LittleEndian.PutUint32(wav[40:44], dataSize)
+
+	for i, sample := range samples {
+		value := float64(sample)
+		if math.IsNaN(value) || math.IsInf(value, 0) {
+			value = 0
+		}
+		if value > 1 {
+			value = 1
+		} else if value < -1 {
+			value = -1
+		}
+
+		var pcm int16
+		if value < 0 {
+			pcm = int16(math.Round(value * 32768))
+		} else {
+			pcm = int16(math.Round(value * 32767))
+		}
+		binary.LittleEndian.PutUint16(wav[44+i*2:], uint16(pcm))
 	}
+	return wav, nil
 }

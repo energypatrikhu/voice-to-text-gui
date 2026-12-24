@@ -161,15 +161,14 @@ func (p *windowsPlatform) ensureASREngine() error {
 		p.asrModelKey = ""
 	}
 	engine, err := newWhisperASREngine(
-		filepath.Join(runtimeDir, "voice-whisper.dll"),
+		filepath.Join(runtimeDir, "whisper-server.exe"),
 		modelPath,
-		runtimeDir,
 	)
 	if err != nil {
 		return fmt.Errorf("initialize Hungarian Whisper Turbo: %w", err)
 	}
 
-	p.service.log("Warming up Whisper inference backend (provider="+strings.ToUpper(engine.provider)+")", "Info", false)
+	p.service.log("Warming up Whisper server (provider="+strings.ToUpper(engine.provider)+")", "Info", false)
 	warmupStarted := time.Now()
 	if err := engine.WarmUp(); err != nil {
 		p.service.log("Whisper pre-warm-up failed; recognition remains available but its first request may be slower: "+err.Error(), "Warning", false)
@@ -236,7 +235,7 @@ func (p *windowsPlatform) prepareSpeechAssets(announceStartup bool) error {
 			provider = p.asrEngine.provider
 		}
 		p.asrMu.Unlock()
-		p.service.log(fmt.Sprintf("Speech recognition is ready (engine=whisper.cpp v1.9.5, model=Hungarian Whisper Large-v3 Turbo Q5_0, provider=%s)", strings.ToUpper(provider)), "Info", false)
+		p.service.log(fmt.Sprintf("Speech recognition is ready (engine=whisper.cpp v1.9.6 Vulkan server, model=Hungarian Whisper Large-v3 Turbo Q5_0, provider=%s)", strings.ToUpper(provider)), "Info", false)
 	}
 
 	feedback := nestedMap(config, "feedback")

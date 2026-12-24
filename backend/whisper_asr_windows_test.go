@@ -1,0 +1,56 @@
+//go:build windows
+
+package main
+
+import (
+	"encoding/binary"
+	"math"
+	"testing"
+)
+
+func TestEncodeWhisperWAV(t *testing.T) {
+	wav, err := encodeWhisperWAV([]float32{-1, 0, 1})
+	if err != nil {
+		t.Fatalf("encodeWhisperWAV returned an error: %v", err)
+	}
+	if len(wav) != 50 {
+		t.Fatalf("unexpected WAV length: got %d, want 50", len(wav))
+	}
+	if string(wav[0:4]) != "RIFF" || string(wav[8:12]) != "WAVE" || string(wav[36:40]) != "data" {
+		t.Fatal("WAV header is invalid")
+	}
+	if got := binary.LittleEndian.Uint32(wav[24:28]); got != 16000 {
+		t.Fatalf("sample rate = %d, want 16000", got)
+	}
+	if got := binary.LittleEndian.Uint16(wav[20:22]); got != 1 {
+		t.Fatalf("audio format = %d, want PCM (1)", got)
+	}
+	if got := int16(binary.LittleEndian.Uint16(wav[44:46])); got != -32768 {
+		t.Fatalf("first PCM sample = %d, want -32768", got)
+	}
+	if got := int16(binary.LittleEndian.Uint16(wav[46:48])); got != 0 {
+		t.Fatalf("second PCM sample = %d, want 0", got)
+	}
+	if got := int16(binary.LittleEndian.Uint16(wav[48:50])); got != 32767 {
+		t.Fatalf("third PCM sample = %d, want 32767", got)
+	}
+}
+
+func TestEncodeWhisperWAVSanitizesNonFiniteAndClamps(t *testing.T) {
+	wav, err := encodeWhisperWAV([]float32{float32(math.NaN()), float32(math.Inf(1)), -2, 2})
+	if err != nil {
+		t.Fatalf("encodeWhisperWAV returned an error: %v", err)
+	}
+	values := []int16{
+		int16(binary.LittleEndian.Uint16(wav[44:46])),
+		int16(binary.LittleEndian.Uint16(wav[46:48])),
+		int16(binary.LittleEndian.Uint16(wav[48:50])),
+		int16(binary.LittleEndian.Uint16(wav[50:52])),
+	}
+	want := []int16{0, 0, -32768, 32767}
+	for i := range want {
+		if values[i] != want[i] {
+			t.Fatalf("PCM sample %d = %d, want %d", i, values[i], want[i])
+		}
+	}
+}

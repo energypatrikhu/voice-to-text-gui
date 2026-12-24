@@ -5,9 +5,8 @@ A native Windows desktop application built with Wails 3, Go, and Svelte 5.
 ## Project layout
 
 - **backend/** — Wails entry point, Go service, Windows input/audio integration, speech asset provisioning, tests, translations, and license notices.
-- **backend/cache/** — ignored build-time cache containing the fetched Interception DLL and compiled Whisper runtime. Generated automatically; never committed.
+- **backend/cache/** — ignored build-time cache containing fetched Interception and prebuilt Whisper runtime archives. Generated automatically; never committed.
 - **frontend/** — SvelteKit application, components, routes, stores, static assets, and Bun/Vite tooling.
-- **native/whisper/** — small C++ wrapper and pinned CMake build for whisper.cpp.
 - **build/** — Wails configuration, application icon, Windows manifests, and ignored native build output.
 - **go.mod / go.sum** — Go module definition at the repository root.
 
@@ -19,12 +18,9 @@ The frontend build is emitted to backend/frontend/dist, where the Wails entry po
 - Go 1.26+
 - Wails 3.1.0 CLI
 - Bun
-- CMake 3.24+, Git, and Ninja
-- Visual Studio 2022 C++ Build Tools (MSVC x64)
-- Vulkan SDK (used to build the optional Vulkan backend; the app retains a CPU fallback)
 - Microsoft WebView2 Runtime
 
-The native runtime cache is built on demand. A first development or release build needs the C++ toolchain and Vulkan SDK; later builds reuse the verified files under backend/cache/.
+The native runtime cache is populated on demand from pinned, checksum-verified prebuilt Windows x64 releases. No C++ compiler, CMake, Ninja, Git, Visual Studio Build Tools, or Vulkan SDK is needed to develop or build this application. Vulkan acceleration requires a supported GPU driver; the prebuilt package also includes runtime-dispatched CPU backends. The x64 Microsoft Visual C++ 2015–2022 Redistributable is required by the prebuilt Whisper binaries.
 
 ## Development
 
@@ -36,9 +32,9 @@ From the repository root:
     Pop-Location
     task dev
 
-The Wails development configuration runs scripts/prepare-native-runtime.ps1 before starting the Go process. This makes direct wails3 dev launches work as well as task dev. The script downloads the official Interception 1.0.1 x64 DLL and builds the pinned whisper.cpp Vulkan runtime. Both outputs are stored in the ignored backend/cache/native/windows/amd64 directory and embedded into the Go executable at compile time.
+The Wails development configuration runs scripts/prepare-native-runtime.ps1 before starting the Go process. This makes direct wails3 dev launches work as well as task dev. The script downloads the official Interception 1.0.1 x64 DLL and the prebuilt whisper.cpp v1.9.6 Windows x64 Vulkan package, verifies their SHA-256 digests, and stores both in the ignored backend/cache/native/windows/amd64 directory. Go embeds the cached files into the application at compile time.
 
-The first Whisper runtime build uses CMake FetchContent to retrieve the pinned whisper.cpp and SPIRV-Headers sources. CMake intermediate files stay under the ignored build/native-whisper directory. The cache is validated using SHA-256 and source fingerprints; it is regenerated when its inputs change.
+Whisper runtime preparation only downloads the published prebuilt archive; it does not compile whisper.cpp or install the Vulkan SDK. The archive checksum is pinned in scripts/prepare-native-runtime.ps1, and the download is repeated only when the cached archive is missing or fails verification.
 
 The task dev command generates a development resource file using build/windows/wails-dev.manifest (asInvoker) before starting Wails. This prevents Windows error 740 when Wails invokes go run ./backend. It does not change the release manifest. To test Interception from development mode, start the terminal elevated.
 
@@ -77,13 +73,13 @@ The Interception kernel driver is separate and must be installed in Windows. The
 
 Speech recognition and synthesis assets are provisioned automatically. Models and Sherpa-ONNX runtime files are downloaded into the user's application data directory on first use; they are not stored in the repository.
 
-- **Recognition:** whisper.cpp v1.9.5 with the Hungarian fine-tuned Whisper Large-v3 Turbo Q5_0 GGML model. The model is downloaded and SHA-256 verified on first use.
-- **GPU acceleration:** the native Whisper runtime is built with the GGML Vulkan backend. Vulkan can use supported NVIDIA, AMD, and Intel GPUs without a CUDA or cuDNN installation. If Vulkan is unavailable or GPU initialization fails, recognition falls back to CPU. Runtime-dispatched CPU backends are included in the embedded runtime.
+- **Recognition:** whisper.cpp v1.9.6 using the Hungarian fine-tuned Whisper Large-v3 Turbo Q5_0 GGML model. The model is downloaded and SHA-256 verified on first use.
+- **GPU acceleration:** the prebuilt Windows runtime includes the GGML Vulkan backend and runtime-dispatched CPU backend variants. Vulkan works with supported NVIDIA, AMD, and Intel GPU drivers; if no Vulkan device is available, GGML can use its CPU backend. No Vulkan SDK is needed on the target machine.
 - **Recognition mode:** audio is captured as mono 16 kHz float32 and decoded locally after push-to-talk recording ends. The model stays loaded between recordings. Transcription is not streamed while the user is speaking.
 - **Recognition language:** Hungarian, matching the fine-tuned model.
 - **Speech synthesis:** Sherpa-ONNX v1.13.8 with Piper voices. Hungarian uses Berta medium; English uses LibriTTS-R medium.
 
-The Whisper DLL runtime is built during development/release preparation and embedded from the ignored cache. At first launch the app extracts it to the user's application data directory. The model and Sherpa-ONNX TTS assets are downloaded separately at runtime. Once those assets are cached, recognition and synthesis run locally without network access.
+The prebuilt Whisper server archive is embedded from the ignored build cache and extracted to the user's application data directory at first launch. The app starts one local Whisper server bound only to 127.0.0.1, keeps the model loaded between recordings, and sends captured WAV audio to its loopback inference endpoint. The model and Sherpa-ONNX TTS assets are downloaded separately at runtime. Once those assets are cached, recognition and synthesis run locally without network access.
 
 ## Unicode keyboard output
 

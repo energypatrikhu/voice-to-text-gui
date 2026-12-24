@@ -13,7 +13,6 @@ on:
       - "go.sum"
       - "frontend/**"
       - "backend/**"
-      - "native/**"
       - "build/**"
       - "scripts/**"
       - "Taskfile.yml"
@@ -48,17 +47,6 @@ jobs:
             $parseErrors | Format-List * | Out-String | Write-Error
             exit 1
           }
-
-      - name: Set up MSVC
-        uses: ilammy/msvc-dev-cmd@v1
-
-      - name: Install Vulkan SDK
-        uses: jakoch/install-vulkan-sdk-action@v1
-        with:
-          vulkan_version: 1.4.309.0
-          install_runtime: false
-          cache: true
-          stripdown: false
 
       - name: Set up Go
         uses: actions/setup-go@v6

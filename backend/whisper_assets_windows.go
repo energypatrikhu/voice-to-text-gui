@@ -13,11 +13,11 @@ import (
 )
 
 const (
-	whisperRuntimeVersion = "whisper.cpp-v1.9.5-vulkan-2026-12-24-abi2"
-	whisperModelName = "ggml-hu-whisper-large-v3-turbo-finetuned-q5_0.bin"
-	whisperModelURL = "https://huggingface.co/sarpba/whisper-hu-large-v3-turbo-finetuned-GGML/resolve/main/" + whisperModelName
-	whisperModelSHA256Prefix = "c7aa76beaa6bc503"
-	whisperModelSize int64 = 574041195
+	whisperRuntimeVersion       = "whisper.cpp-v1.9.6-vulkan-win-x64"
+	whisperModelName            = "ggml-hu-whisper-large-v3-turbo-finetuned-q5_0.bin"
+	whisperModelURL             = "https://huggingface.co/sarpba/whisper-hu-large-v3-turbo-finetuned-GGML/resolve/main/" + whisperModelName
+	whisperModelSHA256Prefix    = "c7aa76beaa6bc503"
+	whisperModelSize      int64 = 574041195
 )
 
 func ensureWhisperASRAssets(dataDir string, progress speechAssetProgress) (string, string, error) {
@@ -41,6 +41,7 @@ func ensureWhisperASRAssets(dataDir string, progress speechAssetProgress) (strin
 			return "", "", fmt.Errorf("downloaded Whisper model failed size or SHA-256 verification")
 		}
 	}
+
 	runtimeDir := filepath.Join(root, "whisper-runtime")
 	if err := ensureBundledWhisperRuntime(runtimeDir); err != nil {
 		return "", "", err
@@ -60,12 +61,14 @@ func ensureBundledWhisperRuntime(runtimeDir string) error {
 		return nil
 	}
 	if len(bundledWhisperRuntime) == 0 {
-		return fmt.Errorf("the bundled native Whisper runtime is missing; rebuild the Windows application with the whisper.cpp runtime package")
+		return fmt.Errorf("the bundled Whisper server runtime is missing; run scripts/prepare-native-runtime.ps1 before building the Windows application")
 	}
+
 	archive, err := zip.NewReader(bytes.NewReader(bundledWhisperRuntime), int64(len(bundledWhisperRuntime)))
 	if err != nil {
 		return fmt.Errorf("open bundled Whisper runtime archive: %w", err)
 	}
+
 	temporary := runtimeDir + ".installing"
 	if err := os.RemoveAll(temporary); err != nil {
 		return fmt.Errorf("clean previous Whisper runtime installation: %w", err)
@@ -73,46 +76,62 @@ func ensureBundledWhisperRuntime(runtimeDir string) error {
 	if err := os.MkdirAll(temporary, 0o700); err != nil {
 		return fmt.Errorf("create Whisper runtime installation directory: %w", err)
 	}
+
+	installed := make(map[string]bool)
 	for _, file := range archive.File {
 		if file.FileInfo().IsDir() {
 			continue
 		}
+
 		name := filepath.Clean(filepath.FromSlash(file.Name))
-		if name == "." || filepath.IsAbs(name) || name == ".." || strings.HasPrefix(name, ".."+string(filepath.Separator)) {
+		if name == "." || filepath.IsAbs(name) || name == ".." ||
+			strings.HasPrefix(name, ".."+string(filepath.Separator)) {
 			_ = os.RemoveAll(temporary)
 			return fmt.Errorf("unsafe path in bundled Whisper runtime: %q", file.Name)
 		}
-		if !strings.EqualFold(filepath.Ext(name), ".dll") {
-			_ = os.RemoveAll(temporary)
-			return fmt.Errorf("unexpected file in bundled Whisper runtime: %q", file.Name)
+
+		base := filepath.Base(name)
+		extension := strings.ToLower(filepath.Ext(base))
+		keep := extension == ".dll" ||
+			strings.EqualFold(base, "whisper-server.exe") ||
+			strings.EqualFold(base, "LICENSE") ||
+			strings.EqualFold(base, "LICENSE-SDL2.txt")
+		if !keep {
+			continue
 		}
-		destination := filepath.Join(temporary, name)
-		if err := os.MkdirAll(filepath.Dir(destination), 0o700); err != nil {
+
+		key := strings.ToLower(base)
+		if installed[key] {
 			_ = os.RemoveAll(temporary)
-			return err
+			return fmt.Errorf("duplicate file in bundled Whisper runtime: %q", base)
 		}
+		installed[key] = true
+
 		input, err := file.Open()
 		if err != nil {
 			_ = os.RemoveAll(temporary)
 			return fmt.Errorf("open bundled runtime file %s: %w", file.Name, err)
 		}
+		destination := filepath.Join(temporary, base)
 		output, err := os.OpenFile(destination, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o700)
 		if err != nil {
 			_ = input.Close()
 			_ = os.RemoveAll(temporary)
-			return fmt.Errorf("create bundled runtime file %s: %w", file.Name, err)
+			return fmt.Errorf("create bundled runtime file %s: %w", base, err)
 		}
+
 		_, copyErr := io.Copy(output, input)
 		closeOutErr := output.Close()
 		closeInErr := input.Close()
-		if copyErr != nil || closeOutErr != nil || closeInErr != nil {
+		if err := firstError(copyErr, closeOutErr, closeInErr); err != nil {
 			_ = os.RemoveAll(temporary)
-			return fmt.Errorf("install bundled runtime file %s: %w", file.Name, firstError(copyErr, closeOutErr, closeInErr))
+			return fmt.Errorf("install bundled runtime file %s: %w", base, err)
 		}
 	}
+
 	if !completeWhisperRuntime(temporary) {
 		_ = os.RemoveAll(temporary)
-		return fmt.Errorf("bundled Whisper runtime is incomplete (required: voice-whisper, whisper, ggml, ggml-base, ggml-cpu, ggml-vulkan DLLs)")
+		return fmt.Errorf("bundled Whisper runtime is incomplete (required: whisper-server, Whisper/GGML/Vulkan/SDL2 DLLs, CPU backend, and licences)")
 	}
 	if err := os.WriteFile(filepath.Join(temporary, ".runtime-version"), []byte(whisperRuntimeVersion+"\n"), 0o600); err != nil {
 		_ = os.RemoveAll(temporary)
@@ -131,8 +150,14 @@ func ensureBundledWhisperRuntime(runtimeDir string) error {
 
 func completeWhisperRuntime(runtimeDir string) bool {
 	for _, name := range []string{
-		"voice-whisper.dll", "whisper.dll", "ggml.dll",
-		"ggml-base.dll", "ggml-vulkan.dll",
+		"whisper-server.exe",
+		"whisper.dll",
+		"ggml.dll",
+		"ggml-base.dll",
+		"ggml-vulkan.dll",
+		"SDL2.dll",
+		"LICENSE",
+		"LICENSE-SDL2.txt",
 	} {
 		info, err := os.Stat(filepath.Join(runtimeDir, name))
 		if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
@@ -140,8 +165,6 @@ func completeWhisperRuntime(runtimeDir string) bool {
 		}
 	}
 
-	// GGML_CPU_ALL_VARIANTS emits suffixed, runtime-dispatched backends such
-	// as ggml-cpu-x64.dll and ggml-cpu-haswell.dll (not ggml-cpu.dll).
 	cpuBackends, err := filepath.Glob(filepath.Join(runtimeDir, "ggml-cpu-*.dll"))
 	if err != nil {
 		return false
