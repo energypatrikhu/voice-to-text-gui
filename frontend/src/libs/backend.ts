@@ -4,6 +4,7 @@ export type DesktopMethod =
   | "Initialize"
   | "GetKeyboardBackendStatus"
   | "InstallKeyboardBackendDriver"
+  | "OpenVirtualHIDControl"
   | "SaveConfig"
   | "SaveMacros"
   | "AppendLog"
@@ -12,14 +13,14 @@ export type DesktopMethod =
   | "PlayTest";
 
 export function callDesktop<T>(
-  method: "Initialize" | "GetKeyboardBackendStatus" | "InstallKeyboardBackendDriver",
+  method: "Initialize" | "GetKeyboardBackendStatus" | "InstallKeyboardBackendDriver" | "OpenVirtualHIDControl",
   ...args: Array<unknown>
 ): Promise<T> {
   return Call.ByName(`main.DesktopService.${method}`, ...args) as Promise<T>;
 }
 
 export function invokeDesktop(
-  method: Exclude<DesktopMethod, "Initialize" | "GetKeyboardBackendStatus" | "InstallKeyboardBackendDriver">,
+  method: Exclude<DesktopMethod, "Initialize" | "GetKeyboardBackendStatus" | "InstallKeyboardBackendDriver" | "OpenVirtualHIDControl">,
   ...args: Array<unknown>
 ): void {
   void Call.ByName(`main.DesktopService.${method}`, ...args).catch(
