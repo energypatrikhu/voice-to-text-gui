@@ -10,6 +10,7 @@
     | ConfigOptions["windowAllowList"]["windows"];
   export let itemName: "customWordsAndPhrases" | "windows";
   export let disabled = false;
+  export let disabledText: string | undefined = undefined;
 
   let actionMode: "add-item" | "edit-item" | "remove-item" | "none" = "none";
   let indexToModify = -1;
@@ -28,7 +29,7 @@
       <Svg icon="mdiInformationOutline" class="list-note-icon" />
       <span>{$translations.states.disabled}</span>
       <span class="list-disabled-detail">
-        {$translations.settings.windowAllowList.this.name}
+        {disabledText ?? $translations.settings.windowAllowList.this.name}
       </span>
     </div>
   {/if}
