@@ -81,7 +81,7 @@ if ($null -eq $cmakeExecutable) {
     New-Item -ItemType Directory -Force -Path $toolsDirectory | Out-Null
 
     if (Test-Path -LiteralPath $archivePath -PathType Leaf) {
-        $existingHash = (Get-Sha256Hex -Path $archivePath
+        $existingHash = Get-Sha256Hex -Path $archivePath
         if ($existingHash -ne $archiveSha256) {
             Remove-Item -LiteralPath $archivePath -Force
         }
@@ -98,7 +98,7 @@ if ($null -eq $cmakeExecutable) {
         }
     }
 
-    $downloadedHash = (Get-Sha256Hex -Path $archivePath
+    $downloadedHash = Get-Sha256Hex -Path $archivePath
     if ($downloadedHash -ne $archiveSha256) {
         Remove-Item -LiteralPath $archivePath -Force
         throw "CMake archive SHA-256 mismatch. Expected $archiveSha256, received $downloadedHash."
