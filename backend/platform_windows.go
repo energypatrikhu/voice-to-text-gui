@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"os/exec"
 	"fmt"
 	"math"
 	"os"
@@ -237,6 +238,31 @@ func (p *windowsPlatform) KeyboardBackendStatus() KeyboardBackendStatus {
 	status.InterceptionActive = p.interceptionActive && p.interceptionBackend != nil
 	p.outputMu.Unlock()
 	return status
+}
+
+func (p *windowsPlatform) OpenVirtualHIDControl() error {
+	programFiles := os.Getenv("ProgramFiles")
+	if programFiles == "" {
+		programFiles = `C:\Program Files`
+	}
+	controlPath := filepath.Join(programFiles, "libvirtualhid", "tools", "windows", "virtualhid_control.exe")
+	info, err := os.Stat(controlPath)
+	if err != nil {
+		return fmt.Errorf("Virtual HID Control was not found at %s; install the official driver package first", controlPath)
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("Virtual HID Control is not a regular file: %s", controlPath)
+	}
+
+	command := exec.Command(controlPath)
+	command.Dir = filepath.Dir(controlPath)
+	if err := command.Start(); err != nil {
+		return fmt.Errorf("launch Virtual HID Control: %w", err)
+	}
+	if err := command.Process.Release(); err != nil {
+		return fmt.Errorf("release Virtual HID Control process handle: %w", err)
+	}
+	return nil
 }
 
 func (p *windowsPlatform) SetKeyboardBackend(backend string) error {
