@@ -1257,7 +1257,6 @@ func (s *DesktopService) expandInlineMacros(text string, depth int) string {
 func deleteRemovedOutputOptions(config map[string]any) {
 	output := nestedMap(config, "output")
 	delete(output, "animated")
-	delete(output, "typingDelay")
 }
 
 func (s *DesktopService) typeOutput(text string, isCommand bool) error {
