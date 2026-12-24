@@ -186,8 +186,8 @@
         <p class="shortcut-recorder-hint">
           {recording
             ? (isHungarian
-                ? "Nyomd le egyszerre a kívánt billentyűket."
-                : "Press the desired key or key combination.")
+                ? "Nyomd le egyszerre a kívánt billentyűket vagy az oldalsó egérgombot."
+                : "Press the desired key combination or a mouse side button.")
             : (isHungarian
                 ? "A Rögzítés gombra kattintás után nyomd le a kombinációt."
                 : "Click Record, then press the key combination.")}

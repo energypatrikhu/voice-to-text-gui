@@ -228,3 +228,21 @@ func TestCollectShortcutCaptureKeysWaitsForFinalRelease(t *testing.T) {
 		t.Fatalf("completed capture = %v, want %v", got, want)
 	}
 }
+
+
+func TestCollectShortcutCaptureKeysIgnoresPrimaryMouseButtons(t *testing.T) {
+	captured := make(map[string]bool)
+
+	if got := collectShortcutCaptureKeys(captured, map[string]bool{"mouse1": true}, "mouse1", true); len(got) != 0 {
+		t.Fatalf("primary mouse button should not be captured: %v", got)
+	}
+	if got := collectShortcutCaptureKeys(captured, map[string]bool{}, "mouse1", false); len(got) != 0 {
+		t.Fatalf("primary mouse button release should not create a shortcut: %v", got)
+	}
+
+	collectShortcutCaptureKeys(captured, map[string]bool{"mouse5": true}, "mouse5", true)
+	got := collectShortcutCaptureKeys(captured, map[string]bool{}, "mouse5", false)
+	if len(got) != 1 || got[0] != "mouse5" {
+		t.Fatalf("side mouse button capture = %v, want [mouse5]", got)
+	}
+}

@@ -456,7 +456,9 @@ func (p *windowsPlatform) handleInput(key string, down bool, wasMatched *bool, t
 // collectShortcutCaptureKeys records every key pressed during one chord and
 // emits the complete set only after the final key has been released.
 func collectShortcutCaptureKeys(captured, pressed map[string]bool, key string, down bool) []string {
-	if down {
+	// Ignore primary mouse buttons used to operate the recorder dialog.
+	// Keep the two side buttons recordable for mouse4/mouse5 shortcuts.
+	if down && (!strings.HasPrefix(key, "mouse") || key == "mouse4" || key == "mouse5") {
 		captured[key] = true
 	}
 	if len(pressed) != 0 || len(captured) == 0 {
