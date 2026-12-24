@@ -656,6 +656,8 @@ func (p *windowsPlatform) stopRecording(cancel bool) {
 		p.service.log("Speech recording cancelled", "Info", false)
 		return
 	}
+	audioDuration := time.Duration(len(audio)) * time.Second / 16000
+	p.service.log(fmt.Sprintf("Speech recording captured: %.1fs", audioDuration.Seconds()), "Info", false)
 	go p.transcribe(audio, prefix)
 }
 
@@ -689,11 +691,22 @@ func (p *windowsPlatform) transcribe(audio []float32, prefix string) {
 		}
 	}
 
+	audioDuration := time.Duration(len(audio)) * time.Second / 16000
+	transcriptionStarted := time.Now()
 	transcript, err := p.transcribeWithWhisperServer(wav, lang, strings.Join(prompt, ", "))
 	if err != nil {
 		p.service.log("Whisper transcription failed: "+err.Error(), "Error", false)
 		return
 	}
+	transcriptionDuration := time.Since(transcriptionStarted)
+	realTimeFactor := 0.0
+	if audioDuration > 0 {
+		realTimeFactor = transcriptionDuration.Seconds() / audioDuration.Seconds()
+	}
+	p.service.log(fmt.Sprintf(
+		"Speech recognition completed in %.2fs for %.1fs of audio (%.2fx real-time)",
+		transcriptionDuration.Seconds(), audioDuration.Seconds(), realTimeFactor,
+	), "Info", false)
 	transcript = strings.TrimSpace(strings.TrimPrefix(transcript, "[BLANK_AUDIO]"))
 	if transcript != "" {
 		p.service.processTranscript(transcript, prefix)
@@ -708,31 +721,27 @@ func writeWAV(path string, samples []float32, rate int) error {
 	defer file.Close()
 
 	dataSize := uint32(len(samples) * 2)
-	header := make([]byte, 44)
-	copy(header[0:4], "RIFF")
-	binary.LittleEndian.PutUint32(header[4:8], 36+dataSize)
-	copy(header[8:12], "WAVE")
-	copy(header[12:16], "fmt ")
-	binary.LittleEndian.PutUint32(header[16:20], 16)
-	binary.LittleEndian.PutUint16(header[20:22], 1)
-	binary.LittleEndian.PutUint16(header[22:24], 1)
-	binary.LittleEndian.PutUint32(header[24:28], uint32(rate))
-	binary.LittleEndian.PutUint32(header[28:32], uint32(rate*2))
-	binary.LittleEndian.PutUint16(header[32:34], 2)
-	binary.LittleEndian.PutUint16(header[34:36], 16)
-	copy(header[36:40], "data")
-	binary.LittleEndian.PutUint32(header[40:44], dataSize)
+	wav := make([]byte, 44+len(samples)*2)
+	copy(wav[0:4], "RIFF")
+	binary.LittleEndian.PutUint32(wav[4:8], 36+dataSize)
+	copy(wav[8:12], "WAVE")
+	copy(wav[12:16], "fmt ")
+	binary.LittleEndian.PutUint32(wav[16:20], 16)
+	binary.LittleEndian.PutUint16(wav[20:22], 1)
+	binary.LittleEndian.PutUint16(wav[22:24], 1)
+	binary.LittleEndian.PutUint32(wav[24:28], uint32(rate))
+	binary.LittleEndian.PutUint32(wav[28:32], uint32(rate*2))
+	binary.LittleEndian.PutUint16(wav[32:34], 2)
+	binary.LittleEndian.PutUint16(wav[34:36], 16)
+	copy(wav[36:40], "data")
+	binary.LittleEndian.PutUint32(wav[40:44], dataSize)
 
-	if _, err := file.Write(header); err != nil {
-		return err
+	for i, sample := range samples {
+		value := int16(max(-1, min(1, float64(sample))) * 32767)
+		binary.LittleEndian.PutUint16(wav[44+i*2:], uint16(value))
 	}
-	for _, sample := range samples {
-		v := int16(max(-1, min(1, float64(sample))) * 32767)
-		if err := binary.Write(file, binary.LittleEndian, v); err != nil {
-			return err
-		}
-	}
-	return nil
+	_, err = file.Write(wav)
+	return err
 }
 
 func (p *windowsPlatform) TypeText(text string, delay time.Duration) error {

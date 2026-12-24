@@ -21,6 +21,15 @@ import (
 	"time"
 )
 
+func whisperServerThreadCount() int {
+	if configured := strings.TrimSpace(os.Getenv("VOICE_TO_TEXT_WHISPER_THREADS")); configured != "" {
+		if threads, err := strconv.Atoi(configured); err == nil && threads > 0 && threads <= 256 {
+			return threads
+		}
+	}
+	return max(1, runtime.NumCPU())
+}
+
 func (p *windowsPlatform) ensureWhisperServer(language string) error {
 	server, model, err := ensureWhisperAssets(p.service.dataDir, language, func(message string) {
 		p.service.log("Speech assets: "+message, "Info", false)
@@ -91,10 +100,11 @@ func (p *windowsPlatform) ensureWhisperServer(language string) error {
 	if lang == "" {
 		lang = "hu"
 	}
+	threads := whisperServerThreadCount()
 	args := []string{
 		"-m", model,
 		"-l", lang,
-		"-t", strconv.Itoa(max(1, runtime.NumCPU()/2)),
+		"-t", strconv.Itoa(threads),
 		"--host", "127.0.0.1",
 		"--port", strconv.Itoa(port),
 	}
@@ -143,7 +153,7 @@ func (p *windowsPlatform) ensureWhisperServer(language string) error {
 		if requestErr == nil {
 			_ = response.Body.Close()
 			if response.StatusCode == http.StatusOK {
-				p.service.log("Whisper model loaded and server ready ("+language+")", "Info", false)
+				p.service.log(fmt.Sprintf("Whisper model loaded and server ready (%s, %d CPU threads)", language, threads), "Info", false)
 				return nil
 			}
 		}
@@ -178,8 +188,12 @@ func (p *windowsPlatform) stopWhisperServerLocked() {
 }
 
 func (p *windowsPlatform) transcribeWithWhisperServer(wavPath, language, prompt string) (string, error) {
+	serverCheckStarted := time.Now()
 	if err := p.ensureWhisperServer(language); err != nil {
 		return "", err
+	}
+	if elapsed := time.Since(serverCheckStarted); elapsed >= 250*time.Millisecond {
+		p.service.log(fmt.Sprintf("Whisper server startup/readiness check took %.2fs", elapsed.Seconds()), "Info", false)
 	}
 
 	p.asrMu.Lock()
