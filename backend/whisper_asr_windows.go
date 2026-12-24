@@ -32,6 +32,36 @@ func whisperASRLanguageCode(_ string) string {
 }
 
 const whisperServerOutputMaxBytes = 64 << 10
+// whisperServerBackend reports the backend that actually received model weights.
+// whisper.cpp v1.9.6 logs one "total size" line per backend in whisper_model_load.
+// A positive Vulkan buffer is proof that the model was allocated on the Vulkan
+// device; merely finding a Vulkan device or attempting backend initialization is
+// not sufficient because initialization can fail and leave the CPU as the only
+// active backend.
+func whisperServerBackend(serverOutput string) string {
+	for _, line := range strings.Split(serverOutput, "\n") {
+		fields := strings.Fields(line)
+		for i, field := range fields {
+			if !strings.EqualFold(strings.TrimSuffix(field, ":"), "whisper_model_load") {
+				continue
+			}
+			if i+5 >= len(fields) ||
+				!strings.HasPrefix(strings.ToLower(fields[i+1]), "vulkan") ||
+				!strings.EqualFold(fields[i+2], "total") ||
+				!strings.EqualFold(fields[i+3], "size") ||
+				fields[i+4] != "=" {
+				continue
+			}
+
+			sizeMB, err := strconv.ParseFloat(fields[i+5], 64)
+			if err == nil && sizeMB > 0 {
+				return "Vulkan"
+			}
+		}
+	}
+	return "CPU"
+}
+
 
 // whisperServerOutput keeps only the most recent startup diagnostics and is
 // safe for the stdout/stderr copy goroutines used by os/exec.
@@ -95,7 +125,7 @@ func newWhisperASREngine(serverPath, modelPath string) (*whisperASREngine, error
 	threads := max(1, min(8, runtime.NumCPU()))
 	engine, gpuErr := startWhisperServer(serverPath, modelPath, threads, false)
 	if gpuErr == nil {
-		engine.provider = "Vulkan when available; CPU backend otherwise"
+		engine.provider = whisperServerBackend(engine.output.String())
 		return engine, nil
 	}
 

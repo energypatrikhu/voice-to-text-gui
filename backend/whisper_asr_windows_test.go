@@ -75,3 +75,36 @@ func TestEncodeWhisperWAVSanitizesNonFiniteAndClamps(t *testing.T) {
 		}
 	}
 }
+
+func TestWhisperServerBackendReportsVulkanWhenModelWeightsUseVulkan(t *testing.T) {
+	output := `whisper_backend_init_gpu: using Vulkan0 backend
+whisper_model_load:  Vulkan0 total size = 512.28 MB
+whisper_model_load:       CPU total size =  64.13 MB`
+
+	if got := whisperServerBackend(output); got != "Vulkan" {
+		t.Fatalf("whisperServerBackend() = %q, want Vulkan", got)
+	}
+}
+
+func TestWhisperServerBackendReportsCPUWithoutVulkanModelWeights(t *testing.T) {
+	tests := map[string]string{
+		"no GPU found": `whisper_backend_init_gpu: no GPU found
+whisper_model_load:       CPU total size = 512.28 MB`,
+		"Vulkan initialization failed": `whisper_backend_init_gpu: using Vulkan0 backend
+whisper_backend_init_gpu: failed to initialize Vulkan0 backend
+whisper_model_load:       CPU total size = 512.28 MB`,
+		"zero-sized Vulkan allocation": `whisper_model_load:  Vulkan0 total size =   0.00 MB
+whisper_model_load:       CPU total size = 512.28 MB`,
+		"Vulkan device only": `ggml_vulkan: 0 = Test GPU (driver)
+whisper_backend_init_gpu: no GPU found
+whisper_model_load:       CPU total size = 512.28 MB`,
+	}
+
+	for name, output := range tests {
+		t.Run(name, func(t *testing.T) {
+			if got := whisperServerBackend(output); got != "CPU" {
+				t.Fatalf("whisperServerBackend() = %q, want CPU", got)
+			}
+		})
+	}
+}
