@@ -19,16 +19,13 @@
 <div class="w-full text-white flex flex-col gap-1">
   <div class="relative flex flex-col rounded-md border border-neutral-500">
     <table>
-      <div class="absolute w-[1px] h-full top-0 left-48 bg-neutral-500"></div>
       <thead>
         <tr>
           <th>{$translations.settings.input.keyboardShortcuts.table.prefix}</th>
-          <th
-            >{$translations.settings.input.keyboardShortcuts.table.shortcut}</th
-          >
+          <th>{$translations.settings.input.keyboardShortcuts.table.shortcut}</th>
+          <th aria-hidden="true"></th>
         </tr>
       </thead>
-      <div class="absolute w-full h-[1px] left-0 bg-neutral-500"></div>
       <tbody class="small-scrollbar">
         {#each keyboardShortcuts as { outputPrefix, shortcut }, index}
           <tr>
@@ -75,7 +72,6 @@
               </div>
             </td>
           </tr>
-          <div class="w-full h-[1px] left-0 bg-neutral-700"></div>
         {/each}
       </tbody>
     </table>
@@ -107,7 +103,7 @@
 
   th:nth-child(1),
   td:nth-child(1) {
-    @apply w-48;
+    @apply w-48 border-r border-neutral-500;
   }
 
   th:nth-child(2),
@@ -119,8 +115,16 @@
     @apply w-12 px-0 flex;
   }
 
+  thead tr {
+    @apply border-b border-neutral-500;
+  }
+
   tbody {
     @apply h-64 block overflow-y-scroll;
+  }
+
+  tbody tr {
+    @apply border-b border-neutral-700;
   }
 
   thead,

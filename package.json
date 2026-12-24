@@ -11,9 +11,9 @@
   },
   "scripts": {
     "dev": "wails3 dev -config ./build/config.yml -port 9245",
-    "dev:frontend": "vite dev --host 127.0.0.1",
-    "build:frontend": "vite build",
-    "check": "svelte-check --tsconfig ./tsconfig.json",
+    "dev:frontend": "svelte-kit sync && vite dev --host 127.0.0.1",
+    "build:frontend": "svelte-kit sync && vite build",
+    "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
     "build": "bun run build:frontend && wails3 build -config ./build/config.yml -platform windows/amd64"
   },
   "dependencies": {
