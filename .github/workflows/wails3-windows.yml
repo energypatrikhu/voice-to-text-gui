@@ -18,6 +18,7 @@ on:
       - "backend/**"
       - "native/**"
       - "build/**"
+      - "scripts/**"
       - "Taskfile.yml"
       - ".github/workflows/wails3-windows.yml"
   workflow_dispatch:
