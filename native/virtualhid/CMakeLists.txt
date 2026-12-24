@@ -1,0 +1,54 @@
+cmake_minimum_required(VERSION 3.24)
+
+project(voice_to_text_virtualhid LANGUAGES CXX)
+
+include(FetchContent)
+
+# Use the static MSVC runtime so the bridge has no MSVC runtime DLL dependency.
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+
+set(BUILD_DOCS OFF CACHE BOOL "" FORCE)
+set(BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(LIBVIRTUALHID_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
+set(LIBVIRTUALHID_INSTALL OFF CACHE BOOL "" FORCE)
+set(LIBVIRTUALHID_ENABLE_PACKAGING OFF CACHE BOOL "" FORCE)
+set(LIBVIRTUALHID_BUILD_WINDOWS_DRIVER OFF CACHE BOOL "" FORCE)
+set(LIBVIRTUALHID_BUILD_WINDOWS_BROKER OFF CACHE BOOL "" FORCE)
+
+FetchContent_Declare(
+  libvirtualhid
+  GIT_REPOSITORY https://github.com/LizardByte/libvirtualhid.git
+  GIT_TAG 717d7cda19aba22a665ef76bff435206636529c7
+  GIT_SUBMODULES third-party/lizardbyte-common
+  GIT_SUBMODULES_RECURSE FALSE
+  GIT_PROGRESS TRUE
+)
+FetchContent_MakeAvailable(libvirtualhid)
+
+add_library(voice-virtualhid-bridge SHARED bridge.cpp)
+target_link_libraries(voice-virtualhid-bridge PRIVATE libvirtualhid::libvirtualhid)
+target_compile_features(voice-virtualhid-bridge PRIVATE cxx_std_23)
+target_compile_definitions(voice-virtualhid-bridge PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+
+if(MSVC)
+  target_compile_options(voice-virtualhid-bridge PRIVATE /W4 /WX)
+endif()
+
+get_filename_component(REPOSITORY_ROOT "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)
+set(VIRTUALHID_OUTPUT_DIR "${REPOSITORY_ROOT}/backend/resources/native/windows/amd64")
+file(MAKE_DIRECTORY "${VIRTUALHID_OUTPUT_DIR}")
+
+set_target_properties(voice-virtualhid-bridge PROPERTIES
+  OUTPUT_NAME "libvirtualhid-bridge"
+  RUNTIME_OUTPUT_DIRECTORY "${VIRTUALHID_OUTPUT_DIR}"
+  LIBRARY_OUTPUT_DIRECTORY "${VIRTUALHID_OUTPUT_DIR}"
+  RUNTIME_OUTPUT_DIRECTORY_DEBUG "${VIRTUALHID_OUTPUT_DIR}"
+  RUNTIME_OUTPUT_DIRECTORY_RELEASE "${VIRTUALHID_OUTPUT_DIR}"
+  RUNTIME_OUTPUT_DIRECTORY_RELWITHDEBINFO "${VIRTUALHID_OUTPUT_DIR}"
+  RUNTIME_OUTPUT_DIRECTORY_MINSIZEREL "${VIRTUALHID_OUTPUT_DIR}"
+  LIBRARY_OUTPUT_DIRECTORY_DEBUG "${VIRTUALHID_OUTPUT_DIR}"
+  LIBRARY_OUTPUT_DIRECTORY_RELEASE "${VIRTUALHID_OUTPUT_DIR}"
+  LIBRARY_OUTPUT_DIRECTORY_RELWITHDEBINFO "${VIRTUALHID_OUTPUT_DIR}"
+  LIBRARY_OUTPUT_DIRECTORY_MINSIZEREL "${VIRTUALHID_OUTPUT_DIR}"
+)

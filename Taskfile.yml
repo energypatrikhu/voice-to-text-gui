@@ -3,7 +3,7 @@ version: "3"
 tasks:
   dev:
     desc: Start the Wails 3 application without forcing UAC elevation
-    deps: [icons]
+    deps: [icons, virtualhid]
     cmds:
       - wails3 generate syso -arch amd64 -icon build/windows/icon.ico -manifest build/windows/wails-dev.manifest -out backend/wails_windows_amd64.syso
       - wails3 dev -config ./build/config.yml -port 9245
@@ -35,9 +35,20 @@ tasks:
     cmds:
       - wails3 generate icons -input build/appicon.png -windowsfilename build/windows/icon.ico -macfilename ""
 
+  virtualhid:
+    desc: Build the pinned libvirtualhid keyboard bridge for Windows amd64
+    sources:
+      - native/virtualhid/CMakeLists.txt
+      - native/virtualhid/bridge.cpp
+    generates:
+      - backend/resources/native/windows/amd64/libvirtualhid-bridge.dll
+    cmds:
+      - cmake -S native/virtualhid -B build/native-virtualhid -G "Visual Studio 17 2022" -A x64
+      - cmake --build build/native-virtualhid --config Release --target voice-virtualhid-bridge --parallel 4
+
   build:
     desc: Build the Windows amd64 Wails application with Sherpa-ONNX speech recognition and synthesis
-    deps: [frontend, icons]
+    deps: [frontend, icons, virtualhid]
     cmds:
       - wails3 generate syso -arch amd64 -icon build/windows/icon.ico -manifest build/windows/wails.exe.manifest -out backend/wails_windows_amd64.syso
       - cmd: mkdir bin 2>NUL

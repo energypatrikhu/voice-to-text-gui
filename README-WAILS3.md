@@ -14,7 +14,9 @@ The frontend build is emitted to `backend/frontend/dist`, where the Wails entry 
 ## Requirements
 
 - Windows 10/11 x64
-- Administrator approval for the packaged application (required by the configured Interception driver integration)
+- Administrator approval for the packaged application and for installing the separate virtual HID driver
+- The official libvirtualhid Windows AMD64 driver package and an activated machine license when Virtual HID output is enabled
+- CMake 3.24+, Git, and the Visual Studio 2022 C++ build tools for the native Virtual HID bridge
 - Go 1.26+
 - Wails 3.1.0 CLI
 - Bun
@@ -55,6 +57,7 @@ bun run build:frontend
 Pop-Location
 wails3 generate icons -input build/appicon.png -windowsfilename build/windows/icon.ico -macfilename ""
 wails3 generate syso -arch amd64 -icon build/windows/icon.ico -manifest build/windows/wails.exe.manifest -out backend/wails_windows_amd64.syso
+task virtualhid
 New-Item -ItemType Directory -Force bin | Out-Null
 go build -tags production -trimpath -buildvcs=false -ldflags="-w -s -H windowsgui" -o bin/voice-to-text.exe ./backend
 ```
@@ -83,6 +86,29 @@ The x64 `interception.dll` runtime is embedded directly in `voice-to-text.exe`. 
 
 The Interception driver itself is a separate Windows kernel driver and must already be installed in Windows; bundling the user-mode DLL does not install or replace that driver. The settings page enables the Interception option only when `keyboard.sys` and `mouse.sys` are present in `%SystemRoot%\System32\drivers`. Otherwise the application uses the built-in `SendInput` backend.
 
+## Virtual HID keyboard output
+
+The optional Virtual HID mode uses the MIT-licensed public client library from
+[LizardByte/libvirtualhid](https://github.com/LizardByte/libvirtualhid), pinned
+to commit `717d7cda19aba22a665ef76bff435206636529c7`. A small C++ C-ABI bridge is built as
+`libvirtualhid-bridge.dll` and embedded in the application. The Go backend
+sends key transitions using the existing Hungarian scan-code map. It
+deliberately does not call `Keyboard::type_text`, because the upstream
+Windows implementation routes that API through Win32 Unicode injection. It
+also rejects unsupported scan codes and refuses the upstream Win32 keyboard
+fallback: Virtual HID mode never silently switches to `SendInput`.
+
+The official libvirtualhid Windows driver package must be installed separately
+and its machine license activated. The upstream Windows driver, broker, and
+generated installer are covered by LizardByte's source-available license and
+are **not bundled or redistributed** by this project. The upstream package's
+license and activation terms therefore apply to users who enable this mode.
+The client library and its MIT notices are included with the application.
+
+Run `task virtualhid` to build the bridge on Windows. The Wails dev and release
+build tasks invoke it automatically. The CI workflow builds and embeds the
+same pinned bridge.
+
 ## Speech engines and models
 
 Speech recognition and synthesis are provisioned automatically. The application downloads the Hungarian Whisper model on first launch and the selected feedback voice as needed. No Python environment, external server, or separate speech worker is required.
@@ -110,8 +136,8 @@ Without Interception, text is injected as UTF-16 KEYEVENTF_UNICODE input in a si
 - WASAPI capture and playback.
 - Local Hungarian Whisper Large-v3 Turbo transcription with Vulkan GPU acceleration and CPU fallback.
 - whisper.cpp offline speech recognition and Sherpa-ONNX Piper synthesis.
-- Unicode text injection using UTF-16 Windows SendInput with Interception scan-code output and Unicode fallback.
-- Runtime switching between `SendInput` and Interception, with driver availability detection and a native DLL lookup.
+- Unicode text injection using UTF-16 Windows SendInput, optional Interception scan-code output, and strict libvirtualhid VHF keyboard output when selected.
+- Runtime switching between `SendInput`, Interception, and optional libvirtualhid virtual HID output, with driver/license failure reporting and no Win32 fallback in Virtual HID mode.
 - Activation/deactivation sounds, including user-selected audio.
 - Windows CI for frontend validation, Go tests, and executable packaging.
 

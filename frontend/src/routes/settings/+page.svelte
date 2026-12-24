@@ -761,6 +761,23 @@
 
         <SubSection>
           <span slot="title"
+            >{$translations.settings.others.useVirtualHID.name}</span
+          >
+          <span slot="description"
+            >{$translations.settings.others.useVirtualHID.description}</span
+          >
+
+          <Select
+            slot="content"
+            bind:value="{$config.others.useVirtualHID}"
+          >
+            <Option value="{true}">{$translations.states.enable}</Option>
+            <Option value="{false}">{$translations.states.disable}</Option>
+          </Select>
+        </SubSection>
+
+        <SubSection>
+          <span slot="title"
             >{$translations.settings.others.useInterception.name}</span
           >
           <span slot="description"

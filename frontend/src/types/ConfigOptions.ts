@@ -67,5 +67,6 @@ export interface ConfigOptions {
     mtaConsoleInputMode: boolean;
     showActiveButtons: boolean;
     useInterception: boolean;
+    useVirtualHID: boolean;
   };
 }

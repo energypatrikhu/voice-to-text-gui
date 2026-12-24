@@ -514,6 +514,10 @@
       "useInterception": {
         "name": "Use Interception",
         "description": "Use Interception for keyboard and mouse input, for this you need to install the Interception driver from https://github.com/oblitum/Interception/releases/latest"
+      },
+      "useVirtualHID": {
+        "name": "Use Virtual HID keyboard",
+        "description": "Send key transitions through a virtual HID keyboard. Requires the official libvirtualhid Windows driver package and an activated machine license. Unsupported characters are rejected; this mode never falls back to SendInput."
       }
     }
   }

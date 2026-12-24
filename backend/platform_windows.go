@@ -111,6 +111,8 @@ type windowsPlatform struct {
 	asrModelKey       string
 	interceptionActive  bool
 	interceptionBackend *interceptionKeyboardBackend
+	virtualHIDEnabled   bool
+	virtualHIDBackend   *virtualHIDKeyboardBackend
 	cancel            context.CancelFunc
 	keys             chan keyboardHookEvent
 	mice             chan mouseHookEvent
@@ -158,7 +160,14 @@ func (p *windowsPlatform) Start() error {
 	p.mu.Unlock()
 	go p.inputLoop(ctx)
 
-	if boolValue(nestedMap(p.service.configSnapshot(), "others")["useInterception"]) {
+	others := nestedMap(p.service.configSnapshot(), "others")
+	if boolValue(others["useVirtualHID"]) {
+		if err := p.SetVirtualHID(true); err != nil {
+			p.service.log("Virtual HID is enabled but could not be initialized. HID output will fail rather than fall back to SendInput: "+err.Error(), "Error", false)
+		} else {
+			p.service.log("libvirtualhid keyboard backend initialized", "Info", false)
+		}
+	} else if boolValue(others["useInterception"]) {
 		if err := p.SetInterception(true); err != nil {
 			p.service.log("Interception is enabled in settings, but could not be initialized. Falling back to SendInput: "+err.Error(), "Warning", false)
 		} else {
@@ -193,6 +202,9 @@ func (p *windowsPlatform) Close() {
 		hooks.Close()
 	}
 	p.stopRecording(true)
+	if err := p.SetVirtualHID(false); err != nil {
+		p.service.log("Virtual HID shutdown failed: "+err.Error(), "Warning", false)
+	}
 	if err := p.SetInterception(false); err != nil {
 		p.service.log("Interception shutdown failed: "+err.Error(), "Warning", false)
 	}
@@ -767,6 +779,12 @@ func (p *windowsPlatform) TypeText(text string, delay time.Duration) error {
 	p.outputMu.Lock()
 	defer p.outputMu.Unlock()
 
+	if p.virtualHIDEnabled {
+		if p.virtualHIDBackend == nil {
+			return fmt.Errorf("Virtual HID output is enabled, but the libvirtualhid keyboard is unavailable; install the official driver package and activate its machine license")
+		}
+		return sendVirtualHIDText(p.virtualHIDBackend, text, delay)
+	}
 	if !p.interceptionActive {
 		return sendUnicodeText(text, delay)
 	}
@@ -917,6 +935,25 @@ func keyInput(vk uint16, down bool) keyboardInput {
 func (p *windowsPlatform) SendKey(key string) error {
 	p.outputMu.Lock()
 	defer p.outputMu.Unlock()
+
+	if p.virtualHIDEnabled {
+		if p.virtualHIDBackend == nil {
+			return fmt.Errorf("Virtual HID output is enabled, but the libvirtualhid keyboard is unavailable; install the official driver package and activate its machine license")
+		}
+		var (
+			strokes []uint16
+			err error
+		)
+		if runes := []rune(key); len(runes) == 1 {
+			strokes, err = interceptionStrokesForRune(runes[0])
+		} else {
+			strokes, err = interceptionStrokesForKey(key)
+		}
+		if err != nil {
+			return err
+		}
+		return sendVirtualHIDStrokes(p.virtualHIDBackend, strokes, 50*time.Millisecond, 50*time.Millisecond)
+	}
 
 	if p.interceptionActive {
 		var (

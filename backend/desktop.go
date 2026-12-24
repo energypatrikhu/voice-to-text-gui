@@ -31,6 +31,8 @@ type platformRuntime interface {
 	InterceptionDriverInstalled() bool
 	InterceptionActive() bool
 	SetInterception(enabled bool) error
+	VirtualHIDActive() bool
+	SetVirtualHID(enabled bool) error
 	RefreshSpeechModels()
 }
 
@@ -144,7 +146,8 @@ func defaultConfig() map[string]any {
 			"autoCheck": true, "checkInterval": 60, "checkChromeUpdates": false,
 		},
 		"others": map[string]any{
-			"mtaConsoleInputMode": false, "showActiveButtons": false, "useInterception": false,
+			"mtaConsoleInputMode": false, "showActiveButtons": false,
+			"useInterception": false, "useVirtualHID": false,
 		},
 	}
 }
@@ -486,17 +489,37 @@ func (s *DesktopService) updateConfig(value any) error {
 	oldRecognitionLanguage := stringValue(nestedMap(s.config, "speechRecognition")["language"])
 	oldSpeechEnabled := boolValue(nestedMap(nestedMap(s.config, "feedback"), "speech")["enabled"])
 	oldInterception := boolValue(nestedMap(s.config, "others")["useInterception"])
+	oldVirtualHID := boolValue(nestedMap(s.config, "others")["useVirtualHID"])
 	s.config = mergeDefaults(defaultConfig(), next)
 	newLanguage := languageFromConfig(s.config)
 	newRecognitionLanguage := stringValue(nestedMap(s.config, "speechRecognition")["language"])
 	newSpeechEnabled := boolValue(nestedMap(nestedMap(s.config, "feedback"), "speech")["enabled"])
 	newInterception := boolValue(nestedMap(s.config, "others")["useInterception"])
+	newVirtualHID := boolValue(nestedMap(s.config, "others")["useVirtualHID"])
 	s.translations = loadTranslation(newLanguage)
 	config := jsonClone(s.config)
 	translations := jsonClone(s.translations)
 	s.mu.Unlock()
 
-	if oldInterception != newInterception || (newInterception && !s.platform.InterceptionActive()) {
+	if oldVirtualHID != newVirtualHID || (newVirtualHID && !s.platform.VirtualHIDActive()) {
+		if err := s.platform.SetVirtualHID(newVirtualHID); err != nil {
+			s.log("Virtual HID backend could not be activated; HID mode will not fall back to SendInput: "+err.Error(), "Error", false)
+		} else if newVirtualHID {
+			s.log("libvirtualhid keyboard backend enabled", "Info", false)
+		} else if oldVirtualHID {
+			s.log("libvirtualhid keyboard backend disabled", "Info", false)
+		}
+	}
+
+	// Do not run two keyboard injection backends simultaneously. Virtual HID
+	// takes precedence when both settings are present in an imported config.
+	if newVirtualHID {
+		if s.platform.InterceptionActive() {
+			if err := s.platform.SetInterception(false); err != nil {
+				s.log("Could not disable Interception while Virtual HID is selected: "+err.Error(), "Warning", false)
+			}
+		}
+	} else if oldInterception != newInterception || (newInterception && !s.platform.InterceptionActive()) {
 		if err := s.platform.SetInterception(newInterception); err != nil {
 			s.log("Interception backend could not be activated; SendInput remains active: "+err.Error(), "Warning", false)
 		} else if newInterception {

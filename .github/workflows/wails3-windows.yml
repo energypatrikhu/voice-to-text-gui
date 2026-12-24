@@ -6,6 +6,7 @@ on:
       - wails3-port
     paths-ignore:
       - "backend/resources/native/windows/amd64/whisper-runtime.zip"
+      - "backend/resources/native/windows/amd64/libvirtualhid-bridge.dll"
   pull_request:
     branches:
       - main
@@ -37,6 +38,19 @@ jobs:
 
       - name: Set up MSVC
         uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Build libvirtualhid keyboard bridge
+        shell: pwsh
+        run: |
+          cmake -S native/virtualhid -B build/native-virtualhid -G "Visual Studio 17 2022" -A x64
+          if ($LASTEXITCODE -ne 0) { throw "libvirtualhid bridge CMake configuration failed" }
+
+          cmake --build build/native-virtualhid --config Release --target voice-virtualhid-bridge --parallel 4
+          if ($LASTEXITCODE -ne 0) { throw "libvirtualhid bridge build failed" }
+
+          $bridge = "backend/resources/native/windows/amd64/libvirtualhid-bridge.dll"
+          if (-not (Test-Path $bridge)) { throw "libvirtualhid bridge DLL was not produced: $bridge" }
+          Get-Item $bridge | Select-Object FullName, Length
 
       - name: Install Vulkan SDK
         uses: jakoch/install-vulkan-sdk-action@v1
@@ -88,23 +102,24 @@ jobs:
           Get-ChildItem $package | Select-Object Name, Length
           Get-Item $destination | Select-Object FullName, Length
 
-      - name: Persist bundled Whisper runtime
+      - name: Persist bundled native runtimes
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/wails3-port'
         shell: pwsh
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add --force backend/resources/native/windows/amd64/whisper-runtime.zip
+          git add --force backend/resources/native/windows/amd64/libvirtualhid-bridge.dll
           git diff --cached --quiet
           if ($LASTEXITCODE -eq 1) {
-            git commit -m "Bundle Windows whisper.cpp Vulkan runtime"
-            if ($LASTEXITCODE -ne 0) { throw "Could not commit the Whisper runtime archive" }
+            git commit -m "Bundle Windows native runtimes"
+            if ($LASTEXITCODE -ne 0) { throw "Could not commit the native runtime artifacts" }
             git push origin HEAD:wails3-port
-            if ($LASTEXITCODE -ne 0) { throw "Could not push the Whisper runtime archive" }
+            if ($LASTEXITCODE -ne 0) { throw "Could not push the native runtime artifacts" }
           } elseif ($LASTEXITCODE -ne 0) {
-            throw "Could not inspect staged Whisper runtime changes"
+            throw "Could not inspect staged native runtime changes"
           } else {
-            Write-Host "Bundled Whisper runtime is already current."
+            Write-Host "Bundled native runtimes are already current."
           }
 
       - name: Download Go dependencies

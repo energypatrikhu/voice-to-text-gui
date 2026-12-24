@@ -514,6 +514,10 @@
       "useInterception": {
         "name": "Interception használata",
         "description": "Interception használata a billentyűzet és egér bemenetekhez, ehhez szükséges telepíteni az Interception drivert, mely letölthető innen https://github.com/oblitum/Interception/releases/latest"
+      },
+      "useVirtualHID": {
+        "name": "Virtuális HID-billentyűzet használata",
+        "description": "Billentyűesemények küldése virtuális HID-billentyűzeten keresztül. A hivatalos libvirtualhid Windows-illesztőprogram és aktivált géplicenc szükséges hozzá. A nem támogatott karaktereket elutasítja; ebben a módban nincs SendInput-visszaállás."
       }
     }
   }
