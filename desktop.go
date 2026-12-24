@@ -57,7 +57,13 @@ func NewDesktopService() *DesktopService {
 	_ = os.MkdirAll(dataDir, 0o755)
 
 	s := &DesktopService{
-		dataDir:     dataDir,
+		dataDir: dataDir,
+		legacyDataDirs: []string{
+			filepath.Join(configDir, "voice-to-text", "voice-to-text"),
+			filepath.Join(configDir, "voice-to-text", "Voice To Text"),
+			filepath.Join(configDir, "Voice To Text", "Voice To Text"),
+			filepath.Join(configDir, "Voice To Text"),
+		},
 		startupDate: localeStartupDate(),
 		config:      defaultConfig(),
 		macros:      defaultMacros(),
