@@ -7,435 +7,911 @@ import (
 	"context"
 	"encoding/binary"
 	"fmt"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
+	"unicode/utf16"
 	"unsafe"
 
-	"github.com/moutend/go-hook/pkg/keyboard"
-	"github.com/moutend/go-hook/pkg/types"
 	"github.com/gen2brain/wasapi"
+	"github.com/moutend/go-hook/pkg/keyboard"
+	"github.com/moutend/go-hook/pkg/mouse"
+	"github.com/moutend/go-hook/pkg/types"
 	"golang.org/x/sys/windows"
 )
 
 const (
-	vkBack = 0x08
-	vkTab = 0x09
-	vkReturn = 0x0D
-	vkShift = 0x10
-	vkControl = 0x11
-	vkMenu = 0x12
-	vkEscape = 0x1B
-	vkSpace = 0x20
-	vkPrior = 0x21
-	vkNext = 0x22
-	vkEnd = 0x23
-	vkHome = 0x24
-	vkLeft = 0x25
-	vkUp = 0x26
-	vkRight = 0x27
-	vkDown = 0x28
-	vkInsert = 0x2D
-	vkDelete = 0x2E
-	vkLWin = 0x5B
-	vkRWin = 0x5C
-	vkF1 = 0x70
-	vkF12 = 0x7B
-	vkA = 0x41
-	vkZ = 0x5A
-	vk0 = 0x30
-	vk9 = 0x39
-	vkNumpad0 = 0x60
-	vkNumpad9 = 0x69
+	vkBack      = 0x08
+	vkTab       = 0x09
+	vkReturn    = 0x0D
+	vkShift     = 0x10
+	vkControl   = 0x11
+	vkMenu      = 0x12
+	vkCapital   = 0x14
+	vkEscape    = 0x1B
+	vkSpace     = 0x20
+	vkPrior     = 0x21
+	vkNext      = 0x22
+	vkEnd       = 0x23
+	vkHome      = 0x24
+	vkLeft      = 0x25
+	vkUp        = 0x26
+	vkRight     = 0x27
+	vkDown      = 0x28
+	vkInsert    = 0x2D
+	vkDelete    = 0x2E
+	vkLWin      = 0x5B
+	vkRWin      = 0x5C
+	vkNumpad0   = 0x60
+	vkNumpad9   = 0x69
+	vkF1        = 0x70
+	vkF12       = 0x7B
+	vkA         = 0x41
+	vkZ         = 0x5A
+	vk0         = 0x30
+	vk9         = 0x39
+	vkLShift    = 0xA0
+	vkRShift    = 0xA1
+	vkLControl  = 0xA2
+	vkRControl  = 0xA3
+	vkLMenu     = 0xA4
+	vkRMenu     = 0xA5
+
+	keyeventKeyup    = 0x0002
+	keyeventUnicode  = 0x0004
+	maxRecordingTime = 5 * time.Minute
 )
 
 var (
-	user32 = windows.NewLazySystemDLL("user32.dll")
-	procGetForegroundWindow = user32.NewProc("GetForegroundWindow")
-	procGetWindowThreadProcessId = user32.NewProc("GetWindowThreadProcessId")
-	procGetWindowTextW = user32.NewProc("GetWindowTextW")
-	procGetWindowTextLengthW = user32.NewProc("GetWindowTextLengthW")
-	procSendInput = user32.NewProc("SendInput")
-	procVkKeyScanW = user32.NewProc("VkKeyScanW")
-	kernel32 = windows.NewLazySystemDLL("kernel32.dll")
+	user32                       = windows.NewLazySystemDLL("user32.dll")
+	procGetForegroundWindow      = user32.NewProc("GetForegroundWindow")
+	procGetWindowThreadProcessID = user32.NewProc("GetWindowThreadProcessId")
+	procGetWindowTextW           = user32.NewProc("GetWindowTextW")
+	procGetWindowTextLengthW     = user32.NewProc("GetWindowTextLengthW")
+	procSendInput                = user32.NewProc("SendInput")
+	kernel32                     = windows.NewLazySystemDLL("kernel32.dll")
 )
 
 type keyboardInput struct {
-	Type uint32
-	Vk uint16
-	Scan uint16
+	VK    uint16
+	Scan  uint16
 	Flags uint32
-	Time uint32
+	Time  uint32
 	Extra uintptr
+}
+
+// INPUT is 40 bytes on Windows x64. The 32-byte union storage also covers
+// MOUSEINPUT, which is the largest member of the native INPUT union.
+type winInput struct {
+	Type uint32
+	_    uint32
+	Data [32]byte
 }
 
 type windowsPlatform struct {
 	service *DesktopService
-	mu sync.Mutex
-	cancel context.CancelFunc
-	keys chan types.KeyboardEvent
-	pressed map[string]bool
-	active bool
-	recording *wasapi.Stream
-	audio []float32
-	outputPrefix string
+
+	mu               sync.Mutex
+	cancel           context.CancelFunc
+	keys             chan types.KeyboardEvent
+	mice             chan types.MouseEvent
+	pressed          map[string]bool
+	active           bool
+	keyboardInstalled bool
+	mouseInstalled    bool
+	recording        *wasapi.Stream
+	audio            []float32
+	outputPrefix     string
+	lastActiveKeys   string
 }
 
 func newPlatformRuntime(s *DesktopService) platformRuntime {
-	return &windowsPlatform{service:s, pressed:map[string]bool{}}
+	return &windowsPlatform{
+		service: s,
+		pressed: make(map[string]bool),
+	}
 }
 
 func (p *windowsPlatform) Start() error {
 	p.mu.Lock()
-	if p.active { p.mu.Unlock(); return nil }
-	p.active=true
-	p.keys=make(chan types.KeyboardEvent,256)
-	ctx,cancel:=context.WithCancel(context.Background())
-	p.cancel=cancel
+	if p.active {
+		p.mu.Unlock()
+		return nil
+	}
+	p.active = true
+	p.keys = make(chan types.KeyboardEvent, 4096)
+	p.mice = make(chan types.MouseEvent, 1024)
+	ctx, cancel := context.WithCancel(context.Background())
+	p.cancel = cancel
 	p.mu.Unlock()
 
-	if err:=keyboard.Install(nil,p.keys); err!=nil { return err }
-	go p.keyboardLoop(ctx)
+	if err := keyboard.Install(nil, p.keys); err != nil {
+		p.mu.Lock()
+		p.active = false
+		cancel()
+		p.mu.Unlock()
+		return fmt.Errorf("install keyboard hook: %w", err)
+	}
+	p.mu.Lock()
+	p.keyboardInstalled = true
+	p.mu.Unlock()
+
+	if err := mouse.Install(nil, p.mice); err != nil {
+		_ = keyboard.Uninstall()
+		p.mu.Lock()
+		p.keyboardInstalled = false
+		p.active = false
+		cancel()
+		p.mu.Unlock()
+		return fmt.Errorf("install mouse hook: %w", err)
+	}
+	p.mu.Lock()
+	p.mouseInstalled = true
+	p.mu.Unlock()
+
+	go p.inputLoop(ctx)
 	return nil
 }
 
 func (p *windowsPlatform) Close() {
 	p.mu.Lock()
-	if p.cancel!=nil { p.cancel() }
-	p.active=false
+	cancel := p.cancel
+	keyboardInstalled := p.keyboardInstalled
+	mouseInstalled := p.mouseInstalled
+	p.active = false
+	p.keyboardInstalled = false
+	p.mouseInstalled = false
+	p.cancel = nil
 	p.mu.Unlock()
-	_ = keyboard.Uninstall()
+
+	if cancel != nil {
+		cancel()
+	}
+	p.stopRecording(true)
+	if keyboardInstalled {
+		_ = keyboard.Uninstall()
+	}
+	if mouseInstalled {
+		_ = mouse.Uninstall()
+	}
 }
 
-func (p *windowsPlatform) keyboardLoop(ctx context.Context) {
-	var timer *time.Timer
+func (p *windowsPlatform) inputLoop(ctx context.Context) {
+	var wasMatched bool
+	var autoReleaseTimer *time.Timer
+
 	for {
 		select {
-		case <-ctx.Done(): return
-		case event:=<-p.keys:
-			key:=keyName(event.VKCode)
-			down:=event.Message==types.WM_KEYDOWN || event.Message==types.WM_SYSKEYDOWN
-			up:=event.Message==types.WM_KEYUP || event.Message==types.WM_SYSKEYUP
-			if !down && !up { continue }
-			p.mu.Lock()
-			p.pressed[key]=down
-			pressed:=make(map[string]bool,len(p.pressed))
-			for k,v:=range p.pressed { pressed[k]=v }
-			active:=p.recording!=nil
-			p.mu.Unlock()
-
-			if key=="escape" && down && active {
-				p.stopRecording(true)
-				continue
+		case <-ctx.Done():
+			if autoReleaseTimer != nil {
+				autoReleaseTimer.Stop()
 			}
-			config:=p.service.configSnapshot()
-			input:=nestedMap(config,"input")
-			matched,prefix:=matchShortcut(input,pressed)
-			hold:=boolValue(input["holdToActivate"])
-			if hold {
-				if matched && !active && down {
-					if !p.allowedWindow(config) { continue }
-					p.outputPrefix=prefix
-					p.startRecording()
-				} else if !matched && active && up {
-					p.stopRecording(false)
-				}
-			} else if matched && down {
-				if active { p.stopRecording(false) } else if p.allowedWindow(config) {
-					p.outputPrefix=prefix
-					p.startRecording()
-				}
-				auto:=nestedMap(input,"autoRelease")
-				if boolValue(auto["enabled"]) && p.recording!=nil {
-					if timer!=nil { timer.Stop() }
-					seconds:=numberValue(auto["releaseTime"],60)
-					timer=time.AfterFunc(time.Duration(seconds)*time.Second,func(){p.stopRecording(false)})
-				}
+			return
+		case event := <-p.keys:
+			key := keyName(event.VKCode)
+			switch event.Message {
+			case types.WM_KEYDOWN, types.WM_SYSKEYDOWN:
+				p.handleInput(key, true, &wasMatched, &autoReleaseTimer)
+			case types.WM_KEYUP, types.WM_SYSKEYUP:
+				p.handleInput(key, false, &wasMatched, &autoReleaseTimer)
+			}
+		case event := <-p.mice:
+			key, down, ok := mouseKey(event)
+			if ok {
+				p.handleInput(key, down, &wasMatched, &autoReleaseTimer)
 			}
 		}
 	}
 }
 
+func (p *windowsPlatform) handleInput(key string, down bool, wasMatched *bool, timer **time.Timer) {
+	p.mu.Lock()
+	previous := p.pressed[key]
+	if previous == down {
+		p.mu.Unlock()
+		return
+	}
+	p.pressed[key] = down
+
+	pressed := make(map[string]bool, len(p.pressed))
+	for name, state := range p.pressed {
+		if state {
+			pressed[name] = true
+		}
+	}
+	active := p.recording != nil
+	p.mu.Unlock()
+
+	config := p.service.configSnapshot()
+	p.logActiveKeys(config, pressed)
+
+	if key == "escape" && down {
+		if active {
+			p.stopRecording(true)
+		}
+		return
+	}
+
+	input := nestedMap(config, "input")
+	matched, prefix := matchShortcut(input, pressed)
+	edge := matched && !*wasMatched
+	*wasMatched = matched
+
+	hold := boolValue(input["holdToActivate"])
+	if hold {
+		if edge {
+			if !p.allowedWindow(config) {
+				// Retry eligibility on the next input event while the shortcut
+				// remains held, rather than permanently consuming this press.
+				*wasMatched = false
+				return
+			}
+			p.startRecording(prefix)
+		} else if !matched && active {
+			p.stopRecording(false)
+		}
+		return
+	}
+
+	if !edge {
+		return
+	}
+
+	if active {
+		p.stopRecording(false)
+		if *timer != nil {
+			(*timer).Stop()
+			*timer = nil
+		}
+		return
+	}
+
+	if !p.allowedWindow(config) {
+		*wasMatched = false
+		return
+	}
+
+	p.startRecording(prefix)
+	autoRelease := nestedMap(input, "autoRelease")
+	if boolValue(autoRelease["enabled"]) {
+		if *timer != nil {
+			(*timer).Stop()
+		}
+		seconds := numberValue(autoRelease["releaseTime"], 60)
+		*timer = time.AfterFunc(time.Duration(seconds*float64(time.Second)), func() {
+			p.stopRecording(false)
+		})
+	}
+}
+
+func (p *windowsPlatform) logActiveKeys(config map[string]any, pressed map[string]bool) {
+	if !boolValue(nestedMap(config, "others")["showActiveButtons"]) {
+		return
+	}
+
+	var keys []string
+	for key := range pressed {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	current := strings.Join(keys, ", ")
+
+	p.mu.Lock()
+	changed := current != p.lastActiveKeys
+	if changed {
+		p.lastActiveKeys = current
+	}
+	p.mu.Unlock()
+
+	if changed {
+		p.service.log("Active buttons: "+current, "Info", true)
+	}
+}
+
 func (p *windowsPlatform) allowedWindow(config map[string]any) bool {
-	allow:=nestedMap(config,"windowAllowList")
-	if !boolValue(allow["enabled"]) { return true }
-	name:=p.ActiveWindowName()
-	windowsList,_:=allow["windows"].([]any)
-	for _,item:=range windowsList { if strings.EqualFold(fmt.Sprint(item),name) { return true } }
+	allowList := nestedMap(config, "windowAllowList")
+	if !boolValue(allowList["enabled"]) {
+		return true
+	}
+
+	name := strings.ToLower(p.ActiveWindowName())
+	windowsList, _ := allowList["windows"].([]any)
+	for _, item := range windowsList {
+		if strings.EqualFold(strings.TrimSpace(fmt.Sprint(item)), name) {
+			return true
+		}
+	}
 	return false
 }
 
-func matchShortcut(input map[string]any, pressed map[string]bool)(bool,string) {
-	shortcuts,_:=input["keyboardShortcuts"].([]any)
-	for _,item:=range shortcuts {
-		entry:=asMap(item)
-		keys,_:=entry["shortcut"].([]any)
-		if len(keys)==0 { continue }
-		match:=true
-		for _,key:=range keys { if !pressed[strings.ToLower(fmt.Sprint(key))] { match=false;break } }
-		if match { prefix:="";if entry["outputPrefix"]!=nil { prefix=fmt.Sprint(entry["outputPrefix"]) };return true,prefix }
+func matchShortcut(input map[string]any, pressed map[string]bool) (bool, string) {
+	shortcuts, _ := input["keyboardShortcuts"].([]any)
+	for _, item := range shortcuts {
+		entry := asMap(item)
+		keys, _ := entry["shortcut"].([]any)
+		if len(keys) == 0 {
+			continue
+		}
+
+		match := true
+		for _, key := range keys {
+			if !pressed[strings.ToLower(fmt.Sprint(key))] {
+				match = false
+				break
+			}
+		}
+		if match {
+			prefix := ""
+			if entry["outputPrefix"] != nil {
+				prefix = fmt.Sprint(entry["outputPrefix"])
+			}
+			return true, prefix
+		}
 	}
-	return false,""
+	return false, ""
 }
 
-func (p *windowsPlatform) startRecording() {
+func mouseKey(event types.MouseEvent) (string, bool, bool) {
+	switch event.Message {
+	case types.WM_LBUTTONDOWN:
+		return "mouse1", true, true
+	case types.WM_LBUTTONUP:
+		return "mouse1", false, true
+	case types.WM_RBUTTONDOWN:
+		return "mouse2", true, true
+	case types.WM_RBUTTONUP:
+		return "mouse2", false, true
+	case types.Message(0x0207): // WM_MBUTTONDOWN
+		return "mouse3", true, true
+	case types.Message(0x0208): // WM_MBUTTONUP
+		return "mouse3", false, true
+	case types.Message(0x020B): // WM_XBUTTONDOWN
+		button := event.MouseData >> 16
+		if button == 1 {
+			return "mouse4", true, true
+		}
+		if button == 2 {
+			return "mouse5", true, true
+		}
+	case types.Message(0x020C): // WM_XBUTTONUP
+		button := event.MouseData >> 16
+		if button == 1 {
+			return "mouse4", false, true
+		}
+		if button == 2 {
+			return "mouse5", false, true
+		}
+	}
+	return "", false, false
+}
+
+func (p *windowsPlatform) startRecording(prefix string) {
 	p.mu.Lock()
-	if p.recording!=nil { p.mu.Unlock();return }
+	if p.recording != nil {
+		p.mu.Unlock()
+		return
+	}
 	p.mu.Unlock()
-	stream,err:=wasapi.OpenCapture("",wasapi.Config{Rate:16000,Channels:1,Format:wasapi.F32,Buffer:40*time.Millisecond})
-	if err!=nil { p.service.log("Microphone open failed: "+err.Error(),"Error",false);return }
-	if err:=stream.Start();err!=nil { stream.Close();p.service.log("Microphone start failed: "+err.Error(),"Error",false);return }
+
+	stream, err := wasapi.OpenCapture("", wasapi.Config{
+		Rate: 16000, Channels: 1, Format: wasapi.F32, Buffer: 40 * time.Millisecond,
+	})
+	if err != nil {
+		p.service.log("Microphone open failed: "+err.Error(), "Error", false)
+		return
+	}
+	if err := stream.Start(); err != nil {
+		_ = stream.Close()
+		p.service.log("Microphone start failed: "+err.Error(), "Error", false)
+		return
+	}
+
 	p.mu.Lock()
-	p.recording=stream
-	p.audio=nil
+	if p.recording != nil {
+		p.mu.Unlock()
+		_ = stream.Close()
+		return
+	}
+	p.recording = stream
+	p.audio = nil
+	p.outputPrefix = prefix
 	p.mu.Unlock()
-	p.service.emitElectron("log",map[string]any{"type":"Normal","severity":"Info","textArray":[]any{"Speech recognition started"},"timestamp":time.Now().UnixMilli()})
+
+	p.service.log("Speech recognition started", "Info", false)
 	go p.captureLoop(stream)
 }
 
 func (p *windowsPlatform) captureLoop(stream *wasapi.Stream) {
-	buf:=make([]byte,16000*4/10)
+	buf := make([]byte, 16000*4/10)
+	maxSamples := int(maxRecordingTime.Seconds() * 16000)
+
 	for {
-		n,err:=stream.Read(buf)
-		if err!=nil { return }
+		n, err := stream.Read(buf)
+		if err != nil {
+			return
+		}
+
 		p.mu.Lock()
-		if p.recording!=stream { p.mu.Unlock();return }
-		for i:=0;i+3<n;i+=4 { p.audio=append(p.audio,mathFloat32(binary.LittleEndian.Uint32(buf[i:i+4]))) }
+		if p.recording != stream {
+			p.mu.Unlock()
+			return
+		}
+		for i := 0; i+3 < n; i += 4 {
+			p.audio = append(p.audio, math.Float32frombits(binary.LittleEndian.Uint32(buf[i:i+4])))
+		}
+		reachedLimit := len(p.audio) >= maxSamples
 		p.mu.Unlock()
+
+		if reachedLimit {
+			p.service.log("Recording reached the five-minute limit", "Warning", false)
+			p.stopRecording(false)
+			return
+		}
 	}
 }
-
-func mathFloat32(bits uint32) float32 { return *(*float32)(unsafe.Pointer(&bits)) }
 
 func (p *windowsPlatform) stopRecording(cancel bool) {
 	p.mu.Lock()
-	stream:=p.recording
-	p.recording=nil
-	audio:=append([]float32(nil),p.audio...)
-	p.audio=nil
-	prefix:=p.outputPrefix
+	stream := p.recording
+	p.recording = nil
+	audio := append([]float32(nil), p.audio...)
+	p.audio = nil
+	prefix := p.outputPrefix
+	p.outputPrefix = ""
 	p.mu.Unlock()
-	if stream==nil { return }
+
+	if stream == nil {
+		return
+	}
+
 	_ = stream.Stop()
 	_ = stream.Close()
-	if cancel { p.service.log("Speech output cancelled","Info",false);return }
-	go p.transcribe(audio,prefix)
+
+	if cancel {
+		p.service.log("Speech recording cancelled", "Info", false)
+		return
+	}
+	go p.transcribe(audio, prefix)
 }
 
-func (p *windowsPlatform) transcribe(audio []float32,prefix string) {
-	if len(audio)<4000 { p.service.log("Recording too short","Warning",true);return }
-	root:=filepath.Join(p.service.dataDir,"speech")
-	if err:=os.MkdirAll(filepath.Join(root,"models"),0o755);err!=nil { p.service.log("Speech folder creation failed: "+err.Error(),"Error",false);return }
-	bin:=os.Getenv("VOICE_TO_TEXT_WHISPER_BIN")
-	if bin=="" { bin=filepath.Join(root,"whisper-cli.exe") }
-	config:=p.service.configSnapshot()
-	lang:=stringValue(nestedMap(config,"speechRecognition")["language"])
-	model:=os.Getenv("VOICE_TO_TEXT_WHISPER_MODEL_HU")
-	if strings.HasPrefix(lang,"en") { model=os.Getenv("VOICE_TO_TEXT_WHISPER_MODEL_EN") }
-	if model=="" {
-		name:="ggml-pusmogo-hu-q5_0.bin"
-		if strings.HasPrefix(lang,"en") { name="ggml-large-v3-turbo-q5_0.bin" }
-		model=filepath.Join(root,"models",name)
+func (p *windowsPlatform) transcribe(audio []float32, prefix string) {
+	if len(audio) < 4000 {
+		p.service.log("Recording too short", "Warning", true)
+		return
 	}
-	if _,err:=os.Stat(bin);err!=nil { p.service.log("whisper-cli.exe missing: "+bin,"Error",false);return }
-	if _,err:=os.Stat(model);err!=nil { p.service.log("Whisper model missing: "+model,"Error",false);return }
 
-	wav:=filepath.Join(root,"speech","recording.wav")
-	if err:=writeWAV(wav,audio,16000);err!=nil { p.service.log(err.Error(),"Error",false);return }
+	root := filepath.Join(p.service.dataDir, "speech")
+	modelDir := filepath.Join(root, "models")
+	if err := os.MkdirAll(modelDir, 0o755); err != nil {
+		p.service.log("Could not create speech model folder: "+err.Error(), "Error", false)
+		return
+	}
+
+	bin := os.Getenv("VOICE_TO_TEXT_WHISPER_BIN")
+	if bin == "" {
+		bin = filepath.Join(root, "whisper-cli.exe")
+	}
+
+	config := p.service.configSnapshot()
+	speechConfig := nestedMap(config, "speechRecognition")
+	lang := strings.ToLower(stringValue(speechConfig["language"]))
+	if lang == "" {
+		lang = "hu-hu"
+	}
+
+	model := os.Getenv("VOICE_TO_TEXT_WHISPER_MODEL_HU")
+	if strings.HasPrefix(lang, "en") {
+		model = os.Getenv("VOICE_TO_TEXT_WHISPER_MODEL_EN")
+	}
+	if model == "" {
+		name := "ggml-pusmogo-hu-q5_0.bin"
+		if strings.HasPrefix(lang, "en") {
+			name = "ggml-large-v3-turbo-q5_0.bin"
+		}
+		model = filepath.Join(modelDir, name)
+	}
+
+	if _, err := os.Stat(bin); err != nil {
+		p.service.log("whisper-cli.exe missing: "+bin, "Error", false)
+		return
+	}
+	if _, err := os.Stat(model); err != nil {
+		p.service.log("Whisper model missing: "+model, "Error", false)
+		return
+	}
+
+	wav := filepath.Join(root, "recording.wav")
+	if err := writeWAV(wav, audio, 16000); err != nil {
+		p.service.log("Could not prepare recording: "+err.Error(), "Error", false)
+		return
+	}
 	defer os.Remove(wav)
-	ctx,cancel:=context.WithTimeout(context.Background(),2*time.Minute)
+
+	language := strings.SplitN(lang, "-", 2)[0]
+	args := []string{"-m", model, "-f", wav, "-l", language, "-nt", "-np"}
+
+	words, _ := speechConfig["customWordsAndPhrases"].([]any)
+	var prompt []string
+	for _, word := range words {
+		word = strings.TrimSpace(fmt.Sprint(word))
+		if word != "" {
+			prompt = append(prompt, word)
+		}
+	}
+	if len(prompt) > 0 {
+		args = append(args, "--prompt", strings.Join(prompt, ", "))
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	args:=[]string{"-m",model,"-f",wav,"-l",strings.Split(lang,"-")[0],"--no-timestamps","-nt"}
-	cmd:=exec.CommandContext(ctx,bin,args...)
-	var stdout,stderr bytes.Buffer
-	cmd.Stdout=&stdout;cmd.Stderr=&stderr
-	if err:=cmd.Run();err!=nil { p.service.log("Whisper failed: "+err.Error()+" "+stderr.String(),"Error",false);return }
-	text:=strings.TrimSpace(stdout.String())
-	text=strings.TrimSpace(strings.TrimPrefix(text,"[BLANK_AUDIO]"))
-	if text!="" { p.service.processTranscript(text,prefix) }
+	cmd := exec.CommandContext(ctx, bin, args...)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+
+	if err := cmd.Run(); err != nil {
+		p.service.log("Whisper failed: "+err.Error()+" "+strings.TrimSpace(stderr.String()), "Error", false)
+		return
+	}
+
+	transcript := strings.TrimSpace(stdout.String())
+	transcript = strings.TrimSpace(strings.TrimPrefix(transcript, "[BLANK_AUDIO]"))
+	if transcript != "" {
+		p.service.processTranscript(transcript, prefix)
+	}
 }
 
-func writeWAV(path string,samples []float32,rate int) error {
-	f,err:=os.Create(path);if err!=nil{return err};defer f.Close()
-	dataSize:=uint32(len(samples)*2)
-	header:=make([]byte,44)
-	copy(header[0:4],"RIFF");binary.LittleEndian.PutUint32(header[4:8],36+dataSize);copy(header[8:12],"WAVE")
-	copy(header[12:16],"fmt ");binary.LittleEndian.PutUint32(header[16:20],16)
-	binary.LittleEndian.PutUint16(header[20:22],1);binary.LittleEndian.PutUint16(header[22:24],1)
-	binary.LittleEndian.PutUint32(header[24:28],uint32(rate));binary.LittleEndian.PutUint32(header[28:32],uint32(rate*2))
-	binary.LittleEndian.PutUint16(header[32:34],2);binary.LittleEndian.PutUint16(header[34:36],16)
-	copy(header[36:40],"data");binary.LittleEndian.PutUint32(header[40:44],dataSize)
-	if _,err=f.Write(header);err!=nil{return err}
-	for _,sample:=range samples {
-		v:=int16(max(-1,min(1,float64(sample)))*32767)
-		if err:=binary.Write(f,binary.LittleEndian,v);err!=nil{return err}
+func writeWAV(path string, samples []float32, rate int) error {
+	file, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+
+	dataSize := uint32(len(samples) * 2)
+	header := make([]byte, 44)
+	copy(header[0:4], "RIFF")
+	binary.LittleEndian.PutUint32(header[4:8], 36+dataSize)
+	copy(header[8:12], "WAVE")
+	copy(header[12:16], "fmt ")
+	binary.LittleEndian.PutUint32(header[16:20], 16)
+	binary.LittleEndian.PutUint16(header[20:22], 1)
+	binary.LittleEndian.PutUint16(header[22:24], 1)
+	binary.LittleEndian.PutUint32(header[24:28], uint32(rate))
+	binary.LittleEndian.PutUint32(header[28:32], uint32(rate*2))
+	binary.LittleEndian.PutUint16(header[32:34], 2)
+	binary.LittleEndian.PutUint16(header[34:36], 16)
+	copy(header[36:40], "data")
+	binary.LittleEndian.PutUint32(header[40:44], dataSize)
+
+	if _, err := file.Write(header); err != nil {
+		return err
+	}
+	for _, sample := range samples {
+		v := int16(max(-1, min(1, float64(sample))) * 32767)
+		if err := binary.Write(file, binary.LittleEndian, v); err != nil {
+			return err
+		}
 	}
 	return nil
 }
 
-func (p *windowsPlatform) TypeText(text string,delay time.Duration) error {
-	for _,r:=range text {
-		var inputs []keyboardInput
-		if r<=0xFFFF {
-			vk,_,_:=procVkKeyScanW.Call(uintptr(r))
-			if int16(vk)==-1 { return fmt.Errorf("character %q cannot be mapped to current keyboard layout",r) }
-			mod:=byte(vk>>8);code:=uint16(vk)
-			if mod&1!=0 { inputs=append(inputs,keyInput(vkShift,true)) }
-			if mod&2!=0 { inputs=append(inputs,keyInput(vkControl,true)) }
-			if mod&4!=0 { inputs=append(inputs,keyInput(vkMenu,true)) }
-			inputs=append(inputs,keyInput(code,true),keyInput(code,false))
-			if mod&4!=0 { inputs=append(inputs,keyInput(vkMenu,false)) }
-			if mod&2!=0 { inputs=append(inputs,keyInput(vkControl,false)) }
-			if mod&1!=0 { inputs=append(inputs,keyInput(vkShift,false)) }
-		} else { return fmt.Errorf("non-BMP character %U is not supported by SendInput text injection",r) }
-		if err:=sendKeyboardInputs(inputs);err!=nil{return err}
-		if delay>0 { time.Sleep(delay) }
+func (p *windowsPlatform) TypeText(text string, delay time.Duration) error {
+	for _, r := range text {
+		for _, unit := range utf16.Encode([]rune{r}) {
+			inputs := []keyboardInput{
+				{Scan: unit, Flags: keyeventUnicode},
+				{Scan: unit, Flags: keyeventUnicode | keyeventKeyup},
+			}
+			if err := sendKeyboardInputs(inputs); err != nil {
+				return err
+			}
+		}
+		if delay > 0 {
+			time.Sleep(delay)
+		}
 	}
 	return nil
 }
 
-func keyInput(vk uint16,down bool) keyboardInput {
-	flags:=uint32(0);if !down { flags=2 }
-	return keyboardInput{Type:1,Vk:vk,Flags:flags}
+func keyInput(vk uint16, down bool) keyboardInput {
+	flags := uint32(0)
+	if !down {
+		flags = keyeventKeyup
+	}
+	return keyboardInput{VK: vk, Flags: flags}
 }
 
 func (p *windowsPlatform) SendKey(key string) error {
-	vk,ok:=map[string]uint16{
-		"enter":vkReturn,"f8":vkF1+7,"escape":vkEscape,"space":vkSpace,
-		"tab":vkTab,"backspace":vkBack,"delete":vkDelete,"insert":vkInsert,
-		"home":vkHome,"end":vkEnd,"pageup":vkPrior,"pagedown":vkNext,
-		"left":vkLeft,"right":vkRight,"up":vkUp,"down":vkDown,
+	vk, ok := map[string]uint16{
+		"enter": vkReturn, "f8": vkF1 + 7, "escape": vkEscape, "space": vkSpace,
+		"tab": vkTab, "backspace": vkBack, "delete": vkDelete, "insert": vkInsert,
+		"home": vkHome, "end": vkEnd, "pageup": vkPrior, "pagedown": vkNext,
+		"left": vkLeft, "right": vkRight, "up": vkUp, "down": vkDown,
+		"capslock": vkCapital, "ctrl": vkControl, "shift": vkShift, "alt": vkMenu,
 	}[strings.ToLower(key)]
-	if !ok && len(key)==1 { vk=uint16(strings.ToUpper(key)[0]);ok=true }
-	if !ok { return fmt.Errorf("unsupported key %q",key) }
-	return sendKeyboardInputs([]keyboardInput{keyInput(vk,true),keyInput(vk,false)})
-}
-
-type winInput struct {
-	Type uint32
-	_ uint32
-	Data [32]byte
+	if !ok && len(key) == 1 {
+		vk = uint16(strings.ToUpper(key)[0])
+		ok = true
+	}
+	if !ok {
+		return fmt.Errorf("unsupported key %q", key)
+	}
+	return sendKeyboardInputs([]keyboardInput{keyInput(vk, true), keyInput(vk, false)})
 }
 
 func sendKeyboardInputs(inputs []keyboardInput) error {
-	for _,input:=range inputs {
-		var native winInput
-		native.Type=1
-		binary.LittleEndian.PutUint16(native.Data[0:2],input.Vk)
-		binary.LittleEndian.PutUint16(native.Data[2:4],input.Scan)
-		binary.LittleEndian.PutUint32(native.Data[4:8],input.Flags)
-		binary.LittleEndian.PutUint32(native.Data[8:12],input.Time)
-		binary.LittleEndian.PutUint64(native.Data[16:24],uint64(input.Extra))
-		sent,_,_:=procSendInput.Call(1,uintptr(unsafe.Pointer(&native)),unsafe.Sizeof(native))
-		if sent!=1 { return syscall.GetLastError() }
+	if len(inputs) == 0 {
+		return nil
+	}
+
+	native := make([]winInput, len(inputs))
+	for i, input := range inputs {
+		native[i].Type = 1 // INPUT_KEYBOARD
+		binary.LittleEndian.PutUint16(native[i].Data[0:2], input.VK)
+		binary.LittleEndian.PutUint16(native[i].Data[2:4], input.Scan)
+		binary.LittleEndian.PutUint32(native[i].Data[4:8], input.Flags)
+		binary.LittleEndian.PutUint32(native[i].Data[8:12], input.Time)
+		binary.LittleEndian.PutUint64(native[i].Data[16:24], uint64(input.Extra))
+	}
+
+	sent, _, _ := procSendInput.Call(
+		uintptr(len(native)),
+		uintptr(unsafe.Pointer(&native[0])),
+		unsafe.Sizeof(native[0]),
+	)
+	if int(sent) != len(native) {
+		err := syscall.GetLastError()
+		if err != nil {
+			return fmt.Errorf("SendInput inserted %d of %d keyboard events: %w", sent, len(native), err)
+		}
+		return fmt.Errorf("SendInput inserted %d of %d keyboard events; input may be blocked by Windows integrity levels", sent, len(native))
 	}
 	return nil
 }
 
 func (p *windowsPlatform) Speak(text string) error {
-	config:=p.service.configSnapshot()
-	language:=languageFromConfig(config)
-	root:=filepath.Join(p.service.dataDir,"speech")
-	if err:=os.MkdirAll(root,0o755);err!=nil { return err }
-	bin:=os.Getenv("VOICE_TO_TEXT_TTS_BIN")
-	if bin=="" { bin=filepath.Join(root,"sherpa-onnx-non-streaming-tts-x64.exe") }
-	voice:="hu_HU-berta-medium"
-	if language=="en" { voice="en_US-libritts_r-medium" }
-	model:=os.Getenv("VOICE_TO_TEXT_TTS_MODEL_HU")
-	tokens:=os.Getenv("VOICE_TO_TEXT_TTS_TOKENS_HU")
-	data:=os.Getenv("VOICE_TO_TEXT_TTS_DATA_HU")
-	if language=="en" {
-		model=os.Getenv("VOICE_TO_TEXT_TTS_MODEL_EN");tokens=os.Getenv("VOICE_TO_TEXT_TTS_TOKENS_EN");data=os.Getenv("VOICE_TO_TEXT_TTS_DATA_EN")
+	config := p.service.configSnapshot()
+	language := languageFromConfig(config)
+	root := filepath.Join(p.service.dataDir, "speech")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		return err
 	}
-	if model=="" { model=filepath.Join(root,"voices",voice,voice+".onnx") }
-	if tokens=="" { tokens=filepath.Join(root,"voices",voice,"tokens.txt") }
-	if data=="" { data=filepath.Join(root,"voices",voice,"espeak-ng-data") }
-	if _,err:=os.Stat(bin);err!=nil { return fmt.Errorf("Sherpa-ONNX TTS executable missing: %s",bin) }
-	if _,err:=os.Stat(model);err!=nil { return fmt.Errorf("TTS voice model missing: %s",model) }
-	out:=filepath.Join(root,"feedback.wav")
-	cmd:=exec.Command(bin,"--vits-model",model,"--vits-tokens",tokens,"--vits-data-dir",data,"--output-wav",out,"--sid","0","--num-threads",fmt.Sprint(max(1,runtime.NumCPU()/2)),"--text",text)
-	var stderr bytes.Buffer;cmd.Stderr=&stderr
-	if err:=cmd.Run();err!=nil { return fmt.Errorf("Sherpa-ONNX TTS: %w: %s",err,stderr.String()) }
+
+	bin := os.Getenv("VOICE_TO_TEXT_TTS_BIN")
+	if bin == "" {
+		bin = filepath.Join(root, "sherpa-onnx-offline-tts.exe")
+	}
+
+	voice := "hu_HU-berta-medium"
+	if language == "en" {
+		voice = "en_US-libritts_r-medium"
+	}
+
+	modelEnv := "VOICE_TO_TEXT_TTS_MODEL_HU"
+	tokensEnv := "VOICE_TO_TEXT_TTS_TOKENS_HU"
+	if language == "en" {
+		modelEnv = "VOICE_TO_TEXT_TTS_MODEL_EN"
+		tokensEnv = "VOICE_TO_TEXT_TTS_TOKENS_EN"
+	}
+
+	voiceDir := filepath.Join(root, "voices", voice)
+	model := os.Getenv(modelEnv)
+	if model == "" {
+		model = filepath.Join(voiceDir, voice+".onnx")
+	}
+	tokens := os.Getenv(tokensEnv)
+	if tokens == "" {
+		tokens = filepath.Join(voiceDir, voice+".tokens.txt")
+	}
+
+	if _, err := os.Stat(bin); err != nil {
+		return fmt.Errorf("Sherpa-ONNX offline TTS executable missing: %s", bin)
+	}
+	if _, err := os.Stat(model); err != nil {
+		return fmt.Errorf("TTS voice model missing: %s", model)
+	}
+	if _, err := os.Stat(tokens); err != nil {
+		return fmt.Errorf("TTS tokens file missing: %s", tokens)
+	}
+
+	out := filepath.Join(root, "feedback.wav")
+	args := []string{
+		"--vits-model=" + model,
+		"--vits-tokens=" + tokens,
+		"--output-filename=" + out,
+		"--sid=0",
+		"--num-threads=" + strconv.Itoa(max(1, runtime.NumCPU()/2)),
+		text,
+	}
+	cmd := exec.Command(bin, args...)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("Sherpa-ONNX TTS failed: %w: %s", err, strings.TrimSpace(stderr.String()))
+	}
 	defer os.Remove(out)
-	return playWAV(out,numberValue(nestedMap(nestedMap(config,"feedback"),"speech")["volume"],0.5))
+
+	speech := nestedMap(nestedMap(config, "feedback"), "speech")
+	return playWAV(out, numberValue(speech["volume"], 0.5))
+}
+
+func playWAV(path string, volume float64) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	rate, channels, pcm, err := parsePCM16WAV(data)
+	if err != nil {
+		return err
+	}
+
+	volume = max(0, min(1, volume))
+	for i := 0; i+1 < len(pcm); i += 2 {
+		sample := int16(binary.LittleEndian.Uint16(pcm[i : i+2]))
+		scaled := int16(float64(sample) * volume)
+		binary.LittleEndian.PutUint16(pcm[i:i+2], uint16(scaled))
+	}
+
+	stream, err := wasapi.OpenPlayback("", wasapi.Config{
+		Rate: rate, Channels: channels, Format: wasapi.S16,
+	})
+	if err != nil {
+		return err
+	}
+	defer stream.Close()
+
+	if _, err := stream.Write(pcm); err != nil {
+		return err
+	}
+	return stream.Drain()
+}
+
+func parsePCM16WAV(data []byte) (rate, channels int, pcm []byte, err error) {
+	if len(data) < 12 || string(data[:4]) != "RIFF" || string(data[8:12]) != "WAVE" {
+		return 0, 0, nil, fmt.Errorf("invalid RIFF/WAVE file")
+	}
+
+	var (
+		audioFormat uint16
+		bitsPerSample uint16
+		haveFormat bool
+	)
+	for offset := 12; offset+8 <= len(data); {
+		chunkName := string(data[offset : offset+4])
+		chunkSize := uint64(binary.LittleEndian.Uint32(data[offset+4 : offset+8]))
+		start := offset + 8
+		end := uint64(start) + chunkSize
+		if end > uint64(len(data)) {
+			return 0, 0, nil, fmt.Errorf("WAV chunk %q exceeds file bounds", chunkName)
+		}
+
+		switch chunkName {
+		case "fmt ":
+			if chunkSize < 16 {
+				return 0, 0, nil, fmt.Errorf("invalid WAV fmt chunk")
+			}
+			audioFormat = binary.LittleEndian.Uint16(data[start : start+2])
+			channels = int(binary.LittleEndian.Uint16(data[start+2 : start+4]))
+			rate = int(binary.LittleEndian.Uint32(data[start+4 : start+8]))
+			bitsPerSample = binary.LittleEndian.Uint16(data[start+14 : start+16])
+			haveFormat = true
+		case "data":
+			pcm = append([]byte(nil), data[start:int(end)]...)
+		}
+
+		offset = int(end)
+		if offset%2 != 0 {
+			offset++
+		}
+	}
+	if !haveFormat || len(pcm) == 0 {
+		return 0, 0, nil, fmt.Errorf("WAV file is missing fmt or data chunk")
+	}
+	if audioFormat != 1 || bitsPerSample != 16 || channels < 1 || channels > 2 || rate < 8000 {
+		return 0, 0, nil, fmt.Errorf(
+			"unsupported TTS WAV format (format=%d, channels=%d, rate=%d, bits=%d); expected mono/stereo 16-bit PCM",
+			audioFormat, channels, rate, bitsPerSample,
+		)
+	}
+	if len(pcm)%(channels*2) != 0 {
+		return 0, 0, nil, fmt.Errorf("WAV data is not aligned to complete PCM frames")
+	}
+	return rate, channels, pcm, nil
 }
 
 func (p *windowsPlatform) ActiveWindowName() string {
-	hwnd,_,_:=procGetForegroundWindow.Call()
-	if hwnd==0{return ""}
+	hwnd, _, _ := procGetForegroundWindow.Call()
+	if hwnd == 0 {
+		return ""
+	}
+
 	var pid uint32
-	procGetWindowThreadProcessId.Call(hwnd,uintptr(unsafe.Pointer(&pid)))
-	process,err:=windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION,false,pid)
-	if err==nil {
-		defer windows.CloseHandle(process)
-		buf:=make([]uint16,32768)
-		size:=uint32(len(buf))
-		if windows.QueryFullProcessImageName(process,0,&buf[0],&size)==nil {
-			return filepath.Base(windows.UTF16ToString(buf[:size]))
+	procGetWindowThreadProcessId.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
+	if pid != 0 {
+		process, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+		if err == nil {
+			defer windows.CloseHandle(process)
+			buf := make([]uint16, 32768)
+			size := uint32(len(buf))
+			if windows.QueryFullProcessImageName(process, 0, &buf[0], &size) == nil {
+				return filepath.Base(windows.UTF16ToString(buf[:size]))
+			}
 		}
 	}
-	length,_,_:=procGetWindowTextLengthW.Call(hwnd)
-	if length==0{return ""}
-	buf:=make([]uint16,length+1)
-	procGetWindowTextW.Call(hwnd,uintptr(unsafe.Pointer(&buf[0])),uintptr(len(buf)))
+
+	length, _, _ := procGetWindowTextLengthW.Call(hwnd)
+	if length == 0 {
+		return ""
+	}
+	buf := make([]uint16, length+1)
+	procGetWindowTextW.Call(hwnd, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)))
 	return windows.UTF16ToString(buf)
 }
 
 func keyName(vk types.VKCode) string {
 	switch uint32(vk) {
-	case vkControl: return "ctrl"
-	case vkShift: return "shift"
-	case vkMenu: return "alt"
-	case vkLWin,vkRWin: return "win"
-	case vkReturn: return "enter"
-	case vkEscape: return "escape"
-	case vkSpace: return "space"
-	case vkBack: return "backspace"
-	case vkTab: return "tab"
-	case vkPrior: return "pageUp"
-	case vkNext: return "pageDown"
-	case vkHome: return "home"
-	case vkEnd: return "end"
-	case vkLeft: return "arrowLeft"
-	case vkRight: return "arrowRight"
-	case vkUp: return "arrowUp"
-	case vkDown: return "arrowDown"
-	case vkDelete: return "delete"
-	case vkInsert: return "insert"
+	case vkControl, vkLControl, vkRControl:
+		return "ctrl"
+	case vkShift, vkLShift, vkRShift:
+		return "shift"
+	case vkMenu, vkLMenu, vkRMenu:
+		return "alt"
+	case vkLWin, vkRWin:
+		return "win"
+	case vkReturn:
+		return "enter"
+	case vkEscape:
+		return "escape"
+	case vkSpace:
+		return "space"
+	case vkBack:
+		return "backspace"
+	case vkTab:
+		return "tab"
+	case vkPrior:
+		return "pageUp"
+	case vkNext:
+		return "pageDown"
+	case vkHome:
+		return "home"
+	case vkEnd:
+		return "end"
+	case vkLeft:
+		return "arrowLeft"
+	case vkRight:
+		return "arrowRight"
+	case vkUp:
+		return "arrowUp"
+	case vkDown:
+		return "arrowDown"
+	case vkDelete:
+		return "delete"
+	case vkInsert:
+		return "insert"
+	case vkCapital:
+		return "capsLock"
 	}
-	if vk>=vkA && vk<=vkZ { return strings.ToLower(string(rune('A'+uint32(vk-vkA)))) }
-	if vk>=vk0 && vk<=vk9 { return string(rune('0'+uint32(vk-vk0))) }
-	if vk>=vkNumpad0 && vk<=vkNumpad9 { return "numpad"+string(rune('0'+uint32(vk-vkNumpad0))) }
-	if vk>=vkF1 && vk<=vkF12 { return fmt.Sprintf("f%d",uint32(vk-vkF1)+1) }
-	return fmt.Sprintf("unknown[%d]",vk)
-}
 
-func playWAV(path string, volume float64) error {
-	data,err:=os.ReadFile(path)
-	if err!=nil{return err}
-	if len(data)<44 || string(data[:4])!="RIFF" || string(data[8:12])!="WAVE" {
-		return fmt.Errorf("unsupported TTS WAV output")
+	if vk >= vkA && vk <= vkZ {
+		return strings.ToLower(string(rune('A' + uint32(vk-vkA))))
 	}
-	channels:=int(binary.LittleEndian.Uint16(data[22:24]))
-	rate:=int(binary.LittleEndian.Uint32(data[24:28]))
-	bits:=int(binary.LittleEndian.Uint16(data[34:36]))
-	if channels<1 || channels>2 || bits!=16 || string(data[36:40])!="data" {
-		return fmt.Errorf("expected 16-bit PCM WAV from Sherpa-ONNX")
+	if vk >= vk0 && vk <= vk9 {
+		return string(rune('0' + uint32(vk-vk0)))
 	}
-	pcm:=append([]byte(nil),data[44:]...)
-	for i:=0;i+1<len(pcm);i+=2 {
-		sample:=int16(binary.LittleEndian.Uint16(pcm[i:i+2]))
-		scaled:=int16(float64(sample)*max(0,min(1,volume)))
-		binary.LittleEndian.PutUint16(pcm[i:i+2],uint16(scaled))
+	if vk >= vkNumpad0 && vk <= vkNumpad9 {
+		return "numpad" + string(rune('0'+uint32(vk-vkNumpad0)))
 	}
-	stream,err:=wasapi.OpenPlayback("",wasapi.Config{Rate:rate,Channels:channels,Format:wasapi.S16})
-	if err!=nil{return err}
-	defer stream.Close()
-	if _,err:=stream.Write(pcm);err!=nil{return err}
-	return stream.Drain()
+	if vk >= vkF1 && vk <= vkF12 {
+		return fmt.Sprintf("f%d", uint32(vk-vkF1)+1)
+	}
+	return fmt.Sprintf("unknown[%d]", vk)
 }
