@@ -22,9 +22,10 @@ const (
 	sherpaRuntimeURL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8/sherpa-onnx-v1.13.8-win-x64-shared-MT-Release.tar.bz2"
 	sherpaRuntimeSHA = "6dffdc715a4465b989446a6105265d2cb345e7101591a17d35534b6758f6e8df"
 
-	omnilingualModelName = "sherpa-onnx-omnilingual-asr-1600-languages-300M-ctc-int8-2025-11-12"
-	omnilingualArchiveURL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/" + omnilingualModelName + ".tar.bz2"
-	omnilingualArchiveSHA = "cdcd0559c7c73efed54209a926e321afc914d046c5fdbf3665f00dc78180e5ed"
+	nemotronModelName = "sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-1120ms-int8-2026-06-11"
+	nemotronArchiveURL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/" + nemotronModelName + ".tar.bz2"
+	nemotronArchiveSHA = "adbdd5e9fef87300c37cebfcfc4f1ebe56845c860c8a760af0a1dd65ce9beed3"
+	sherpaASRLanguage = "hu-HU"
 )
 
 type speechAssetProgress func(message string)
@@ -118,46 +119,51 @@ func ensureSherpaAssets(dataDir, language string, progress speechAssetProgress) 
 	return capiDLL, model, tokens, data, nil
 }
 
-func ensureOmnilingualASRAssets(dataDir string, progress speechAssetProgress) (string, string, string, error) {
+func ensureHungarianASRAssets(dataDir string, progress speechAssetProgress) (string, string, string, string, string, error) {
 	asrProvisionMu.Lock()
 	defer asrProvisionMu.Unlock()
 
 	library, err := ensureSherpaRuntime(dataDir, progress)
 	if err != nil {
-		return "", "", "", err
+		return "", "", "", "", "", err
 	}
 	root := filepath.Join(dataDir, "speech")
 	cache := filepath.Join(root, "downloads")
-	modelDir := filepath.Join(root, "models", omnilingualModelName)
-	model := filepath.Join(modelDir, "model.int8.onnx")
+	modelDir := filepath.Join(root, "models", nemotronModelName)
+	encoder := filepath.Join(modelDir, "encoder.int8.onnx")
+	decoder := filepath.Join(modelDir, "decoder.int8.onnx")
+	joiner := filepath.Join(modelDir, "joiner.int8.onnx")
 	tokens := filepath.Join(modelDir, "tokens.txt")
-	if !regularSpeechFile(model) || !regularSpeechFile(tokens) {
+
+	if !regularSpeechFile(encoder) || !regularSpeechFile(decoder) ||
+		!regularSpeechFile(joiner) || !regularSpeechFile(tokens) {
 		if progress != nil {
-			progress("Downloading Omnilingual ASR CTC 300M INT8 recognition model")
+			progress("Downloading Nemotron 3.5 Hungarian ASR INT8 model (approximately 454 MiB)")
 		}
 		if err := os.MkdirAll(cache, 0o700); err != nil {
-			return "", "", "", err
+			return "", "", "", "", "", err
 		}
-		archive := filepath.Join(cache, omnilingualModelName+".tar.bz2")
-		if err := downloadSpeechAsset(omnilingualArchiveURL, archive, omnilingualArchiveSHA, progress); err != nil {
-			return "", "", "", fmt.Errorf("download Omnilingual ASR model: %w", err)
+		archive := filepath.Join(cache, nemotronModelName+".tar.bz2")
+		if err := downloadSpeechAsset(nemotronArchiveURL, archive, nemotronArchiveSHA, progress); err != nil {
+			return "", "", "", "", "", fmt.Errorf("download Nemotron 3.5 ASR model: %w", err)
 		}
 		if err := os.RemoveAll(modelDir); err != nil {
-			return "", "", "", err
+			return "", "", "", "", "", err
 		}
 		if err := extractTarBz2(archive, modelDir); err != nil {
-			return "", "", "", fmt.Errorf("extract Omnilingual ASR model: %w", err)
+			return "", "", "", "", "", fmt.Errorf("extract Nemotron 3.5 ASR model: %w", err)
 		}
 		_ = os.Remove(archive)
-		if !regularSpeechFile(model) || !regularSpeechFile(tokens) {
-			return "", "", "", fmt.Errorf("downloaded Omnilingual ASR model is incomplete")
+		if !regularSpeechFile(encoder) || !regularSpeechFile(decoder) ||
+			!regularSpeechFile(joiner) || !regularSpeechFile(tokens) {
+			return "", "", "", "", "", fmt.Errorf("downloaded Nemotron 3.5 ASR model is incomplete")
 		}
 	}
-	return library, model, tokens, nil
+	return library, encoder, decoder, joiner, tokens, nil
 }
 
 func (p *windowsPlatform) ensureASREngine() error {
-	library, model, tokens, err := ensureOmnilingualASRAssets(p.service.dataDir, func(message string) {
+	library, encoder, decoder, joiner, tokens, err := ensureHungarianASRAssets(p.service.dataDir, func(message string) {
 		p.service.log("Speech assets: "+message, "Info", false)
 	})
 	if err != nil {
@@ -166,7 +172,7 @@ func (p *windowsPlatform) ensureASREngine() error {
 	if p.speechClosed.Load() {
 		return fmt.Errorf("speech runtime is shutting down")
 	}
-	key := strings.Join([]string{library, model, tokens}, "|")
+	key := strings.Join([]string{library, encoder, decoder, joiner, tokens, sherpaASRLanguage}, "|")
 	p.asrMu.Lock()
 	defer p.asrMu.Unlock()
 	if p.speechClosed.Load() {
@@ -180,7 +186,7 @@ func (p *windowsPlatform) ensureASREngine() error {
 		p.asrEngine = nil
 		p.asrModelKey = ""
 	}
-	engine, err := newSherpaASREngine(library, model, tokens)
+	engine, err := newSherpaASREngine(library, encoder, decoder, joiner, tokens)
 	if err != nil {
 		return err
 	}
@@ -233,7 +239,7 @@ func (p *windowsPlatform) prepareSpeechAssets(announceStartup bool) {
 	if err := p.ensureASREngine(); err != nil {
 		p.service.log("Automatic speech recognition setup failed: "+err.Error(), "Error", false)
 	} else {
-		p.service.log("Speech recognition is ready (engine=Sherpa-ONNX Omnilingual CTC 300M INT8, backend=CPU, multilingual)", "Info", false)
+		p.service.log("Speech recognition is ready (engine=Sherpa-ONNX Nemotron 3.5 0.6B INT8, language=hu-HU, backend=CPU)", "Info", false)
 	}
 
 	feedback := nestedMap(config, "feedback")

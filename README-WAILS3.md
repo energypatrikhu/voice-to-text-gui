@@ -85,13 +85,14 @@ The Interception driver itself is a separate Windows kernel driver and must alre
 
 ## Speech engines and models
 
-Speech recognition and synthesis are provisioned automatically. The application downloads the multilingual Omnilingual recognition model and the configured feedback voice into `%APPDATA%\voice-to-text\speech\`. The Sherpa-ONNX recognizer and model remain loaded for the lifetime of the app, avoiding a cold model load on every recording. Recognition is offline and non-streaming: audio is decoded after the recording ends, in 30-second chunks with a short overlap for longer recordings. Speech synthesis uses the same Sherpa-ONNX runtime with the selected Piper voice.
+Speech recognition and synthesis are provisioned automatically. The application downloads the Hungarian-conditioned Nemotron 3.5 recognition model and the configured feedback voice into `%APPDATA%\voice-to-text\speech\`. The Sherpa-ONNX recognizer and model remain loaded for the lifetime of the app. Each recording is decoded locally through Sherpa-ONNX's streaming C API after capture ends; every stream is explicitly assigned `hu-HU`, including after detected pauses. Speech synthesis uses the same Sherpa-ONNX runtime with the selected Piper voice.
 
-- **Recognition:** Sherpa-ONNX Omnilingual ASR CTC 300M INT8 (~279 MiB compressed; ~348 MB extracted), supporting 1,600+ languages including Hungarian and English. It runs locally through the Sherpa-ONNX C API using CPU inference, so it works without a dedicated GPU or CUDA installation.
-- **Speech synthesis:** Sherpa-ONNX v1.13.8 shared Windows runtime (C API) plus the selected Piper voice. Hungarian uses Berta medium; English uses LibriTTS-R medium.
-- The CTC model handles multilingual audio without a per-utterance language hint; it supports Hungarian and English among its 1,600+ languages.
-- Downloads are SHA-256 verified, report progress in the application log, and are cached for later launches. The selected model is loaded once and kept resident.
-- The compressed model download is approximately 279 MiB; allow additional space for extraction and RAM for the resident ONNX model. First launch requires internet access to download the model. Once cached, transcription runs entirely locally without network access.
+- **Recognition:** NVIDIA Nemotron 3.5 ASR Streaming 0.6B INT8, 1120 ms model variant (approximately 454 MiB compressed). The stream language is fixed to Hungarian (`hu-HU`); automatic language detection is not used.
+- **Hungarian accuracy note:** NVIDIA classifies Hungarian as a broad-coverage locale and reports higher error rates than for its transcription-ready locales. The 1120 ms variant is chosen because the model documentation reports higher accuracy with larger chunks. Real-world accuracy and CPU speed still need testing on the target machine.
+- **Execution:** Sherpa-ONNX v1.13.8 shared Windows runtime, CPU provider, with a configurable internal worker-thread count. No CUDA or dedicated GPU is required.
+- **Speech synthesis:** The same Sherpa-ONNX runtime plus the selected Piper voice. Hungarian uses Berta medium; English uses LibriTTS-R medium.
+- Downloads are SHA-256 verified, report progress in the application log, and are cached for later launches. The recognizer remains resident between recordings.
+- First launch requires internet access to download the model. Once cached, recognition and synthesis run locally without network access.
 
 ## Current scope
 
