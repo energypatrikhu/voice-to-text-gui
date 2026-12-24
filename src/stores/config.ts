@@ -1,5 +1,6 @@
 import { browser } from "$app/environment";
 import app from "$stores/app";
+import { invokeDesktop } from "$libs/backend";
 import { get, writable } from "svelte/store";
 
 import type { ConfigOptions } from "$types/ConfigOptions";
@@ -10,9 +11,6 @@ export default config;
 
 config.subscribe(function (values) {
   if (browser && get(app).ready) {
-    window.electron.send("electron", {
-      event: "config",
-      data: values,
-    });
+    invokeDesktop("SaveConfig", values);
   }
 });

@@ -1,5 +1,6 @@
 import { browser } from "$app/environment";
 import app from "$stores/app";
+import { invokeDesktop } from "$libs/backend";
 import { get, writable } from "svelte/store";
 
 import type { Macro } from "$types/Macro";
@@ -10,9 +11,6 @@ export default macros;
 
 macros.subscribe(function (values) {
   if (browser && get(app).ready) {
-    window.electron.send("electron", {
-      event: "macros",
-      data: values,
-    });
+    invokeDesktop("SaveMacros", values);
   }
 });

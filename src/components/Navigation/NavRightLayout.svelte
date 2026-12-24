@@ -9,8 +9,8 @@
       {$app.appVersion}
     </span>
     <span>
-      <span class="font-light">Electron Version:</span>
-      {$app.electronVersion}
+      <span class="font-light">Wails Version:</span>
+      {$app.wailsVersion}
     </span>
   </div>
 </div>

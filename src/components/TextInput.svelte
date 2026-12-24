@@ -2,6 +2,7 @@
   import Button from "$components/Modal/Button.svelte";
   import Input from "$components/Modal/Input.svelte";
   import { debugLog } from "$libs/functions/debugLog";
+  import { invokeDesktop } from "$libs/backend";
   import app from "$stores/app";
   import translations from "$stores/translations";
 
@@ -10,7 +11,7 @@
   function submit() {
     if (!textInput) return;
 
-    window.electron.send("electron", { event: "textInput", data: textInput });
+    invokeDesktop("SubmitText", textInput);
 
     debugLog(textInput);
     textInput = "";

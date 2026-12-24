@@ -14,6 +14,7 @@
   import config from "$stores/config";
   import macros from "$stores/macros";
   import translations from "$stores/translations";
+  import { invokeDesktop } from "$libs/backend";
 </script>
 
 <Header />
@@ -395,10 +396,7 @@
               <div class="flex gap-1">
                 <Button
                   on:click="{function () {
-                    window.electron.send('electron', {
-                      event: 'selectAudioFile',
-                      data: null,
-                    });
+                    invokeDesktop("SelectAudioFile");
                   }}"
                 >
                   {$translations.settings.feedback.sounds.customAudioFile
@@ -419,10 +417,7 @@
                   </Button>
                   <Button
                     on:click="{function () {
-                      window.electron.send('electron', {
-                        event: 'playTest',
-                        data: null,
-                      });
+                      invokeDesktop("PlayTest");
                     }}"
                   >
                     Test

@@ -3,6 +3,7 @@ import app from "$stores/app";
 import config from "$stores/config";
 import { cDebugLog, cError, cLog } from "$stores/console";
 import { get } from "svelte/store";
+import { invokeDesktop } from "$libs/backend";
 
 export function saveToLogFile(
   type: "::debug::" | "::normal::",
@@ -18,13 +19,10 @@ export function saveToLogFile(
   if (messages.length > 0 && get(config).logs.saveToFile) {
     const filename = get(app).startupDate + ".log";
 
-    window.electron.send("electron", {
-      event: "log",
-      data: {
-        filename,
-        ...msgData,
-        timestamp: dateToLocale(msgData.timestamp),
-      },
+    invokeDesktop("AppendLog", {
+      filename,
+      ...msgData,
+      timestamp: dateToLocale(msgData.timestamp),
     });
   }
 }
