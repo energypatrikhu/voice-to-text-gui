@@ -189,6 +189,7 @@ export interface KeyboardBackendSettings {
   installed: string;
   notInstalled: string;
   virtualHIDLicense: string;
+  openControl: string;
   restartNote: string;
 }
 
