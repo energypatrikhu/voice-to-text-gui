@@ -61,6 +61,9 @@ jobs:
       - name: Install Wails 3 CLI
         run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
 
+      - name: Generate Windows application icon
+        run: wails3 generate icons -input ./build/appicon.png -windowsfilename ./build/windows/icon.ico
+
       - name: Build Wails application
         run: wails3 build -config ./build/config.yml -platform windows/amd64
 

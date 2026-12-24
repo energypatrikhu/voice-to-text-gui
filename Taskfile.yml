@@ -11,8 +11,18 @@ tasks:
     cmds:
       - bun run build:frontend
 
+  icons:
+    desc: Generate the Windows application icon
+    dir: build
+    sources:
+      - appicon.png
+    generates:
+      - windows/icon.ico
+    cmds:
+      - wails3 generate icons -input appicon.png -windowsfilename windows/icon.ico
+
   build:
     desc: Build the Windows amd64 Wails application
-    deps: [frontend]
+    deps: [frontend, icons]
     cmds:
       - wails3 build -config ./build/config.yml -platform windows/amd64
