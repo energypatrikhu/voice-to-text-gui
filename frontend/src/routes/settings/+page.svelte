@@ -105,131 +105,18 @@
 
     <div class="settings-layout">
     <nav class="settings-index" aria-label="Settings sections">
-      <a href="#updates">01 · {$translations.settings.update.this.name}</a>
-      <a href="#logs">02 · {$translations.settings.logs.this.name}</a>
-      <a href="#input">03 · {$translations.settings.input.this.name}</a>
-      <a href="#output">04 · {$translations.settings.output.this.name}</a>
-      <a href="#feedback">05 · {$translations.settings.feedback.this.name}</a>
-      <a href="#recognition">06 · {$translations.settings.speechRecognition.this.name}</a>
-      <a href="#replacers">07 · {$translations.settings.replacers.this.name}</a>
-      <a href="#windows">08 · {$translations.settings.windowAllowList.this.name}</a>
-      <a href="#commands">09 · {$translations.settings.commands.this.name}</a>
-      <a href="#macros">10 · {$translations.settings.macros.this.name}</a>
-      <a href="#others">11 · {$translations.settings.others.this.name}</a>
+      <a href="#logs">01 · {$translations.settings.logs.this.name}</a>
+      <a href="#input">02 · {$translations.settings.input.this.name}</a>
+      <a href="#output">03 · {$translations.settings.output.this.name}</a>
+      <a href="#feedback">04 · {$translations.settings.feedback.this.name}</a>
+      <a href="#recognition">05 · {$translations.settings.speechRecognition.this.name}</a>
+      <a href="#replacers">06 · {$translations.settings.replacers.this.name}</a>
+      <a href="#windows">07 · {$translations.settings.windowAllowList.this.name}</a>
+      <a href="#commands">08 · {$translations.settings.commands.this.name}</a>
+      <a href="#macros">09 · {$translations.settings.macros.this.name}</a>
+      <a href="#others">10 · {$translations.settings.others.this.name}</a>
     </nav>
       <div class="settings-content">
-    <Section id="updates">
-      <span slot="title">{$translations.settings.update.this.name}</span>
-      <span slot="description"
-        >{$translations.settings.update.this.description}</span
-      >
-
-      <div slot="content">
-        <SubSection>
-          <span slot="title"
-            >{$translations.settings.update.checkOnStartup.name}</span
-          >
-          <span slot="description"
-            >{$translations.settings.update.checkOnStartup.description}</span
-          >
-
-          <Select
-            slot="content"
-            bind:value="{$config.update.checkOnStartup}"
-          >
-            <Option value="{true}">{$translations.states.enable}</Option>
-            <Option value="{false}">{$translations.states.disable}</Option>
-          </Select>
-        </SubSection>
-
-        <SubSection>
-          <span slot="title"
-            >{$translations.settings.update.allowPrerelease.name}</span
-          >
-          <span slot="description"
-            >{$translations.settings.update.allowPrerelease.description}</span
-          >
-
-          <Select
-            slot="content"
-            bind:value="{$config.update.allowPrerelease}"
-          >
-            <Option value="{true}">{$translations.states.enable}</Option>
-            <Option value="{false}">{$translations.states.disable}</Option>
-          </Select>
-        </SubSection>
-
-        <SubSection>
-          <span slot="title"
-            >{$translations.settings.update.allowDowngrade.name}</span
-          >
-          <span slot="description"
-            >{$translations.settings.update.allowDowngrade.description}</span
-          >
-
-          <Select
-            slot="content"
-            bind:value="{$config.update.allowDowngrade}"
-          >
-            <Option value="{true}">{$translations.states.enable}</Option>
-            <Option value="{false}">{$translations.states.disable}</Option>
-          </Select>
-        </SubSection>
-
-        <SubSection>
-          <span slot="title"
-            >{$translations.settings.update.autoCheck.name}</span
-          >
-          <span slot="description"
-            >{$translations.settings.update.autoCheck.description}</span
-          >
-
-          <Select
-            slot="content"
-            bind:value="{$config.update.autoCheck}"
-          >
-            <Option value="{true}">{$translations.states.enable}</Option>
-            <Option value="{false}">{$translations.states.disable}</Option>
-          </Select>
-        </SubSection>
-
-        <SubSection>
-          <span slot="title"
-            >{$translations.settings.update.checkInterval.name}</span
-          >
-          <span slot="description"
-            >{$translations.settings.update.checkInterval.description}</span
-          >
-
-          <Input
-            slot="content"
-            bind:value="{$config.update.checkInterval}"
-            type="number"
-            text="{$translations.time.normal.m}"
-            textPos="after"
-          />
-        </SubSection>
-
-        <SubSection>
-          <span slot="title"
-            >{$translations.settings.update.checkChromeUpdates.name}</span
-          >
-          <span slot="description"
-            >{$translations.settings.update.checkChromeUpdates
-              .description}</span
-          >
-
-          <Select
-            slot="content"
-            bind:value="{$config.update.checkChromeUpdates}"
-          >
-            <Option value="{true}">{$translations.states.enable}</Option>
-            <Option value="{false}">{$translations.states.disable}</Option>
-          </Select>
-        </SubSection>
-      </div>
-    </Section>
-
     <Section id="logs">
       <span slot="title">{$translations.settings.logs.this.name}</span>
       <span slot="description"
@@ -364,21 +251,6 @@
       >
 
       <div slot="content">
-        <SubSection>
-          <span slot="title">{$translations.settings.output.partial.name}</span>
-          <span slot="description"
-            >{$translations.settings.output.partial.description}</span
-          >
-
-          <Select
-            slot="content"
-            bind:value="{$config.output.partial}"
-          >
-            <Option value="{true}">{$translations.states.enable}</Option>
-            <Option value="{false}">{$translations.states.disable}</Option>
-          </Select>
-        </SubSection>
-
         <SubSection>
           <span slot="title">{$translations.settings.output.textMode.name}</span>
           <span slot="description"
