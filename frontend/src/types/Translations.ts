@@ -178,11 +178,25 @@ export interface MacrosTable {
   button: string;
 }
 
+export interface KeyboardBackendSettings {
+  name: string;
+  description: string;
+  winapi: string;
+  interception: string;
+  virtualHID: string;
+  installDriver: string;
+  installing: string;
+  installed: string;
+  notInstalled: string;
+  virtualHIDLicense: string;
+  restartNote: string;
+}
+
 export interface Others {
   this: Prefix;
   mtaConsoleInputMode: Prefix;
   showActiveButtons: Prefix;
-  useInterception: Prefix;
+  keyboardBackend: KeyboardBackendSettings;
 }
 
 export interface Output {
