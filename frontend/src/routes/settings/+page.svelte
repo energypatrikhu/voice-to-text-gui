@@ -14,7 +14,63 @@
   import config from "$stores/config";
   import macros from "$stores/macros";
   import translations from "$stores/translations";
-  import { invokeDesktop } from "$libs/backend";
+  import { callDesktop, invokeDesktop } from "$libs/backend";
+  import type { KeyboardBackendStatus } from "$types/App";
+
+  type KeyboardBackend = "winapi" | "interception" | "virtualhid";
+
+  let installingBackend: "interception" | "virtualhid" | null = null;
+  let backendInstallError = "";
+  let backendInstallInfo = "";
+
+  function selectKeyboardBackend(backend: KeyboardBackend) {
+    $config = {
+      ...$config,
+      others: {
+        ...$config.others,
+        keyboardBackend: backend,
+      },
+    };
+    backendInstallError = "";
+    backendInstallInfo = "";
+  }
+
+  async function installKeyboardDriver(backend: "interception" | "virtualhid") {
+    if (installingBackend !== null) return;
+
+    installingBackend = backend;
+    backendInstallError = "";
+    backendInstallInfo = "";
+
+    try {
+      const status = await callDesktop<KeyboardBackendStatus>(
+        "InstallKeyboardBackendDriver",
+        backend,
+      );
+      $app.keyboardBackendStatus = status;
+
+      if (backend === "virtualhid" && !status.virtualHIDActive) {
+        backendInstallInfo = $translations.settings.others.keyboardBackend.virtualHIDLicense;
+      } else if (backend === "interception" && !status.interceptionActive) {
+        backendInstallInfo = $translations.settings.others.keyboardBackend.restartNote;
+      } else {
+        backendInstallInfo = $translations.settings.others.keyboardBackend.installed;
+      }
+    } catch (error) {
+      backendInstallError =
+        error instanceof Error ? error.message : String(error);
+
+      try {
+        $app.keyboardBackendStatus = await callDesktop<KeyboardBackendStatus>(
+          "GetKeyboardBackendStatus",
+        );
+      } catch {
+        // Keep the last known status when the backend cannot be queried.
+      }
+    } finally {
+      installingBackend = null;
+    }
+  }
 </script>
 
 <Header />
@@ -761,37 +817,95 @@
 
         <SubSection>
           <span slot="title"
-            >{$translations.settings.others.useVirtualHID.name}</span
+            >{$translations.settings.others.keyboardBackend.name}</span
           >
           <span slot="description"
-            >{$translations.settings.others.useVirtualHID.description}</span
+            >{$translations.settings.others.keyboardBackend.description}</span
           >
 
-          <Select
-            slot="content"
-            bind:value="{$config.others.useVirtualHID}"
-          >
-            <Option value="{true}">{$translations.states.enable}</Option>
-            <Option value="{false}">{$translations.states.disable}</Option>
-          </Select>
-        </SubSection>
+          <div slot="content" class="flex flex-col gap-3">
+            <div class="inline-flex flex-wrap gap-1 rounded-lg border border-neutral-600 bg-neutral-800 p-1">
+              <button
+                type="button"
+                aria-pressed="{$config.others.keyboardBackend === 'winapi'}"
+                on:click={() => selectKeyboardBackend("winapi")}
+                class="rounded-md px-3 py-2 transition-colors {$config.others.keyboardBackend === 'winapi' ? 'bg-blue-600 text-white' : 'text-neutral-300 hover:bg-neutral-700'}"
+              >
+                {$translations.settings.others.keyboardBackend.winapi}
+              </button>
+              <button
+                type="button"
+                aria-pressed="{$config.others.keyboardBackend === 'interception'}"
+                on:click={() => selectKeyboardBackend("interception")}
+                class="rounded-md px-3 py-2 transition-colors {$config.others.keyboardBackend === 'interception' ? 'bg-blue-600 text-white' : 'text-neutral-300 hover:bg-neutral-700'}"
+              >
+                {$translations.settings.others.keyboardBackend.interception}
+              </button>
+              <button
+                type="button"
+                aria-pressed="{$config.others.keyboardBackend === 'virtualhid'}"
+                on:click={() => selectKeyboardBackend("virtualhid")}
+                class="rounded-md px-3 py-2 transition-colors {$config.others.keyboardBackend === 'virtualhid' ? 'bg-blue-600 text-white' : 'text-neutral-300 hover:bg-neutral-700'}"
+              >
+                {$translations.settings.others.keyboardBackend.virtualHID}
+              </button>
+            </div>
 
-        <SubSection>
-          <span slot="title"
-            >{$translations.settings.others.useInterception.name}</span
-          >
-          <span slot="description"
-            >{$translations.settings.others.useInterception.description}</span
-          >
+            {#if $config.others.keyboardBackend === "interception"}
+              <div class="flex flex-wrap items-center gap-3">
+                {#if $app.keyboardBackendStatus?.interceptionDriverInstalled}
+                  <span class="text-sm text-green-400">
+                    {$translations.settings.others.keyboardBackend.installed}
+                  </span>
+                {:else}
+                  <span class="text-sm text-amber-400">
+                    {$translations.settings.others.keyboardBackend.notInstalled}
+                  </span>
+                  <Button
+                    type="button"
+                    disabled={installingBackend !== null}
+                    loading={installingBackend === "interception"}
+                    on:click={() => void installKeyboardDriver("interception")}
+                  >
+                    {$translations.settings.others.keyboardBackend.installDriver}
+                  </Button>
+                {/if}
+              </div>
+              <p class="text-sm text-neutral-400">
+                {$translations.settings.others.keyboardBackend.restartNote}
+              </p>
+            {:else if $config.others.keyboardBackend === "virtualhid"}
+              <div class="flex flex-wrap items-center gap-3">
+                {#if $app.keyboardBackendStatus?.virtualHIDDriverInstalled}
+                  <span class="text-sm text-green-400">
+                    {$translations.settings.others.keyboardBackend.installed}
+                  </span>
+                {:else}
+                  <span class="text-sm text-amber-400">
+                    {$translations.settings.others.keyboardBackend.notInstalled}
+                  </span>
+                  <Button
+                    type="button"
+                    disabled={installingBackend !== null}
+                    loading={installingBackend === "virtualhid"}
+                    on:click={() => void installKeyboardDriver("virtualhid")}
+                  >
+                    {$translations.settings.others.keyboardBackend.installDriver}
+                  </Button>
+                {/if}
+              </div>
+              <p class="text-sm text-amber-300">
+                {$translations.settings.others.keyboardBackend.virtualHIDLicense}
+              </p>
+            {/if}
 
-          <Select
-            slot="content"
-            bind:value="{$config.others.useInterception}"
-            disabled="{!$app.interceptionDriverInstalled}"
-          >
-            <Option value="{true}">{$translations.states.enable}</Option>
-            <Option value="{false}">{$translations.states.disable}</Option>
-          </Select>
+            {#if backendInstallInfo}
+              <p class="text-sm text-neutral-300">{backendInstallInfo}</p>
+            {/if}
+            {#if backendInstallError}
+              <p class="text-sm text-red-400">{backendInstallError}</p>
+            {/if}
+          </div>
         </SubSection>
       </div>
     </Section>
