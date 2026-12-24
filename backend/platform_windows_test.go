@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+	"time"
 	"unicode/utf16"
 )
 
@@ -261,6 +262,25 @@ type recordingInterceptionSender struct {
 func (sender *recordingInterceptionSender) SendKey(code, state uint16) error {
 	sender.strokes = append(sender.strokes, recordedInterceptionStroke{code: code, state: state})
 	return nil
+}
+
+func TestNormalizeInterceptionTypingDelay(t *testing.T) {
+	tests := []struct {
+		name string
+		input time.Duration
+		want time.Duration
+	}{
+		{name: "animation disabled", input: 0, want: interceptionMinimumTypingDelay},
+		{name: "negative delay", input: -time.Millisecond, want: interceptionMinimumTypingDelay},
+		{name: "configured animation delay", input: 50 * time.Millisecond, want: 50 * time.Millisecond},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := normalizeInterceptionTypingDelay(test.input); got != test.want {
+				t.Fatalf("normalizeInterceptionTypingDelay(%s) = %s, want %s", test.input, got, test.want)
+			}
+		})
+	}
 }
 
 func TestSendInterceptionStrokesKeepsShiftHeldForSpacedText(t *testing.T) {

@@ -859,6 +859,15 @@ func writeWAV(path string, samples []float32, rate int) error {
 	return err
 }
 
+const interceptionMinimumTypingDelay = 10 * time.Millisecond
+
+func normalizeInterceptionTypingDelay(delay time.Duration) time.Duration {
+	if delay <= 0 {
+		return interceptionMinimumTypingDelay
+	}
+	return delay
+}
+
 func (p *windowsPlatform) TypeText(text string, delay time.Duration) error {
 	if text == "" {
 		return nil
@@ -872,11 +881,15 @@ func (p *windowsPlatform) TypeText(text string, delay time.Duration) error {
 		if !p.interceptionActive || p.interceptionBackend == nil {
 			return fmt.Errorf("Interception is selected but its driver is unavailable; install the driver and restart Windows if requested")
 		}
+		// Unlike SendInput, Interception forwards individual physical key
+		// strokes. Keep a minimum key hold and inter-character gap when
+		// animation is disabled so target applications don't drop rapid input.
+		strokeDelay := normalizeInterceptionTypingDelay(delay)
 		runes := []rune(text)
 		for i := 0; i < len(runes); {
 			strokes, mapErr := interceptionStrokesForRune(runes[i])
 			if mapErr == nil {
-				if err := sendInterceptionStrokes(p.interceptionBackend, strokes, delay, delay); err != nil {
+				if err := sendInterceptionStrokes(p.interceptionBackend, strokes, strokeDelay, strokeDelay); err != nil {
 					return err
 				}
 				i++
