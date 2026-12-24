@@ -124,7 +124,7 @@ func ensureSherpaAssets(dataDir, language string, progress speechAssetProgress) 
 			progress("Downloading " + voice + " offline speech voice")
 		}
 		archive := filepath.Join(cache, voice+".tar.bz2")
-		url := "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/" + voice + ".tar.bz2"
+		url := "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-" + voice + ".tar.bz2"
 		if err := downloadSpeechAsset(url, archive, "", progress); err != nil {
 			return "", "", "", "", fmt.Errorf("download %s voice: %w", voice, err)
 		}
