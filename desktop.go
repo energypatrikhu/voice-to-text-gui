@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"mime"
+	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -581,17 +583,87 @@ func (s *DesktopService) selectAudioFile() error {
 	return nil
 }
 
+func (s *DesktopService) ServeCustomAudio(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+
+	requested := r.URL.Query().Get("path")
+	if requested == "" {
+		http.Error(w, "missing audio path", http.StatusBadRequest)
+		return
+	}
+
+	config := s.configSnapshot()
+	sounds := nestedMap(nestedMap(config, "feedback"), "sounds")
+	file := nestedMap(sounds, "file")
+	configured := stringValue(file["filepath"])
+	if configured == "" || filepath.Clean(requested) != filepath.Clean(configured) {
+		http.NotFound(w, r)
+		return
+	}
+
+	switch strings.ToLower(filepath.Ext(configured)) {
+	case ".mp3", ".m4a", ".ogg", ".opus", ".flac", ".aac", ".wav", ".wma":
+	default:
+		http.Error(w, "unsupported audio file type", http.StatusUnsupportedMediaType)
+		return
+	}
+
+	opened, err := os.Open(configured)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	defer opened.Close()
+
+	info, err := opened.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Size() > 100*1024*1024 {
+		http.Error(w, "invalid audio file", http.StatusBadRequest)
+		return
+	}
+
+	if contentType := mime.TypeByExtension(strings.ToLower(filepath.Ext(configured))); contentType != "" {
+		w.Header().Set("Content-Type", contentType)
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	http.ServeContent(w, r, filepath.Base(configured), info.ModTime(), opened)
+}
+
+func (s *DesktopService) playActivationSound() {
+	config := s.configSnapshot()
+	sounds := nestedMap(nestedMap(config, "feedback"), "sounds")
+	if !boolValue(sounds["enabled"]) {
+		return
+	}
+
+	volume := numberValue(sounds["volume"], 0.1)
+	src := "/audio/activation-deactivation.mp3"
+	if stringValue(sounds["mode"]) == "custom" {
+		file := nestedMap(sounds, "file")
+		src = stringValue(file["filepath"])
+		if src == "" {
+			return
+		}
+	}
+	s.emitElectron("playAudio", map[string]any{"src": src, "volume": volume})
+}
+
 func (s *DesktopService) playTest() {
 	config := s.configSnapshot()
 	feedback := nestedMap(config, "feedback")
 	sounds := nestedMap(feedback, "sounds")
 	file := nestedMap(sounds, "file")
-	path := stringValue(file["filepath"])
 	volume := numberValue(sounds["volume"], 0.1)
-	if path == "" {
-		return
+	src := "/audio/activation-deactivation.mp3"
+	if stringValue(sounds["mode"]) == "custom" {
+		src = stringValue(file["filepath"])
+		if src == "" {
+			return
+		}
 	}
-	s.emitElectron("playAudio", map[string]any{"src": path, "volume": volume})
+	s.emitElectron("playAudio", map[string]any{"src": src, "volume": volume})
 }
 
 func (s *DesktopService) handleTextInput(input string) {
