@@ -3,6 +3,7 @@ package main
 import (
 	"embed"
 	"log"
+	"net/http"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -13,6 +14,15 @@ var assets embed.FS
 func main() {
 	desktop := NewDesktopService()
 
+	staticAssets := application.AssetFileServerFS(assets)
+	assetHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/__local_audio" {
+			desktop.ServeCustomAudio(w, r)
+			return
+		}
+		staticAssets.ServeHTTP(w, r)
+	})
+
 	app := application.New(application.Options{
 		Name:        "Voice To Text",
 		Description: "System-wide Hungarian and English speech-to-text",
@@ -20,7 +30,7 @@ func main() {
 			application.NewService(desktop),
 		},
 		Assets: application.AssetOptions{
-			Handler: application.AssetFileServerFS(assets),
+			Handler: assetHandler,
 		},
 	})
 

@@ -429,6 +429,7 @@ func (p *windowsPlatform) startRecording(prefix string) {
 	p.mu.Unlock()
 
 	p.service.log("Speech recognition started", "Info", false)
+	p.service.playActivationSound()
 	go p.captureLoop(stream)
 }
 
@@ -477,6 +478,7 @@ func (p *windowsPlatform) stopRecording(cancel bool) {
 
 	_ = stream.Stop()
 	_ = stream.Close()
+	p.service.playActivationSound()
 
 	if cancel {
 		p.service.log("Speech recording cancelled", "Info", false)

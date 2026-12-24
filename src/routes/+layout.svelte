@@ -78,7 +78,11 @@
 
       case "playAudio": {
         if (data.src && data.volume !== undefined) {
-          window.audioPlayback.src = data.src;
+          const source = String(data.src);
+          window.audioPlayback.src =
+            source.startsWith("/") || /^(https?:|data:|blob:)/i.test(source)
+              ? source
+              : `/__local_audio?path=${encodeURIComponent(source)}`;
           window.audioPlayback.volume = data.volume;
           void window.audioPlayback.play().catch(console.error);
         }
