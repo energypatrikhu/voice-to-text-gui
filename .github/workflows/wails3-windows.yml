@@ -11,13 +11,9 @@ on:
       - "**/*.go"
       - "go.mod"
       - "go.sum"
-      - "package.json"
-      - "bun.lock"
-      - "src/**"
-      - "static/**"
+      - "frontend/**"
+      - "backend/**"
       - "build/**"
-      - "svelte.config.js"
-      - "vite.config.ts"
       - "Taskfile.yml"
       - ".github/workflows/wails3-windows.yml"
   workflow_dispatch:
@@ -51,13 +47,13 @@ jobs:
         run: go mod tidy
 
       - name: Install frontend dependencies
-        run: bun install
+        run: bun install --cwd frontend
 
       - name: Upload regenerated Bun lockfile
         uses: actions/upload-artifact@v4
         with:
           name: wails3-bun-lockfile
-          path: bun.lock
+          path: frontend/bun.lock
           if-no-files-found: error
           retention-days: 1
 
@@ -67,7 +63,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add bun.lock
+          git add frontend/bun.lock
           git diff --cached --quiet
           if ($LASTEXITCODE -eq 0) {
             Write-Host "Bun lockfile is already current."
@@ -77,10 +73,10 @@ jobs:
           }
 
       - name: Build static frontend
-        run: bun run build:frontend
+        run: bun run --cwd frontend build:frontend
 
       - name: Check Svelte and TypeScript
-        run: bun run check
+        run: bun run --cwd frontend check
 
       - name: Test Go packages
         run: go test ./...
@@ -93,12 +89,12 @@ jobs:
 
       - name: Generate Windows application resources
         run: |
-          wails3 generate syso -arch amd64 -icon build/windows/icon.ico -manifest build/windows/wails.exe.manifest -out wails_windows_amd64.syso
+          wails3 generate syso -arch amd64 -icon build/windows/icon.ico -manifest build/windows/wails.exe.manifest -out backend/wails_windows_amd64.syso
 
       - name: Build Wails application
         run: |
           New-Item -ItemType Directory -Force bin | Out-Null
-          go build -tags production -trimpath -buildvcs=false -ldflags="-w -s -H windowsgui" -o bin/voice-to-text.exe .
+          go build -tags production -trimpath -buildvcs=false -ldflags="-w -s -H windowsgui" -o bin/voice-to-text.exe ./backend
 
       - name: Upload Windows build
         uses: actions/upload-artifact@v4

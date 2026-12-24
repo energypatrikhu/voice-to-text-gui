@@ -13,18 +13,18 @@ dev_mode:
   log_level: info
   debounce: 1000
   ignore:
-    dir: [.git, node_modules, frontend, bin, local]
+    dir: [".git", "frontend/node_modules", "frontend/.svelte-kit", "backend/frontend/dist", "bin", "local"]
     file: [.DS_Store, .gitignore]
     watched_extension: ["*.go"]
     git_ignore: true
   executes:
-    - cmd: bun install
+    - cmd: bun --cwd frontend install
       type: once
-    - cmd: bun run dev:frontend
+    - cmd: bun --cwd frontend run dev:frontend
       type: background
     - cmd: go mod tidy
       type: blocking
-    - cmd: bun run build:frontend
+    - cmd: bun --cwd frontend run build:frontend
       type: blocking
-    - cmd: go run .
+    - cmd: go run ./backend
       type: primary

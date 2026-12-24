@@ -21,3 +21,4 @@ pnpm-lock.yaml
 vite.config.ts.*
 
 resources/app
+*.syso

@@ -8,24 +8,30 @@ tasks:
 
   frontend:
     desc: Build the static Svelte frontend
+    dir: frontend
     cmds:
       - bun run build:frontend
 
+  check:
+    desc: Run Svelte and TypeScript checks
+    dir: frontend
+    cmds:
+      - bun run check
+
   icons:
     desc: Generate the Windows application icon
-    dir: build
     sources:
-      - appicon.png
+      - build/appicon.png
     generates:
-      - windows/icon.ico
+      - build/windows/icon.ico
     cmds:
-      - wails3 generate icons -input appicon.png -windowsfilename windows/icon.ico
+      - wails3 generate icons -input build/appicon.png -windowsfilename build/windows/icon.ico
 
   build:
     desc: Build the Windows amd64 Wails application
     deps: [frontend, icons]
     cmds:
-      - wails3 generate syso -arch amd64 -icon build/windows/icon.ico -manifest build/windows/wails.exe.manifest -out wails_windows_amd64.syso
+      - wails3 generate syso -arch amd64 -icon build/windows/icon.ico -manifest build/windows/wails.exe.manifest -out backend/wails_windows_amd64.syso
       - cmd: mkdir bin 2>NUL
         platforms: [windows]
-      - go build -tags production -trimpath -buildvcs=false -ldflags="-w -s -H windowsgui" -o bin/voice-to-text.exe .
+      - go build -tags production -trimpath -buildvcs=false -ldflags="-w -s -H windowsgui" -o bin/voice-to-text.exe ./backend

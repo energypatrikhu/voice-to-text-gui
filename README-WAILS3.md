@@ -2,6 +2,15 @@
 
 A native Windows desktop application built with Wails 3, Go, and Svelte 5.
 
+## Project layout
+
+- `backend/` — Wails entry point, Go service, Windows input/audio integration, speech asset provisioning, tests, and embedded runtime resources.
+- `frontend/` — SvelteKit application, components, routes, stores, static assets, and Bun/Vite tooling.
+- `build/` — Wails configuration, application icon, and Windows manifest.
+- `go.mod` / `go.sum` — Go module definition at the repository root.
+
+The frontend build is emitted to `backend/frontend/dist`, where the Wails entry point embeds it. Bundled native resources and translations live in `backend/resources`.
+
 ## Requirements
 
 - Windows 10/11 x64
@@ -14,34 +23,52 @@ A native Windows desktop application built with Wails 3, Go, and Svelte 5.
 
 ## Development
 
+From the repository root:
+
 ```powershell
 go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
-bun install
+bun --cwd frontend install
 wails3 dev -config ./build/config.yml -port 9245
 ```
 
+The Wails development configuration starts the frontend from `frontend/`, builds its static assets into `backend/frontend/dist`, and runs the Go application from `backend/`.
+
 ## Build
 
+From the repository root:
+
 ```powershell
-bun install
-bun run build:frontend
+bun --cwd frontend install
+bun --cwd frontend run build:frontend
 wails3 generate icons -input build/appicon.png -windowsfilename build/windows/icon.ico
-wails3 generate syso -arch amd64 -icon build/windows/icon.ico -manifest build/windows/wails.exe.manifest -out wails_windows_amd64.syso
+wails3 generate syso -arch amd64 -icon build/windows/icon.ico -manifest build/windows/wails.exe.manifest -out backend/wails_windows_amd64.syso
 New-Item -ItemType Directory -Force bin | Out-Null
-go build -tags production -trimpath -buildvcs=false -ldflags="-w -s -H windowsgui" -o bin/voice-to-text.exe .
+go build -tags production -trimpath -buildvcs=false -ldflags="-w -s -H windowsgui" -o bin/voice-to-text.exe ./backend
 ```
 
 Or run `task build` on Windows.
 
+Frontend checks:
+
+```powershell
+bun --cwd frontend run check
+```
+
+Go tests:
+
+```powershell
+go test ./...
+```
+
 ## Interception keyboard output
 
-The x64 `interception.dll` runtime is embedded directly in `voice-to-text.exe`. No separate DLL needs to be copied or distributed. When the Interception backend is enabled, the application extracts its embedded copy to `%APPDATA%\\voice-to-text\\runtime\\interception.dll` because the native Interception library requires a filesystem path. The extracted file is managed automatically.
+The x64 `interception.dll` runtime is embedded directly in `voice-to-text.exe`. No separate DLL needs to be copied or distributed. When the Interception backend is enabled, the application extracts its embedded copy to `%APPDATA%\voice-to-text\runtime\interception.dll` because the native Interception library requires a filesystem path. The extracted file is managed automatically.
 
-The Interception driver itself is a separate Windows kernel driver and must already be installed in Windows; bundling the user-mode DLL does not install or replace that driver. The settings page enables the Interception option only when `keyboard.sys` and `mouse.sys` are present in `%SystemRoot%\\System32\\drivers`. Otherwise the application uses the built-in `SendInput` backend.
+The Interception driver itself is a separate Windows kernel driver and must already be installed in Windows; bundling the user-mode DLL does not install or replace that driver. The settings page enables the Interception option only when `keyboard.sys` and `mouse.sys` are present in `%SystemRoot%\System32\drivers`. Otherwise the application uses the built-in `SendInput` backend.
 
 ## Speech engines and models
 
-Speech recognition and synthesis are provisioned automatically. On first launch, the application downloads the selected recognition engine/model and selected speech voice into '%APPDATA%\voice-to-text\speech\'. The user does not need to install Whisper, Sherpa-ONNX, or model files manually.
+Speech recognition and synthesis are provisioned automatically. On first launch, the application downloads the selected recognition engine/model and selected speech voice into `%APPDATA%\voice-to-text\speech\`. The user does not need to install Whisper, Sherpa-ONNX, or model files manually.
 
 - **Recognition:** whisper.cpp CPU runtime plus the selected language model. Hungarian uses [Pusmogo HU 001](https://huggingface.co/vatsonai/pusmogo-hu-001); English uses Whisper large-v3-turbo Q5_0.
 - **Speech synthesis:** Sherpa-ONNX v1.13.8 offline TTS runtime plus the selected Piper voice. Hungarian uses Berta medium; English uses LibriTTS-R medium.
@@ -51,7 +78,17 @@ Speech recognition and synthesis are provisioned automatically. On first launch,
 - An internet connection is required for initial provisioning and when switching to a language whose assets are not yet cached. Speech processing itself runs locally and does not send recordings to a cloud service.
 
 Optional environment-variable overrides are available for advanced/development setups:
-'VOICE_TO_TEXT_WHISPER_BIN', 'VOICE_TO_TEXT_WHISPER_MODEL_HU', 'VOICE_TO_TEXT_WHISPER_MODEL_EN', 'VOICE_TO_TEXT_TTS_BIN', 'VOICE_TO_TEXT_TTS_MODEL_HU', 'VOICE_TO_TEXT_TTS_MODEL_EN', 'VOICE_TO_TEXT_TTS_TOKENS_HU', 'VOICE_TO_TEXT_TTS_TOKENS_EN', 'VOICE_TO_TEXT_TTS_DATA_HU', and 'VOICE_TO_TEXT_TTS_DATA_EN'.
+
+- `VOICE_TO_TEXT_WHISPER_BIN`
+- `VOICE_TO_TEXT_WHISPER_MODEL_HU`
+- `VOICE_TO_TEXT_WHISPER_MODEL_EN`
+- `VOICE_TO_TEXT_TTS_BIN`
+- `VOICE_TO_TEXT_TTS_MODEL_HU`
+- `VOICE_TO_TEXT_TTS_MODEL_EN`
+- `VOICE_TO_TEXT_TTS_TOKENS_HU`
+- `VOICE_TO_TEXT_TTS_TOKENS_EN`
+- `VOICE_TO_TEXT_TTS_DATA_HU`
+- `VOICE_TO_TEXT_TTS_DATA_EN`
 
 ## Current scope
 
@@ -67,4 +104,4 @@ Optional environment-variable overrides are available for advanced/development s
 - Activation/deactivation sounds, including user-selected audio.
 - Windows CI for frontend validation, Go tests, and executable packaging.
 
-Streaming/partial recognition, updater integration, interception-driver integration, release packaging, and end-to-end testing against real microphones and target applications remain to be completed.
+Streaming/partial recognition, updater integration, release packaging, and end-to-end testing against real microphones and target applications remain to be completed.
