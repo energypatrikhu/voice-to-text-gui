@@ -19,7 +19,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: wails3-windows-${{ github.ref }}
@@ -43,35 +43,12 @@ jobs:
         with:
           bun-version: latest
 
-      - name: Install Go dependencies
-        run: go mod tidy
+      - name: Download Go dependencies
+        run: go mod download
 
       - name: Install frontend dependencies
-        run: bun install
+        run: bun install --frozen-lockfile
         working-directory: frontend
-
-      - name: Upload regenerated Bun lockfile
-        uses: actions/upload-artifact@v4
-        with:
-          name: wails3-bun-lockfile
-          path: frontend/bun.lock
-          if-no-files-found: error
-          retention-days: 1
-
-      - name: Commit regenerated Wails-only lockfile
-        if: github.event_name == 'push' && github.ref == 'refs/heads/wails3-port'
-        shell: pwsh
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add frontend/bun.lock
-          git diff --cached --quiet
-          if ($LASTEXITCODE -eq 0) {
-            Write-Host "Bun lockfile is already current."
-          } else {
-            git commit -m "chore: refresh Wails-only Bun lockfile [skip ci]"
-            git push origin "HEAD:${{ github.ref_name }}"
-          }
 
       - name: Build static frontend
         run: bun run build:frontend

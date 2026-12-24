@@ -350,24 +350,6 @@ func (p *windowsPlatform) releaseASREngine() {
 	}
 }
 
-func (p *windowsPlatform) transcribeWithSherpa(samples []float32) (string, error) {
-	p.asrMu.Lock()
-	engine := p.asrEngine
-	p.asrMu.Unlock()
-	if engine == nil {
-		if err := p.ensureASREngine(); err != nil {
-			return "", err
-		}
-		p.asrMu.Lock()
-		engine = p.asrEngine
-		p.asrMu.Unlock()
-	}
-	if engine == nil {
-		return "", fmt.Errorf("Sherpa-ONNX recognizer is not initialized")
-	}
-	return engine.Transcribe(samples)
-}
-
 func (p *windowsPlatform) prepareSpeechAssets(announceStartup bool) {
 	p.speechRefreshMu.Lock()
 	defer p.speechRefreshMu.Unlock()
