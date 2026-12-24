@@ -25,6 +25,7 @@ func main() {
 	})
 
 	desktop.SetApplication(app)
+	app.OnShutdown(desktop.Close)
 
 	app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:     "Voice To Text",

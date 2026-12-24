@@ -1,0 +1,70 @@
+name: Wails 3 Windows
+
+on:
+  push:
+    branches:
+      - wails3-port
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "**/*.go"
+      - "go.mod"
+      - "go.sum"
+      - "package.json"
+      - "bun.lock"
+      - "src/**"
+      - "build/**"
+      - "svelte.config.js"
+      - "vite.config.ts"
+      - "Taskfile.yml"
+      - ".github/workflows/wails3-windows.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-build:
+    runs-on: windows-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          check-latest: true
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install Go dependencies
+        run: go mod tidy
+
+      - name: Install frontend dependencies
+        run: bun install
+
+      - name: Build static frontend
+        run: bun run build:frontend
+
+      - name: Test Go packages
+        run: go test ./...
+
+      - name: Install Wails 3 CLI
+        run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+
+      - name: Build Wails application
+        run: wails3 build -config ./build/config.yml -platform windows/amd64
+
+      - name: Upload Windows build
+        uses: actions/upload-artifact@v4
+        with:
+          name: voice-to-text-wails3-windows-amd64
+          path: |
+            bin/**/*.exe
+            build/bin/**/*.exe
+          if-no-files-found: warn

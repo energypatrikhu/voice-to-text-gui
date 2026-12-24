@@ -71,6 +71,12 @@ func (s *DesktopService) SetApplication(app *application.App) {
 	s.mu.Unlock()
 }
 
+func (s *DesktopService) Close() {
+	if s.platform != nil {
+		s.platform.Close()
+	}
+}
+
 func localeStartupDate() string {
 	loc, err := time.LoadLocation("Europe/Budapest")
 	if err != nil {
