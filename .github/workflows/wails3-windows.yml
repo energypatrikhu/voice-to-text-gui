@@ -34,6 +34,21 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v4
 
+      - name: Validate Windows PowerShell 5.1 syntax
+        shell: powershell
+        run: |
+          $tokens = $null
+          $parseErrors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile(
+            (Resolve-Path "./scripts/prepare-native-runtime.ps1").Path,
+            [ref] $tokens,
+            [ref] $parseErrors
+          ) | Out-Null
+          if ($parseErrors.Count -gt 0) {
+            $parseErrors | Format-List * | Out-String | Write-Error
+            exit 1
+          }
+
       - name: Set up MSVC
         uses: ilammy/msvc-dev-cmd@v1
 
