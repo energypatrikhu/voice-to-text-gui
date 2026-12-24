@@ -3,6 +3,7 @@ version: "3"
 tasks:
   dev:
     desc: Start the Wails 3 application
+    deps: [parakeet-worker]
     cmds:
       - wails3 dev -config ./build/config.yml -port 9245
 
@@ -33,9 +34,16 @@ tasks:
     cmds:
       - wails3 generate icons -input build/appicon.png -windowsfilename build/windows/icon.ico
 
+  parakeet-worker:
+    desc: Publish the self-contained Parakeet inference worker
+    cmds:
+      - git submodule update --init --recursive
+      - dotnet publish backend/parakeet-worker/Parakeet.Worker.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o backend/resources/native/windows/amd64/parakeet-worker
+      - powershell -NoProfile -Command "Compress-Archive -Path 'backend/resources/native/windows/amd64/parakeet-worker/*' -DestinationPath 'backend/resources/native/windows/amd64/parakeet-worker.zip' -Force"
+
   build:
     desc: Build the Windows amd64 Wails application
-    deps: [frontend, icons]
+    deps: [frontend, icons, parakeet-worker]
     cmds:
       - wails3 generate syso -arch amd64 -icon build/windows/icon.ico -manifest build/windows/wails.exe.manifest -out backend/wails_windows_amd64.syso
       - cmd: mkdir bin 2>NUL

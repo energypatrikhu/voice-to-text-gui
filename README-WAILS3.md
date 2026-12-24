@@ -50,7 +50,7 @@ New-Item -ItemType Directory -Force bin | Out-Null
 go build -tags production -trimpath -buildvcs=false -ldflags="-w -s -H windowsgui" -o bin/voice-to-text.exe ./backend
 ```
 
-Or run `task install` once, followed by `task build` on Windows.
+Or run `task install` once, followed by `task build` on Windows. The build task initializes the Parakeet submodule and publishes its self-contained worker automatically.
 
 Frontend checks:
 
