@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 	"unicode/utf16"
 )
 
@@ -148,6 +149,23 @@ func TestMatchShortcutUsesOriginalKeyNames(t *testing.T) {
 	})
 	if matched {
 		t.Fatal("shortcut matching should preserve the original key-name casing")
+	}
+}
+
+func TestShortcutCaptureResetsActivationMatch(t *testing.T) {
+	service := &DesktopService{config: defaultConfig()}
+	platform := &windowsPlatform{
+		service: service,
+		pressed: make(map[string]bool),
+		shortcutCapture: true,
+		shortcutCaptureKeys: make(map[string]bool),
+	}
+	wasMatched := true
+	var timer *time.Timer
+
+	platform.handleInput("a", true, &wasMatched, &timer)
+	if wasMatched {
+		t.Fatal("shortcut capture left the previous activation match set")
 	}
 }
 

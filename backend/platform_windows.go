@@ -193,6 +193,12 @@ func (p *windowsPlatform) Close() {
 	if inputLoopDone != nil {
 		<-inputLoopDone
 	}
+	p.mu.Lock()
+	clear(p.pressed)
+	p.shortcutCaptureKeys = nil
+	p.shortcutCapture = false
+	p.lastActiveKeys = ""
+	p.mu.Unlock()
 	p.stopRecording(true)
 	if err := p.SetKeyboardBackend("winapi"); err != nil {
 		p.service.log("Keyboard backend shutdown failed: "+err.Error(), "Warning", false)
@@ -387,6 +393,7 @@ func (p *windowsPlatform) handleInput(key string, down bool, wasMatched *bool, t
 	p.logActiveKeys(config, pressed)
 
 	if capturingShortcut {
+		*wasMatched = false
 		if len(capturedKeys) > 0 {
 			sort.Strings(capturedKeys)
 			p.service.emit("shortcut:captured", capturedKeys)
