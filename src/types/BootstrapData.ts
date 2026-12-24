@@ -11,4 +11,5 @@ export interface BootstrapData {
   startupDate: string;
   mode: "development" | "production";
   interceptionDriverInstalled: boolean;
+  interceptionActive: boolean;
 }

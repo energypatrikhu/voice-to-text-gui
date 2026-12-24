@@ -84,6 +84,7 @@
         startupDate: data.startupDate,
         mode: data.mode,
         interceptionDriverInstalled: data.interceptionDriverInstalled,
+        interceptionActive: data.interceptionActive,
         ready: true,
       };
       ready = true;
