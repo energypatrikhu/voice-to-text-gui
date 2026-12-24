@@ -232,7 +232,38 @@ func (e *sherpaASREngine) Transcribe(samples []float32) (string, error) {
 	if err := appendCurrentResult(); err != nil {
 		return "", err
 	}
-	return strings.TrimSpace(strings.Join(segments, " ")), nil
+	return mergeSherpaChunks(segments), nil
+}
+
+// mergeSherpaChunks removes repeated words at adjacent decoded segment
+// boundaries. Streaming endpoint results can contain a short repeated tail.
+func mergeSherpaChunks(chunks []string) string {
+	var words []string
+	for _, chunk := range chunks {
+		next := strings.Fields(chunk)
+		if len(next) == 0 {
+			continue
+		}
+		overlap := 0
+		limit := min(12, min(len(words), len(next)))
+		for n := limit; n > 0; n-- {
+			match := true
+			for i := 0; i < n; i++ {
+				left := strings.Trim(strings.ToLower(words[len(words)-n+i]), ".,!?;:\\"'()[]{}")
+				right := strings.Trim(strings.ToLower(next[i]), ".,!?;:\\"'()[]{}")
+				if left != right {
+					match = false
+					break
+				}
+			}
+			if match {
+				overlap = n
+				break
+			}
+		}
+		words = append(words, next[overlap:]...)
+	}
+	return strings.Join(words, " ")
 }
 
 func cStringLength(pointer uintptr) int {
