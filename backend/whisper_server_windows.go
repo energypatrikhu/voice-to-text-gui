@@ -33,7 +33,16 @@ func whisperServerThreadCount() int {
 }
 
 func (p *windowsPlatform) ensureWhisperServer(language string) error {
+	explicitServer := os.Getenv("VOICE_TO_TEXT_WHISPER_SERVER")
+	if explicitServer == "" {
+		explicitServer = os.Getenv("VOICE_TO_TEXT_WHISPER_BIN")
+	}
 	runtimeSpec := preferredWhisperRuntime()
+	if explicitServer != "" {
+		// A caller-supplied server does not benefit from downloading the bundled
+		// CUDA executable and its dependencies.
+		runtimeSpec = whisperBLASRuntime
+	}
 	server, model, err := ensureWhisperAssetsWithRuntime(p.service.dataDir, language, func(message string) {
 		p.service.log("Speech assets: "+message, "Info", false)
 	}, runtimeSpec)
@@ -41,10 +50,6 @@ func (p *windowsPlatform) ensureWhisperServer(language string) error {
 		return fmt.Errorf("speech recognition assets unavailable: %w", err)
 	}
 
-	explicitServer := os.Getenv("VOICE_TO_TEXT_WHISPER_SERVER")
-	if explicitServer == "" {
-		explicitServer = os.Getenv("VOICE_TO_TEXT_WHISPER_BIN")
-	}
 	if explicitServer != "" {
 		server = explicitServer
 	}
@@ -69,6 +74,13 @@ func (p *windowsPlatform) ensureWhisperServer(language string) error {
 	}, whisperBLASRuntime)
 	if err != nil {
 		return fmt.Errorf("CUDA failed and CPU fallback could not be prepared: %w", err)
+	}
+	if strings.HasPrefix(strings.ToLower(language), "en") {
+		if override := os.Getenv("VOICE_TO_TEXT_WHISPER_MODEL_EN"); override != "" {
+			cpuModel = override
+		}
+	} else if override := os.Getenv("VOICE_TO_TEXT_WHISPER_MODEL_HU"); override != "" {
+		cpuModel = override
 	}
 	return p.startWhisperServer(cpuServer, cpuModel, language)
 }
