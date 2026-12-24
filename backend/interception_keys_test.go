@@ -11,6 +11,18 @@ type recordingInterceptionStrokeSender struct {
 	batches [][]interceptionKeyboardStroke
 }
 
+type failingInterceptionStrokeSender struct {
+	calls      int
+	failOnCall map[int]error
+	batches    [][]interceptionKeyboardStroke
+}
+
+func (sender *failingInterceptionStrokeSender) SendStrokes(strokes []interceptionKeyboardStroke) error {
+	sender.calls++
+	sender.batches = append(sender.batches, append([]interceptionKeyboardStroke(nil), strokes...))
+	return sender.failOnCall[sender.calls]
+}
+
 func (sender *recordingInterceptionStrokeSender) SendStrokes(strokes []interceptionKeyboardStroke) error {
 	sender.calls++
 	sender.batches = append(sender.batches, append([]interceptionKeyboardStroke(nil), strokes...))
@@ -190,4 +202,48 @@ func TestInterceptionTextSendsSeparatePressAndReleasePhases(t *testing.T) {
 func TestInterceptionUnsupportedRune(t *testing.T) {
 	if _, err := interceptionStrokesForRune('😀'); err == nil { t.Fatal("expected unmapped rune to return an error") }
 	if _, err := interceptionStrokesForKey("not-a-key"); err == nil { t.Fatal("expected unsupported key to return an error") }
+}
+
+func TestInterceptionTextAttemptsModifierReleaseWhenKeyDownFails(t *testing.T) {
+	strokes, err := interceptionStrokesForRune('A')
+	if err != nil {
+		t.Fatal(err)
+	}
+	phaseLength := len(strokes) / 2
+	sender := &failingInterceptionStrokeSender{
+		failOnCall: map[int]error{1: fmt.Errorf("simulated key-down failure")},
+	}
+
+	err = sendInterceptionText(sender, "A", 0)
+	if err == nil {
+		t.Fatal("expected key-down failure")
+	}
+	if sender.calls != 2 {
+		t.Fatalf("native send calls = %d, want failed key-down plus release attempt", sender.calls)
+	}
+	if !reflect.DeepEqual(sender.batches[1], strokes[phaseLength:]) {
+		t.Fatalf("release attempt = %#v, want %#v", sender.batches[1], strokes[phaseLength:])
+	}
+}
+
+func TestInterceptionTextRetriesReleaseWhenKeyUpFails(t *testing.T) {
+	strokes, err := interceptionStrokesForRune('@')
+	if err != nil {
+		t.Fatal(err)
+	}
+	phaseLength := len(strokes) / 2
+	sender := &failingInterceptionStrokeSender{
+		failOnCall: map[int]error{2: fmt.Errorf("simulated key-up failure")},
+	}
+
+	err = sendInterceptionText(sender, "@", 0)
+	if err == nil {
+		t.Fatal("expected key-up failure")
+	}
+	if sender.calls != 3 {
+		t.Fatalf("native send calls = %d, want down, failed up, and release retry", sender.calls)
+	}
+	if !reflect.DeepEqual(sender.batches[2], strokes[phaseLength:]) {
+		t.Fatalf("release retry = %#v, want %#v", sender.batches[2], strokes[phaseLength:])
+	}
 }

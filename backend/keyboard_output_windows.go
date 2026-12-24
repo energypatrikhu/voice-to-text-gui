@@ -56,12 +56,11 @@ func (p *windowsPlatform) TypeText(text string, delay time.Duration) error {
 }
 
 func (p *windowsPlatform) typeTextInterception(text string, delay time.Duration) error {
-	// Keep each character in its own native send operation. The upstream
-	// node-hardware implementation also sends key transitions sequentially
-	// and waits 1 ms after a character when no typing delay is configured.
-	// Large zero-delay batches can outrun foreground applications, which may
-	// miss key-up transitions and leave Shift/AltGr (or its synthetic Ctrl)
-	// logically pressed.
+	// Send each character as separate key-down and key-up phases. The
+	// upstream node-hardware implementation does the same and uses a short
+	// synchronization pause when no typing delay is configured. Large batches
+	// can outrun foreground applications, which may miss key-up transitions
+	// and leave Shift/AltGr (or its synthetic Ctrl) logically pressed.
 	return sendInterceptionText(p.interceptionBackend, text, delay)
 }
 
