@@ -1,6 +1,8 @@
 package main
 
 import (
+	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -166,5 +168,44 @@ func TestRecursiveMacroExpansionStopsAtDepthLimit(t *testing.T) {
 	}
 	if got == "" {
 		t.Fatal("recursive macro expansion should retain its non-recursive text")
+	}
+}
+
+func TestServeCustomAudioOnlyServesConfiguredFile(t *testing.T) {
+	root := t.TempDir()
+	audioPath := filepath.Join(root, "selected.mp3")
+	audioData := []byte("not-a-real-mp3-but-sufficient-for-http-serving")
+	if err := os.WriteFile(audioPath, audioData, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	config := defaultConfig()
+	feedback := nestedMap(config, "feedback")
+	sounds := nestedMap(feedback, "sounds")
+	file := nestedMap(sounds, "file")
+	file["filepath"] = audioPath
+	sounds["file"] = file
+	sounds["mode"] = "custom"
+	feedback["sounds"] = sounds
+	config["feedback"] = feedback
+
+	service := &DesktopService{config: config}
+	request := httptest.NewRequest("GET", "/__local_audio?path="+url.QueryEscape(audioPath), nil)
+	response := httptest.NewRecorder()
+	service.ServeCustomAudio(response, request)
+
+	if response.Code != 200 {
+		t.Fatalf("custom audio status = %d, want 200: %s", response.Code, response.Body.String())
+	}
+	if response.Body.String() != string(audioData) {
+		t.Fatalf("custom audio body = %q, want %q", response.Body.String(), audioData)
+	}
+
+	unconfigured := filepath.Join(root, "other.mp3")
+	request = httptest.NewRequest("GET", "/__local_audio?path="+url.QueryEscape(unconfigured), nil)
+	response = httptest.NewRecorder()
+	service.ServeCustomAudio(response, request)
+	if response.Code != 404 {
+		t.Fatalf("unconfigured custom audio status = %d, want 404", response.Code)
 	}
 }
