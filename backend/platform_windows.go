@@ -835,50 +835,57 @@ func (p *windowsPlatform) TypeText(text string, delay time.Duration) error {
 	p.outputMu.Lock()
 	defer p.outputMu.Unlock()
 
-	if p.virtualHIDEnabled {
+	switch p.keyboardBackend {
+	case "virtualhid":
 		if p.virtualHIDBackend == nil {
-			return fmt.Errorf("Virtual HID output is enabled, but the libvirtualhid keyboard is unavailable; install the official driver package and activate its machine license")
+			return fmt.Errorf("Virtual HID is selected but its keyboard is unavailable; install the driver and activate a valid machine license")
 		}
 		return sendVirtualHIDText(p.virtualHIDBackend, text, delay)
-	}
-	if !p.interceptionActive {
-		return sendUnicodeText(text, delay)
-	}
 
-	runes := []rune(text)
-	for i := 0; i < len(runes); {
-		strokes, mapErr := interceptionStrokesForRune(runes[i])
-		if mapErr == nil {
-			if err := sendInterceptionStrokes(p.interceptionBackend, strokes, delay, delay); err != nil {
-				return err
-			}
-			i++
-			continue
+	case "interception":
+		if !p.interceptionActive || p.interceptionBackend == nil {
+			return fmt.Errorf("Interception is selected but its driver is unavailable; install the driver and restart Windows if requested")
 		}
+		runes := []rune(text)
+		for i := 0; i < len(runes); {
+			strokes, mapErr := interceptionStrokesForRune(runes[i])
+			if mapErr == nil {
+				if err := sendInterceptionStrokes(p.interceptionBackend, strokes, delay, delay); err != nil {
+					return err
+				}
+				i++
+				continue
+			}
 
-		// Use Unicode SendInput for characters not covered by the original
-		// node-hardware Hungarian scan-code map.
-		start := i
-		for i < len(runes) {
-			if _, err := interceptionStrokesForRune(runes[i]); err == nil {
-				break
+			// The original Interception keyboard map does not cover every
+			// Unicode character. Use WinAPI only for those unmapped runs.
+			start := i
+			for i < len(runes) {
+				if _, err := interceptionStrokesForRune(runes[i]); err == nil {
+					break
+				}
+				i++
 			}
-			i++
-		}
-		segment := string(runes[start:i])
-		if err := sendUnicodeText(segment, delay); err != nil {
-			return errors.Join(
-				fmt.Errorf("Interception cannot represent %q using the node-hardware Hungarian key map: %w", segment, mapErr),
-				fmt.Errorf("Windows Unicode SendInput failed: %w", err),
+			segment := string(runes[start:i])
+			if err := sendUnicodeText(segment, delay); err != nil {
+				return errors.Join(
+					fmt.Errorf("Interception cannot represent %q using the Hungarian key map: %w", segment, mapErr),
+					fmt.Errorf("Windows Unicode SendInput failed: %w", err),
+				)
+			}
+			p.service.log(
+				fmt.Sprintf("Used Unicode SendInput for %d character(s) not covered by the Interception key map", i-start),
+				"Info",
+				false,
 			)
 		}
-		p.service.log(
-			fmt.Sprintf("Used Unicode SendInput for %d character(s) not covered by the node-hardware Hungarian key map", i-start),
-			"Info",
-			false,
-		)
+		return nil
+
+	case "winapi":
+		return sendUnicodeText(text, delay)
+	default:
+		return fmt.Errorf("unknown keyboard backend %q", p.keyboardBackend)
 	}
-	return nil
 }
 
 // unicodeKeyboardInputs builds the same UTF-16 key-down/key-up pairs as the
@@ -992,9 +999,10 @@ func (p *windowsPlatform) SendKey(key string) error {
 	p.outputMu.Lock()
 	defer p.outputMu.Unlock()
 
-	if p.virtualHIDEnabled {
+	switch p.keyboardBackend {
+	case "virtualhid":
 		if p.virtualHIDBackend == nil {
-			return fmt.Errorf("Virtual HID output is enabled, but the libvirtualhid keyboard is unavailable; install the official driver package and activate its machine license")
+			return fmt.Errorf("Virtual HID is selected but its keyboard is unavailable; install the driver and activate a valid machine license")
 		}
 		var (
 			strokes []uint16
@@ -1009,9 +1017,11 @@ func (p *windowsPlatform) SendKey(key string) error {
 			return err
 		}
 		return sendVirtualHIDStrokes(p.virtualHIDBackend, strokes, 50*time.Millisecond, 50*time.Millisecond)
-	}
 
-	if p.interceptionActive {
+	case "interception":
+		if !p.interceptionActive || p.interceptionBackend == nil {
+			return fmt.Errorf("Interception is selected but its driver is unavailable; install the driver and restart Windows if requested")
+		}
 		var (
 			strokes []uint16
 			err error
@@ -1025,8 +1035,12 @@ func (p *windowsPlatform) SendKey(key string) error {
 			return err
 		}
 		return sendInterceptionStrokes(p.interceptionBackend, strokes, 50*time.Millisecond, 50*time.Millisecond)
+
+	case "winapi":
+		return p.sendInputKey(key)
+	default:
+		return fmt.Errorf("unknown keyboard backend %q", p.keyboardBackend)
 	}
-	return p.sendInputKey(key)
 }
 
 func (p *windowsPlatform) sendInputKey(key string) error {
