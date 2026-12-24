@@ -14,7 +14,8 @@ import (
 
 const (
 	whisperModelName          = "ggml-hu-whisper-large-v3-turbo-finetuned-q5_0.bin"
-	whisperModelURL           = "https://huggingface.co/sarpba/whisper-hu-large-v3-turbo-finetuned-GGML/resolve/main/" + whisperModelName
+	whisperModelRevision      = "329967f"
+	whisperModelURL           = "https://huggingface.co/sarpba/whisper-hu-large-v3-turbo-finetuned-GGML/resolve/" + whisperModelRevision + "/" + whisperModelName
 	whisperModelSHA256Prefix  = "c7aa76beaa6bc503"
 	whisperModelSize    int64 = 574041195
 )

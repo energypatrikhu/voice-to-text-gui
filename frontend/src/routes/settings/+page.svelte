@@ -15,31 +15,13 @@
   import macros from "$stores/macros";
   import translations from "$stores/translations";
   import { callDesktop, invokeDesktop } from "$libs/backend";
-  import type { KeyboardBackendStatus, NativeRuntimeUpdateStatus } from "$types/App";
+  import type { KeyboardBackendStatus } from "$types/App";
 
   type KeyboardBackend = "winapi" | "interception";
 
   let installingBackend: "interception" | null = null;
   let selectingBackend: KeyboardBackend | null = null;
   let backendInstallError = "";
-  let checkingRuntimeUpdates = false;
-  let runtimeUpdateCheckError = "";
-
-  async function checkNativeRuntimeUpdates() {
-    if (checkingRuntimeUpdates) return;
-
-    checkingRuntimeUpdates = true;
-    runtimeUpdateCheckError = "";
-    try {
-      $app.nativeRuntimeUpdates = await callDesktop<NativeRuntimeUpdateStatus>(
-        "CheckNativeRuntimeUpdates",
-      );
-    } catch (error) {
-      runtimeUpdateCheckError = error instanceof Error ? error.message : String(error);
-    } finally {
-      checkingRuntimeUpdates = false;
-    }
-  }
 
   async function selectKeyboardBackend(backend: KeyboardBackend) {
     if (selectingBackend !== null || installingBackend !== null) return;
@@ -129,12 +111,11 @@
       <a href="#output">04 · {$translations.settings.output.this.name}</a>
       <a href="#feedback">05 · {$translations.settings.feedback.this.name}</a>
       <a href="#recognition">06 · {$translations.settings.speechRecognition.this.name}</a>
-      <a href="#runtime">07 · {$config.feedback.language === "hu" ? "Natív futtatókörnyezetek" : "Native runtimes"}</a>
-      <a href="#replacers">08 · {$translations.settings.replacers.this.name}</a>
-      <a href="#windows">09 · {$translations.settings.windowAllowList.this.name}</a>
-      <a href="#commands">10 · {$translations.settings.commands.this.name}</a>
-      <a href="#macros">11 · {$translations.settings.macros.this.name}</a>
-      <a href="#others">12 · {$translations.settings.others.this.name}</a>
+      <a href="#replacers">07 · {$translations.settings.replacers.this.name}</a>
+      <a href="#windows">08 · {$translations.settings.windowAllowList.this.name}</a>
+      <a href="#commands">09 · {$translations.settings.commands.this.name}</a>
+      <a href="#macros">10 · {$translations.settings.macros.this.name}</a>
+      <a href="#others">11 · {$translations.settings.others.this.name}</a>
     </nav>
       <div class="settings-content">
     <Section id="updates">
@@ -649,93 +630,6 @@
       </div>
     </Section>
 
-    <Section id="runtime">
-      <span slot="title">{ $config.feedback.language === "hu" ? "Natív futtatókörnyezetek" : "Native runtimes" }</span>
-      <span slot="description">
-        {$config.feedback.language === "hu"
-          ? "A futtatókörnyezetek rögzített verziókkal vannak beépítve. Az alkalmazás csak jelzi az újabb kiadásokat; automatikusan nem tölt le és nem cserél le semmit."
-          : "Runtime versions are pinned into the application. New upstream releases are reported, but nothing is downloaded or replaced automatically."}
-      </span>
-
-      <div slot="content">
-        <SubSection>
-          <span slot="title">{ $config.feedback.language === "hu" ? "Verzióállapot" : "Version status" }</span>
-          <div slot="content" class="runtime-update-content">
-            {#if $app.nativeRuntimeUpdates}
-              <div class="runtime-update-row">
-                <strong>Whisper.cpp</strong>
-                <span>{$app.nativeRuntimeUpdates.whisper.installedVersion || "—"}</span>
-                {#if $app.nativeRuntimeUpdates.whisper.latestVersion}
-                  <span>
-                    { $config.feedback.language === "hu" ? "Legújabb stabil:" : "Latest stable:" }
-                    {$app.nativeRuntimeUpdates.whisper.latestVersion}
-                  </span>
-                {/if}
-                {#if $app.nativeRuntimeUpdates.whisper.updateAvailable}
-                  <span class="backend-driver-missing">{ $config.feedback.language === "hu" ? "Frissítés elérhető" : "Update available" }</span>
-                  {#if $app.nativeRuntimeUpdates.whisper.releaseUrl}
-                    <a href={$app.nativeRuntimeUpdates.whisper.releaseUrl} target="_blank" rel="noreferrer">{ $config.feedback.language === "hu" ? "Kiadás megnyitása" : "View release" }</a>
-                  {/if}
-                {/if}
-                {#if $app.nativeRuntimeUpdates.whisper.error}
-                  <span class="backend-error">{$app.nativeRuntimeUpdates.whisper.error}</span>
-                {/if}
-              </div>
-
-              <div class="runtime-update-row">
-                <strong>Interception</strong>
-                <span>{$app.nativeRuntimeUpdates.interception.installedVersion || "—"}</span>
-                {#if $app.nativeRuntimeUpdates.interception.latestVersion}
-                  <span>
-                    { $config.feedback.language === "hu" ? "Legújabb stabil:" : "Latest stable:" }
-                    {$app.nativeRuntimeUpdates.interception.latestVersion}
-                  </span>
-                {/if}
-                {#if $app.nativeRuntimeUpdates.interception.updateAvailable}
-                  <span class="backend-driver-missing">{ $config.feedback.language === "hu" ? "Frissítés elérhető" : "Update available" }</span>
-                  {#if $app.nativeRuntimeUpdates.interception.releaseUrl}
-                    <a href={$app.nativeRuntimeUpdates.interception.releaseUrl} target="_blank" rel="noreferrer">{ $config.feedback.language === "hu" ? "Kiadás megnyitása" : "View release" }</a>
-                  {/if}
-                {/if}
-                {#if $app.nativeRuntimeUpdates.interception.error}
-                  <span class="backend-error">{$app.nativeRuntimeUpdates.interception.error}</span>
-                {/if}
-              </div>
-
-              {#if $app.nativeRuntimeUpdates.checking}
-                <p class="backend-state pending">{ $config.feedback.language === "hu" ? "Frissítések ellenőrzése..." : "Checking for updates..." }</p>
-              {:else if $app.nativeRuntimeUpdates.updateAvailable}
-                <p class="backend-driver-missing">{ $config.feedback.language === "hu" ? "Újabb natív futtatókörnyezet érhető el." : "A newer native runtime is available." }</p>
-              {:else if $app.nativeRuntimeUpdates.error}
-                <p class="backend-error">{$app.nativeRuntimeUpdates.error}</p>
-              {:else}
-                <p class="backend-state ready">{ $config.feedback.language === "hu" ? "A rögzített verziók naprakészek." : "Pinned runtime versions are up to date." }</p>
-              {/if}
-              {#if $app.nativeRuntimeUpdates.checkedAt}
-                <p class="backend-restart-note">
-                  { $config.feedback.language === "hu" ? "Utoljára ellenőrizve:" : "Last checked:" }
-                  {new Date($app.nativeRuntimeUpdates.checkedAt).toLocaleString()}
-                </p>
-              {/if}
-            {:else}
-              <p class="backend-state pending">{ $config.feedback.language === "hu" ? "Frissítések ellenőrzése..." : "Checking for updates..." }</p>
-            {/if}
-
-            {#if runtimeUpdateCheckError}
-              <p class="backend-error">{runtimeUpdateCheckError}</p>
-            {/if}
-            <Button
-              type="button"
-              disabled={checkingRuntimeUpdates || $app.nativeRuntimeUpdates?.checking === true}
-              loading={checkingRuntimeUpdates || $app.nativeRuntimeUpdates?.checking === true}
-              on:click={() => void checkNativeRuntimeUpdates()}
-            >
-              { $config.feedback.language === "hu" ? "Frissítések ellenőrzése" : "Check for updates" }
-            </Button>
-          </div>
-        </SubSection>
-      </div>
-    </Section>
 
     <Section id="replacers">
       <span slot="title">{$translations.settings.replacers.this.name}</span>

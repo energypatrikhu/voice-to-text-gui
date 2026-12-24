@@ -25,7 +25,16 @@ const (
 	sherpaRuntimeURL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8/sherpa-onnx-v1.13.8-win-x64-shared-MT-Release.tar.bz2"
 	sherpaRuntimeSHA = "6dffdc715a4465b989446a6105265d2cb345e7101591a17d35534b6758f6e8df"
 
+	// These model assets are pinned to the audited tts-models release tag.
+	// SHA-256 digests are taken from the GitHub release asset metadata.
+	sherpaModelsRelease = "tts-models"
+	sherpaModelsCommit  = "38ad05bdf8163e31275288d4e9945508d34cbf25"
 )
+
+var piperVoiceArchiveSHA256 = map[string]string{
+	"hu_HU-berta-medium":    "a00ba073fa7f8e1b2be58f881b24892e2dca16c3c5979ee4ea4bc6ccdd89dbc0",
+	"en_US-libritts_r-medium": "10dc268f3e371696d721486123e2705a9fc1faa113491979fde4d88dba1f1b1c",
+}
 
 type speechAssetProgress func(message string)
 
@@ -115,14 +124,26 @@ func ensureSherpaAssets(dataDir, language string, progress speechAssetProgress) 
 	model := filepath.Join(voiceDir, voice+".onnx")
 	tokens := filepath.Join(voiceDir, "tokens.txt")
 	data := filepath.Join(voiceDir, "espeak-ng-data")
-	if !completePiperVoice(model, tokens, data) {
+	expectedVoiceSHA, ok := piperVoiceArchiveSHA256[voice]
+	if !ok {
+		return "", "", "", "", fmt.Errorf("no pinned SHA-256 is configured for Piper voice %s", voice)
+	}
+	voicePinPath := filepath.Join(voiceDir, ".asset-sha256")
+	voicePinData, voicePinErr := os.ReadFile(voicePinPath)
+	voiceReady := voicePinErr == nil &&
+		strings.EqualFold(strings.TrimSpace(string(voicePinData)), expectedVoiceSHA) &&
+		completePiperVoice(model, tokens, data)
+	if !voiceReady {
 		if progress != nil {
-			progress("Downloading " + voice + " offline speech voice")
+			progress("Downloading pinned " + voice + " offline speech voice")
 		}
 		archive := filepath.Join(cache, voice+".tar.bz2")
-		url := "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-" + voice + ".tar.bz2"
-		if err := downloadSpeechAsset(url, archive, "", progress); err != nil {
-			return "", "", "", "", fmt.Errorf("download %s voice: %w", voice, err)
+		url := "https://github.com/k2-fsa/sherpa-onnx/releases/download/" + sherpaModelsRelease + "/vits-piper-" + voice + ".tar.bz2"
+		if err := downloadSpeechAsset(url, archive, expectedVoiceSHA, progress); err != nil {
+			return "", "", "", "", fmt.Errorf("download pinned %s voice: %w", voice, err)
+		}
+		if err := os.RemoveAll(voiceDir); err != nil {
+			return "", "", "", "", fmt.Errorf("replace previous %s voice: %w", voice, err)
 		}
 		if err := extractTarBz2(archive, voiceDir); err != nil {
 			return "", "", "", "", fmt.Errorf("extract %s voice: %w", voice, err)
@@ -130,6 +151,9 @@ func ensureSherpaAssets(dataDir, language string, progress speechAssetProgress) 
 		_ = os.Remove(archive)
 		if !completePiperVoice(model, tokens, data) {
 			return "", "", "", "", fmt.Errorf("the downloaded %s voice is incomplete", voice)
+		}
+		if err := os.WriteFile(voicePinPath, []byte(expectedVoiceSHA+"\n"), 0o600); err != nil {
+			return "", "", "", "", fmt.Errorf("record pinned %s voice checksum: %w", voice, err)
 		}
 	}
 	return capiDLL, model, tokens, data, nil
