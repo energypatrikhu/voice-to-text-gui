@@ -47,6 +47,12 @@ Or pass exact versions directly to the script:
 
 The special `latest` selector is deliberately rejected. The preparation script prints whether a newer stable release exists. The app itself performs no runtime update checks; updating a runtime requires deliberately changing its pin and rebuilding.
 
+To refresh the vendored Interception C API and the matching driver-installer pin from the latest published stable upstream release, run:
+
+    task update-interception
+
+This maintenance task resolves the release tag to its exact Git commit, downloads `library/interception.c` and `library/interception.h` from that commit, checks the required API symbols, downloads and validates the matching installer archive, and updates the version, SHA-256 pin, and source revision notice. It does not run as part of ordinary builds: review and commit the resulting changes before building. If upstream does not publish an archive checksum, the task computes a SHA-256 from the HTTPS-downloaded archive and warns that this is a first-use pin; subsequent builds verify against the committed digest. An exact release can also be selected with `-Version vX.Y.Z` by invoking the script directly.
+
 The pinned Interception v1.0.1 and Whisper v1.9.6 archives use direct GitHub release URLs and locally pinned SHA-256 digests, so ordinary builds do not need the GitHub REST API to resolve those assets. The Interception v1.0.1 release does not publish a checksum alongside its archive; its independently recorded SHA-256 is pinned in the preparation script. The Whisper v1.9.6 digest is pinned from the upstream release asset metadata. For custom runtime versions, the script resolves GitHub release metadata and uses its asset digest or `SHA256SUMS.txt`; set `$env:GH_TOKEN` or `$env:GITHUB_TOKEN` to authenticate those API requests. If a custom Interception release has no upstream checksum, supply its verified archive digest using `$env:INTERCEPTION_SHA256` or `-InterceptionSha256`; the script fails closed instead of downloading an unverified archive.
 
 Sherpa-ONNX TTS remains pinned to v1.13.8 because newer 2.x releases changed the Piper VITS espeak-ng data_dir path used by the current voice integration.

@@ -40,6 +40,11 @@ tasks:
     cmds:
       - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/prepare-native-runtime.ps1
 
+  update-interception:
+    desc: Update vendored Interception C sources and pinned driver installer from the latest stable upstream release
+    cmds:
+      - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/update-interception.ps1
+
   build:
     desc: Build the Windows amd64 Wails application with prebuilt Whisper and Sherpa-ONNX speech engines
     deps: [frontend, icons, native-runtime]

@@ -36,7 +36,7 @@ jobs:
       - name: Validate Windows PowerShell 5.1 syntax
         shell: powershell
         run: |
-          foreach ($script in @("./scripts/prepare-native-runtime.ps1", "./scripts/with-cgo.ps1")) {
+          foreach ($script in @("./scripts/prepare-native-runtime.ps1", "./scripts/update-interception.ps1", "./scripts/with-cgo.ps1")) {
             $tokens = $null
             $parseErrors = $null
             [System.Management.Automation.Language.Parser]::ParseFile(
