@@ -213,7 +213,7 @@ try {
     $notice = [System.IO.File]::ReadAllText($noticePath)
     # Remove an older release line first so rerunning this task never duplicates it.
     $notice = [regex]::Replace($notice, '(?m)^Pinned release: .*\r?\n', '')
-    $revisionPattern = '(?m)^Pinned revision: [0-9a-fA-F]{40}
+    $revisionPattern = '(?m)^Pinned revision: [0-9a-fA-F]{40}$'
     if ([regex]::Matches($notice, $revisionPattern).Count -ne 1) {
         throw "Could not uniquely locate the pinned Interception source revision in Interception-NOTICE.txt."
     }
