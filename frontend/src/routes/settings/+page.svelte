@@ -35,6 +35,16 @@
     backendInstallInfo = "";
   }
 
+  async function openVirtualHIDControl() {
+    backendInstallError = "";
+    try {
+      await callDesktop<void>("OpenVirtualHIDControl");
+    } catch (error) {
+      backendInstallError =
+        error instanceof Error ? error.message : String(error);
+    }
+  }
+
   async function installKeyboardDriver(backend: "interception" | "virtualhid") {
     if (installingBackend !== null) return;
 
@@ -857,6 +867,13 @@
                   <span class="text-sm text-green-400">
                     {$translations.settings.others.keyboardBackend.installed}
                   </span>
+                  <Button
+                    type="button"
+                    disabled={installingBackend !== null}
+                    on:click={() => void openVirtualHIDControl()}
+                  >
+                    {$translations.settings.others.keyboardBackend.openControl}
+                  </Button>
                 {:else}
                   <span class="text-sm text-amber-400">
                     {$translations.settings.others.keyboardBackend.notInstalled}
