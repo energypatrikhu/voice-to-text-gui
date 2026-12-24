@@ -57,7 +57,15 @@ function Ensure-InterceptionDLL {
         if (Test-Path -LiteralPath $extractPath) {
             Remove-Item -LiteralPath $extractPath -Recurse -Force
         }
-        Expand-Archive -LiteralPath $downloadPath -DestinationPath $extractPath -Force
+        if (Test-Path -LiteralPath $extractPath) {
+            Remove-Item -LiteralPath $extractPath -Recurse -Force
+        }
+        New-Item -ItemType Directory -Force -Path $extractPath | Out-Null
+
+        # Use the two-argument .NET Framework overload supported by both
+        # Windows PowerShell 5.1 and PowerShell 7.
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        [System.IO.Compression.ZipFile]::ExtractToDirectory($downloadPath, $extractPath)
 
         $dllCandidates = @(
             Get-ChildItem -LiteralPath $extractPath -Filter "interception.dll" -File -Recurse |
