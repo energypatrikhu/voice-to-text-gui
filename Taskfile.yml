@@ -42,6 +42,7 @@ tasks:
 
   update-interception:
     desc: Update vendored Interception C sources and pinned driver installer from the latest stable upstream release
+    deps: [native-runtime]
     cmds:
       - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/update-interception.ps1
 
