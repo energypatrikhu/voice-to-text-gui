@@ -38,7 +38,7 @@ func (p *windowsPlatform) ensureWhisperServer(language string) error {
 		explicitServer = strings.TrimSpace(os.Getenv("VOICE_TO_TEXT_WHISPER_BIN"))
 	}
 	if explicitServer != "" {
-		server, model, err := ensureWhisperAssetsWithRuntime(p.service.dataDir, language, func(message string) {
+		_, model, err := ensureWhisperAssetsWithRuntime(p.service.dataDir, language, func(message string) {
 			p.service.log("Speech assets: "+message, "Info", false)
 		}, whisperBLASRuntime)
 		if err != nil {
