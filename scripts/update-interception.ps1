@@ -143,7 +143,7 @@ try {
     $commit = Resolve-ReleaseCommit $tag
     Write-Host "Updating vendored Interception source from oblitum/Interception@$tag ($commit)."
 
-    $cPath = Join-Path $tempRoot "interception.c"
+    $cPath = Join-Path $tempRoot "interception_windows.c"
     $hPath = Join-Path $tempRoot "interception.h"
     $commitUrl = "https://raw.githubusercontent.com/oblitum/Interception/$commit/library"
     Invoke-WebRequest -Uri "$commitUrl/interception.c" -OutFile $cPath -UseBasicParsing -TimeoutSec 60
@@ -153,7 +153,7 @@ try {
     $hText = [System.IO.File]::ReadAllText($hPath)
     foreach ($symbol in @("interception_create_context", "interception_get_hardware_id", "interception_send", "interception_destroy_context")) {
         if (-not $cText.Contains($symbol)) {
-            throw "Upstream interception.c is missing required API implementation '$symbol'."
+            throw "Upstream Interception C source is missing required API implementation '$symbol'."
         }
     }
     foreach ($symbol in @("INTERCEPTION_STATIC", "InterceptionKeyStroke", "interception_create_context", "interception_send")) {
@@ -162,7 +162,7 @@ try {
         }
     }
     if ($cText -notmatch '(?m)^\s*#include\s+"interception\.h"') {
-        throw "Upstream interception.c does not include interception.h as expected."
+        throw "Upstream Interception C source does not include interception.h as expected."
     }
 
     $asset = Get-ReleaseAsset $release "Interception.zip"
