@@ -23,6 +23,9 @@ const (
 	sherpaRuntimeSHA = "6dffdc715a4465b989446a6105265d2cb345e7101591a17d35534b6758f6e8df"
 )
 
+// speechAssetProgress reports user-visible speech asset provisioning progress.
+type speechAssetProgress func(message string)
+
 var speechProvisionMu sync.Mutex
 
 func ensureSherpaAssets(dataDir, language string, progress speechAssetProgress) (string, string, string, string, error) {
