@@ -12,9 +12,8 @@ import (
 func TestSherpaASRDecodeMethodOffsetMatchesV204ABI(t *testing.T) {
 	// Sherpa-ONNX v2.0.4 adds two fields to OfflineModelConfig. This moves
 	// OfflineRecognizerConfig.decoding_method to byte 544 on Windows x64.
-	const decodingMethodOffset uintptr = 544
-	if decodingMethodOffset != 544 {
-		t.Fatalf("v2.0.4 decoding_method offset = %d, want 544", decodingMethodOffset)
+	if sherpaASRDecodingMethodOffset != 544 {
+		t.Fatalf("v2.0.4 decoding_method offset = %d, want 544", sherpaASRDecodingMethodOffset)
 	}
 }
 
