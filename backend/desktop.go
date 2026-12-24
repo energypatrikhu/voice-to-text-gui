@@ -195,6 +195,9 @@ func (s *DesktopService) loadState() {
 		}
 		s.config = mergeDefaults(defaultConfig(), savedConfig)
 	}
+	output := nestedMap(s.config, "output")
+	output["textMode"] = normalizeTextInputMode(output["textMode"])
+	s.config["output"] = output
 	others := nestedMap(s.config, "others")
 	others["keyboardBackend"] = normalizeKeyboardBackend(others["keyboardBackend"])
 	delete(others, "useVirtualHID")
@@ -645,6 +648,9 @@ func (s *DesktopService) updateConfig(value any) error {
 	oldSpeechEnabled := boolValue(nestedMap(nestedMap(s.config, "feedback"), "speech")["enabled"])
 	oldKeyboardBackend := normalizeKeyboardBackend(nestedMap(s.config, "others")["keyboardBackend"])
 	s.config = mergeDefaults(defaultConfig(), next)
+	output := nestedMap(s.config, "output")
+	output["textMode"] = normalizeTextInputMode(output["textMode"])
+	s.config["output"] = output
 	newLanguage := languageFromConfig(s.config)
 	newRecognitionLanguage := stringValue(nestedMap(s.config, "speechRecognition")["language"])
 	newSpeechEnabled := boolValue(nestedMap(nestedMap(s.config, "feedback"), "speech")["enabled"])
