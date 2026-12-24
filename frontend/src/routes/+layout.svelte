@@ -2,6 +2,7 @@
   import { Events } from "@wailsio/runtime";
   import { onMount } from "svelte";
   import Loading from "$components/Loading.svelte";
+  import Console from "$components/Console.svelte";
   import app from "$stores/app";
   import config from "$stores/config";
   import macros from "$stores/macros";
@@ -15,6 +16,8 @@
   import "../app.css";
 
   let ready = false;
+  let initializing = true;
+  let initializationError = "";
 
   onMount(() => {
     window.audioPlayback = new Audio();
@@ -78,6 +81,9 @@
   });
 
   async function initialize() {
+    initializing = true;
+    initializationError = "";
+
     try {
       const data = await callDesktop<BootstrapData>("Initialize");
       $config = data.config;
@@ -93,7 +99,16 @@
       };
       ready = true;
     } catch (error) {
+      initializationError = error instanceof Error ? error.message : String(error);
+      updateConsoleStore({
+        severity: "Error",
+        type: "Normal",
+        lang: "txt",
+        textArray: ["Startup failed: " + initializationError],
+      });
       console.error("Could not initialize the desktop backend:", error);
+    } finally {
+      initializing = false;
     }
   }
 </script>
@@ -101,7 +116,45 @@
 {#if ready}
   <slot />
 {:else}
-  <div class="absolute flex justify-center items-center h-full w-full">
-    <Loading />
-  </div>
+  <main class="startup-screen">
+    <header class="startup-header">
+      <div class="startup-brand">
+        <span class="brand-icon" aria-hidden="true">V</span>
+        <strong>Voice to Text</strong>
+      </div>
+      <span class="startup-not-ready" class:failed={!initializing}>
+        <span class="startup-status-dot"></span>
+        {initializing ? "Loading · Not ready" : "Not ready"}
+      </span>
+    </header>
+
+    <section class="startup-state">
+      {#if initializing}
+        <Loading class="startup-spinner" />
+      {:else}
+        <span class="startup-error-icon" aria-hidden="true">!</span>
+      {/if}
+      <div class="startup-state-copy">
+        <h1>{initializing ? "Preparing the speech engine" : "Initialization failed"}</h1>
+        <p>
+          {initializing
+            ? "Loading and warming up the offline speech recognition and speech output components. The app will open when everything is ready."
+            : "The app is not ready. Review the startup log and retry initialization."}
+        </p>
+        {#if !initializing}
+          <button class="startup-retry" type="button" on:click={() => void initialize()}>
+            Retry initialization
+          </button>
+        {/if}
+      </div>
+    </section>
+
+    <section class="startup-console-panel" aria-label="Startup console">
+      <div class="startup-console-heading">
+        <h2>Console</h2>
+        <span>{initializing ? "INITIALIZING" : "STARTUP LOG"}</span>
+      </div>
+      <Console />
+    </section>
+  </main>
 {/if}

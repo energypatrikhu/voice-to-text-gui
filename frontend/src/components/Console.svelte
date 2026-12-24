@@ -9,7 +9,7 @@
   import config from "$stores/config";
 
   let consoleWrapper: HTMLDivElement;
-  $: isHungarian = $config.feedback.language === "hu";
+  $: isHungarian = $config.feedback?.language === "hu";
 
   onMount(() => {
     let scrollQueued = false;
