@@ -342,7 +342,7 @@ func (p *windowsPlatform) inputLoop(ctx context.Context, events *windowsInputEve
 				}
 				switch event.kind {
 				case windowsInputKeyboard:
-					key := keyName(event.keyboard.VKCode, event.keyboard.ScanCode)
+					key := keyName(event.keyboard.VKCode, event.keyboard.ScanCode, event.keyboard.Flags)
 					switch event.keyboard.Message {
 					case wmKeyDown, wmSysKeyDown:
 						p.handleInput(key, true, &wasMatched, &autoReleaseTimer)
@@ -471,7 +471,7 @@ func collectShortcutCaptureKeys(captured, pressed map[string]bool, key string, d
 	// Ignore primary mouse buttons used to operate the recorder dialog.
 	// Keep the two side buttons recordable for mouse4/mouse5 shortcuts.
 	if down && (!strings.HasPrefix(key, "mouse") || key == "mouse4" || key == "mouse5") {
-		captured[key] = true
+		captured[normalizeShortcutKey(key)] = true
 	}
 	if len(pressed) != 0 || len(captured) == 0 {
 		return nil
@@ -499,8 +499,14 @@ func (p *windowsPlatform) SetShortcutRecording(enabled bool) {
 }
 
 func (p *windowsPlatform) logMatchedShortcut(pressed map[string]bool) {
-	keys := make([]string, 0, len(pressed))
-	for key := range pressed {
+	unique := make(map[string]bool, len(pressed))
+	for key, down := range pressed {
+		if down {
+			unique[normalizeShortcutKey(key)] = true
+		}
+	}
+	keys := make([]string, 0, len(unique))
+	for key := range unique {
 		keys = append(keys, key)
 	}
 	sort.Strings(keys)
@@ -586,8 +592,14 @@ func (p *windowsPlatform) logActiveKeys(config map[string]any, pressed map[strin
 		return
 	}
 
-	var keys []string
-	for key := range pressed {
+	unique := make(map[string]bool, len(pressed))
+	for key, down := range pressed {
+		if down {
+			unique[normalizeShortcutKey(key)] = true
+		}
+	}
+	keys := make([]string, 0, len(unique))
+	for key := range unique {
 		keys = append(keys, key)
 	}
 	sort.Strings(keys)
@@ -625,7 +637,29 @@ func (p *windowsPlatform) allowedWindow(config map[string]any) bool {
 	return false
 }
 
+func normalizeShortcutKey(key string) string {
+	switch key {
+	case "lctrl", "rctrl":
+		return "ctrl"
+	case "lshift", "rshift":
+		return "shift"
+	case "lalt", "ralt":
+		return "alt"
+	case "lwin", "rwin":
+		return "win"
+	default:
+		return key
+	}
+}
+
 func matchShortcut(input map[string]any, pressed map[string]bool) (bool, string) {
+	normalizedPressed := make(map[string]bool, len(pressed))
+	for key, down := range pressed {
+		if down {
+			normalizedPressed[normalizeShortcutKey(key)] = true
+		}
+	}
+
 	shortcuts, _ := input["keyboardShortcuts"].([]any)
 	for _, item := range shortcuts {
 		entry := asMap(item)
@@ -636,7 +670,7 @@ func matchShortcut(input map[string]any, pressed map[string]bool) (bool, string)
 
 		match := true
 		for _, key := range keys {
-			if !pressed[fmt.Sprint(key)] {
+			if !normalizedPressed[normalizeShortcutKey(fmt.Sprint(key))] {
 				match = false
 				break
 			}
@@ -1017,16 +1051,39 @@ func (p *windowsPlatform) ActiveWindowName() string {
 	return windows.UTF16ToString(buf)
 }
 
-func keyName(vk uint32, scanCode uint32) string {
+func keyName(vk uint32, scanCode uint32, flags uint32) string {
 	switch uint32(vk) {
-	case vkControl, vkLControl, vkRControl:
-		return "ctrl"
-	case vkShift, vkLShift, vkRShift:
-		return "shift"
-	case vkMenu, vkLMenu, vkRMenu:
-		return "alt"
-	case vkLWin, vkRWin:
-		return "win"
+	case vkControl:
+		if flags&keyboardHookExtended != 0 {
+			return "rctrl"
+		}
+		return "lctrl"
+	case vkLControl:
+		return "lctrl"
+	case vkRControl:
+		return "rctrl"
+	case vkShift:
+		if scanCode == 0x36 {
+			return "rshift"
+		}
+		return "lshift"
+	case vkLShift:
+		return "lshift"
+	case vkRShift:
+		return "rshift"
+	case vkMenu:
+		if flags&keyboardHookExtended != 0 {
+			return "ralt"
+		}
+		return "lalt"
+	case vkLMenu:
+		return "lalt"
+	case vkRMenu:
+		return "ralt"
+	case vkLWin:
+		return "lwin"
+	case vkRWin:
+		return "rwin"
 	case vkReturn:
 		return "enter"
 	case vkEscape:
@@ -1101,14 +1158,12 @@ func keyName(vk uint32, scanCode uint32) string {
 		return fmt.Sprintf("f%d", uint32(vk-0x7C)+13)
 	}
 
-	// The original shortcut list includes the Hungarian accented letters.
 	// Resolve OEM keys using the active foreground window's keyboard layout.
 	if translated := translatedKeyName(vk, scanCode); translated != "" {
 		return translated
 	}
 	return fmt.Sprintf("unknown[%d]", vk)
 }
-
 func translatedKeyName(vk uint32, scanCode uint32) string {
 	hwnd, _, _ := procGetForegroundWindow.Call()
 	if hwnd == 0 {
