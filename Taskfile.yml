@@ -38,6 +38,7 @@ tasks:
   virtualhid:
     desc: Build the pinned libvirtualhid keyboard bridge for Windows amd64
     sources:
+      - scripts/build-virtualhid.ps1
       - native/virtualhid/CMakeLists.txt
       - native/virtualhid/bridge.cpp
     generates:
