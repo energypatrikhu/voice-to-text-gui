@@ -129,46 +129,28 @@ func (b *virtualHIDKeyboardBackend) Close() error {
 	return resultErr
 }
 
+// VirtualHIDActive is kept as a compatibility accessor for callers that
+// predate the unified keyboardBackend setting.
 func (p *windowsPlatform) VirtualHIDActive() bool {
 	p.outputMu.Lock()
 	defer p.outputMu.Unlock()
-	return p.virtualHIDEnabled && p.virtualHIDBackend != nil
+	return p.keyboardBackend == "virtualhid" && p.virtualHIDBackend != nil
 }
 
-// SetVirtualHID selects a strict HID-only text output mode. The selection is
-// retained on initialization failure so TypeText cannot silently fall back.
+// SetVirtualHID is a compatibility wrapper around the unified backend
+// selector. Virtual HID is never represented by a separate boolean flag.
 func (p *windowsPlatform) SetVirtualHID(enabled bool) error {
+	if enabled {
+		return p.SetKeyboardBackend("virtualhid")
+	}
+
 	p.outputMu.Lock()
-	defer p.outputMu.Unlock()
-
-	if !enabled {
-		p.virtualHIDEnabled = false
-		if p.virtualHIDBackend == nil {
-			return nil
-		}
-		err := p.virtualHIDBackend.Close()
-		p.virtualHIDBackend = nil
-		return err
-	}
-
-	p.virtualHIDEnabled = true
-	if err := extractVirtualHIDLicenseNotices(p.service.dataDir); err != nil {
-		return err
-	}
-	if p.virtualHIDBackend != nil {
+	selected := p.keyboardBackend
+	p.outputMu.Unlock()
+	if selected != "virtualhid" {
 		return nil
 	}
-
-	dllPath, err := p.findVirtualHIDBridgeDLL()
-	if err != nil {
-		return err
-	}
-	backend, err := newVirtualHIDKeyboardBackend(dllPath)
-	if err != nil {
-		return err
-	}
-	p.virtualHIDBackend = backend
-	return nil
+	return p.SetKeyboardBackend("winapi")
 }
 
 func (p *windowsPlatform) findVirtualHIDBridgeDLL() (string, error) {
