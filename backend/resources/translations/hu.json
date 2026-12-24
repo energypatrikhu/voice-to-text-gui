@@ -514,7 +514,7 @@
       "keyboardBackend": {
         "name": "Billentyűzet-kimeneti háttérprogram",
         "description": "Válaszd ki, hogyan küldje a felismert szöveget az aktív alkalmazásnak.",
-        "winapi": "Windows API",
+        "winapi": "Windows API (SendInput)",
         "interception": "Interception",
         "virtualHID": "Virtuális HID-billentyűzet",
         "installDriver": "Illesztőprogram telepítése",
