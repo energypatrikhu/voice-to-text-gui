@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -25,6 +26,7 @@ import (
 	"github.com/moutend/go-hook/pkg/keyboard"
 	"github.com/moutend/go-hook/pkg/mouse"
 	"github.com/moutend/go-hook/pkg/types"
+	"github.com/rpdg/winput/hid"
 	"golang.org/x/sys/windows"
 )
 
@@ -102,9 +104,11 @@ type winInput struct {
 type windowsPlatform struct {
 	service *DesktopService
 
-	mu               sync.Mutex
-	ttsMu            sync.Mutex
-	cancel           context.CancelFunc
+	mu                sync.Mutex
+	outputMu          sync.Mutex
+	ttsMu             sync.Mutex
+	interceptionActive bool
+	cancel            context.CancelFunc
 	keys             chan types.KeyboardEvent
 	mice             chan types.MouseEvent
 	pressed          map[string]bool
