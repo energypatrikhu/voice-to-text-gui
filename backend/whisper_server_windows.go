@@ -27,23 +27,26 @@ func whisperServerThreadCount() int {
 			return threads
 		}
 	}
-	return max(1, runtime.NumCPU())
+	// whisper.cpp's server default is four threads. Using every logical
+	// processor can oversubscribe memory bandwidth and make short clips slower.
+	return min(4, max(1, runtime.NumCPU()))
 }
 
 func (p *windowsPlatform) ensureWhisperServer(language string) error {
-	server, model, err := ensureWhisperAssets(p.service.dataDir, language, func(message string) {
+	runtimeSpec := preferredWhisperRuntime()
+	server, model, err := ensureWhisperAssetsWithRuntime(p.service.dataDir, language, func(message string) {
 		p.service.log("Speech assets: "+message, "Info", false)
-	})
+	}, runtimeSpec)
 	if err != nil {
 		return fmt.Errorf("speech recognition assets unavailable: %w", err)
 	}
 
-	if override := os.Getenv("VOICE_TO_TEXT_WHISPER_SERVER"); override != "" {
-		server = override
-	} else if override := os.Getenv("VOICE_TO_TEXT_WHISPER_BIN"); override != "" {
-		// Keep the previous override name working, but it must now point to
-		// whisper-server.exe rather than the one-shot whisper-cli.exe.
-		server = override
+	explicitServer := os.Getenv("VOICE_TO_TEXT_WHISPER_SERVER")
+	if explicitServer == "" {
+		explicitServer = os.Getenv("VOICE_TO_TEXT_WHISPER_BIN")
+	}
+	if explicitServer != "" {
+		server = explicitServer
 	}
 	if strings.HasPrefix(strings.ToLower(language), "en") {
 		if override := os.Getenv("VOICE_TO_TEXT_WHISPER_MODEL_EN"); override != "" {
@@ -52,6 +55,25 @@ func (p *windowsPlatform) ensureWhisperServer(language string) error {
 	} else if override := os.Getenv("VOICE_TO_TEXT_WHISPER_MODEL_HU"); override != "" {
 		model = override
 	}
+
+	if err := p.startWhisperServer(server, model, language); err == nil {
+		return nil
+	} else if !runtimeSpec.accelerated || explicitServer != "" {
+		return err
+	} else {
+		p.service.log("NVIDIA CUDA Whisper runtime failed; falling back to OpenBLAS CPU runtime: "+err.Error(), "Warning", false)
+	}
+
+	cpuServer, cpuModel, err := ensureWhisperAssetsWithRuntime(p.service.dataDir, language, func(message string) {
+		p.service.log("Speech assets: "+message, "Info", false)
+	}, whisperBLASRuntime)
+	if err != nil {
+		return fmt.Errorf("CUDA failed and CPU fallback could not be prepared: %w", err)
+	}
+	return p.startWhisperServer(cpuServer, cpuModel, language)
+}
+
+func (p *windowsPlatform) startWhisperServer(server, model, language string) error {
 	if _, err := os.Stat(server); err != nil {
 		return fmt.Errorf("whisper-server.exe missing: %s", server)
 	}
@@ -65,13 +87,14 @@ func (p *windowsPlatform) ensureWhisperServer(language string) error {
 	p.asrMu.Lock()
 	defer p.asrMu.Unlock()
 
-	if p.whisperModel == model && p.whisperCmd != nil {
+	if p.whisperModel == model && p.whisperServer == server && p.whisperCmd != nil {
 		select {
 		case processErr := <-p.whisperDone:
 			p.whisperCmd = nil
 			p.whisperDone = nil
 			p.whisperURL = ""
 			p.whisperModel = ""
+			p.whisperServer = ""
 			if processErr != nil {
 				p.service.log("Whisper server exited: "+processErr.Error(), "Warning", false)
 			}
@@ -105,6 +128,9 @@ func (p *windowsPlatform) ensureWhisperServer(language string) error {
 		"-m", model,
 		"-l", lang,
 		"-t", strconv.Itoa(threads),
+		"-bo", "1",
+		"-bs", "1",
+		"-nf",
 		"--host", "127.0.0.1",
 		"--port", strconv.Itoa(port),
 	}
@@ -124,6 +150,7 @@ func (p *windowsPlatform) ensureWhisperServer(language string) error {
 	p.whisperDone = done
 	p.whisperURL = "http://127.0.0.1:" + strconv.Itoa(port)
 	p.whisperModel = model
+	p.whisperServer = server
 	go func() {
 		done <- command.Wait()
 	}()
@@ -141,6 +168,7 @@ func (p *windowsPlatform) ensureWhisperServer(language string) error {
 			p.whisperDone = nil
 			p.whisperURL = ""
 			p.whisperModel = ""
+			p.whisperServer = ""
 			logTail, _ := os.ReadFile(logPath)
 			if len(logTail) > 4000 {
 				logTail = logTail[len(logTail)-4000:]
@@ -153,7 +181,7 @@ func (p *windowsPlatform) ensureWhisperServer(language string) error {
 		if requestErr == nil {
 			_ = response.Body.Close()
 			if response.StatusCode == http.StatusOK {
-				p.service.log(fmt.Sprintf("Whisper model loaded and server ready (%s, %d CPU threads)", language, threads), "Info", false)
+				p.service.log(fmt.Sprintf("Whisper model loaded and ready (%s, %d CPU threads, %s)", language, threads, filepath.Base(root)), "Info", false)
 				return nil
 			}
 		}
@@ -175,6 +203,7 @@ func (p *windowsPlatform) stopWhisperServerLocked() {
 	p.whisperDone = nil
 	p.whisperURL = ""
 	p.whisperModel = ""
+	p.whisperServer = ""
 	if command == nil || command.Process == nil {
 		return
 	}
@@ -230,7 +259,13 @@ func (p *windowsPlatform) transcribeWithWhisperServer(wavPath, language, prompt 
 	if err := writer.WriteField("temperature", "0"); err != nil {
 		return "", err
 	}
-	if err := writer.WriteField("temperature_inc", "0.2"); err != nil {
+	if err := writer.WriteField("temperature_inc", "0"); err != nil {
+		return "", err
+	}
+	if err := writer.WriteField("best_of", "1"); err != nil {
+		return "", err
+	}
+	if err := writer.WriteField("beam_size", "1"); err != nil {
 		return "", err
 	}
 	if strings.TrimSpace(prompt) != "" {

@@ -14,14 +14,19 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"strconv"
 	"sync"
 	"syscall"
 	"time"
 )
 
 const (
-	whisperRuntimeURL = "https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-x64.zip"
-	whisperRuntimeSHA = "ecca07b277d943e9b9f4712856a144b857271a6b333104e511e1988e80db582b"
+	whisperBLASRuntimeURL = "https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-blas-bin-x64.zip"
+	whisperBLASRuntimeSHA = "98a4691eb23a3a2afe91b0773bea5b2b4bcd5e7432a49e588724e84268711f11"
+	whisperCUDA118RuntimeURL = "https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-win-cuda-11.8.0-x64.zip"
+	whisperCUDA118RuntimeSHA = "0ac127220f4f2f97b93a183327a67d177cdbd8c755f0d5c91b56fda7196eff77"
+	whisperCUDA124RuntimeURL = "https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-win-cuda-12.4.0-x64.zip"
+	whisperCUDA124RuntimeSHA = "34f872ce724ca1ff0a4afca481853e5ee74250f8cb22153e499f953562846039"
 
 	whisperHungarianURL = "https://huggingface.co/vatsonai/pusmogo-hu-001/resolve/main/ggml-pusmogo-hu-q5_0.bin"
 	whisperHungarianSHA = "29a3c2a308a663f8d432d62225f41dfd6e10f79ed7856728eea18f7cdaf0b953"
@@ -36,14 +41,141 @@ var speechProvisionMu sync.Mutex
 
 type speechAssetProgress func(string)
 
+type whisperRuntimeSpec struct {
+	name        string
+	url         string
+	sha256      string
+	version     string
+	accelerated bool
+}
+
+var (
+	whisperBLASRuntime = whisperRuntimeSpec{
+		name: "whisper-blas",
+		url: whisperBLASRuntimeURL,
+		sha256: whisperBLASRuntimeSHA,
+		version: "whisper.cpp-b5907-openblas-x64",
+	}
+	whisperCUDA118Runtime = whisperRuntimeSpec{
+		name: "whisper-cuda-11.8",
+		url: whisperCUDA118RuntimeURL,
+		sha256: whisperCUDA118RuntimeSHA,
+		version: "whisper.cpp-b5907-cuda-11.8-x64",
+		accelerated: true,
+	}
+	whisperCUDA124Runtime = whisperRuntimeSpec{
+		name: "whisper-cuda-12.4",
+		url: whisperCUDA124RuntimeURL,
+		sha256: whisperCUDA124RuntimeSHA,
+		version: "whisper.cpp-b5907-cuda-12.4-x64",
+		accelerated: true,
+	}
+)
+
+func preferredWhisperRuntime() whisperRuntimeSpec {
+	backend := strings.ToLower(strings.TrimSpace(os.Getenv("VOICE_TO_TEXT_WHISPER_BACKEND")))
+	if backend == "cpu" {
+		return whisperBLASRuntime
+	}
+	if backend == "cuda" || backend == "" || backend == "auto" {
+		if runtime, ok := detectNVIDIAWhisperRuntime(); ok {
+			return runtime
+		}
+	}
+	return whisperBLASRuntime
+}
+
+func detectNVIDIAWhisperRuntime() (whisperRuntimeSpec, bool) {
+	nvidiaSMI := ""
+	if path, err := exec.LookPath("nvidia-smi.exe"); err == nil {
+		nvidiaSMI = path
+	} else if path, err := exec.LookPath("nvidia-smi"); err == nil {
+		nvidiaSMI = path
+	} else {
+		for _, path := range []string{
+			`C:\Windows\System32\nvidia-smi.exe`,
+				`C:\Program Files\NVIDIA Corporation\NVSMI\nvidia-smi.exe`,
+		} {
+			if regularSpeechFile(path) {
+				nvidiaSMI = path
+				break
+			}
+		}
+	}
+	if nvidiaSMI == "" {
+		return whisperRuntimeSpec{}, false
+	}
+
+	query := exec.Command(nvidiaSMI, "--query-gpu=name,memory.total", "--format=csv,noheader,nounits")
+	query.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	gpuOutput, err := query.CombinedOutput()
+	if err != nil || len(strings.TrimSpace(string(gpuOutput))) == 0 {
+		return whisperRuntimeSpec{}, false
+	}
+	gpuAvailable := false
+	for _, line := range strings.Split(strings.TrimSpace(string(gpuOutput)), "\n") {
+		fields := strings.Split(line, ",")
+		if len(fields) == 0 || strings.TrimSpace(fields[0]) == "" {
+			continue
+		}
+		if len(fields) > 1 {
+			if memoryMiB, parseErr := strconv.Atoi(strings.TrimSpace(fields[1])); parseErr == nil && memoryMiB < 2048 {
+				continue
+			}
+		}
+		gpuAvailable = true
+		break
+	}
+	if !gpuAvailable {
+		return whisperRuntimeSpec{}, false
+	}
+
+	versionCommand := exec.Command(nvidiaSMI)
+	versionCommand.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	versionOutput, _ := versionCommand.CombinedOutput()
+	for _, line := range strings.Split(string(versionOutput), "\n") {
+		marker := "CUDA Version:"
+		index := strings.Index(line, marker)
+		if index < 0 {
+			continue
+		}
+		version := strings.TrimSpace(strings.Trim(strings.TrimSpace(line[index+len(marker):]), "|"))
+		parts := strings.SplitN(version, ".", 2)
+		if len(parts) != 2 {
+			break
+		}
+		major, majorErr := strconv.Atoi(parts[0])
+		minorText := strings.FieldsFunc(parts[1], func(r rune) bool { return r < '0' || r > '9' })
+		if majorErr != nil || len(minorText) == 0 {
+			break
+		}
+		minor, minorErr := strconv.Atoi(minorText[0])
+		if minorErr != nil {
+			break
+		}
+		if major > 12 || (major == 12 && minor >= 4) {
+			return whisperCUDA124Runtime, true
+		}
+		if major > 11 || (major == 11 && minor >= 8) {
+			return whisperCUDA118Runtime, true
+		}
+		break
+	}
+	return whisperRuntimeSpec{}, false
+}
+
 func ensureWhisperAssets(dataDir, language string, progress speechAssetProgress) (string, string, error) {
+	return ensureWhisperAssetsWithRuntime(dataDir, language, progress, preferredWhisperRuntime())
+}
+
+func ensureWhisperAssetsWithRuntime(dataDir, language string, progress speechAssetProgress, runtimeSpec whisperRuntimeSpec) (string, string, error) {
 	speechProvisionMu.Lock()
 	defer speechProvisionMu.Unlock()
 
 	root := filepath.Join(dataDir, "speech")
 	cache := filepath.Join(root, "downloads")
 	modelDir := filepath.Join(root, "models")
-	runtimeDir := filepath.Join(root, "whisper")
+	runtimeDir := filepath.Join(root, runtimeSpec.name)
 	if err := os.MkdirAll(cache, 0o700); err != nil {
 		return "", "", fmt.Errorf("create speech asset directory: %w", err)
 	}
@@ -53,30 +185,31 @@ func ensureWhisperAssets(dataDir, language string, progress speechAssetProgress)
 
 	server := filepath.Join(runtimeDir, "whisper-server.exe")
 	cli := filepath.Join(runtimeDir, "whisper-cli.exe")
-	if _, serverErr := os.Stat(server); serverErr != nil {
+	versionFile := filepath.Join(runtimeDir, ".runtime-version")
+	versionData, versionErr := os.ReadFile(versionFile)
+	runtimeReady := versionErr == nil && strings.TrimSpace(string(versionData)) == runtimeSpec.version &&
+		regularSpeechFile(server) && regularSpeechFile(cli)
+	if !runtimeReady {
 		if progress != nil {
-			progress("Downloading speech recognition engine (whisper.cpp)")
+			if runtimeSpec.accelerated {
+				progress(fmt.Sprintf("Downloading NVIDIA CUDA speech runtime (%s, about 700 MB, one time)", runtimeSpec.name))
+			} else {
+				progress("Downloading OpenBLAS CPU-optimized speech runtime")
+			}
 		}
-		archive := filepath.Join(cache, "whisper-bin-x64.zip")
-		if err := downloadSpeechAsset(whisperRuntimeURL, archive, whisperRuntimeSHA, progress); err != nil {
-			return "", "", fmt.Errorf("download whisper.cpp: %w", err)
+		archiveName := filepath.Base(runtimeSpec.url)
+		archive := filepath.Join(cache, archiveName)
+		if err := downloadSpeechAsset(runtimeSpec.url, archive, runtimeSpec.sha256, progress); err != nil {
+			return "", "", fmt.Errorf("download %s: %w", runtimeSpec.name, err)
+		}
+		if err := os.RemoveAll(runtimeDir); err != nil {
+			return "", "", fmt.Errorf("replace previous %s runtime: %w", runtimeSpec.name, err)
 		}
 		if err := installWhisperZip(archive, runtimeDir); err != nil {
-			return "", "", fmt.Errorf("install whisper.cpp: %w", err)
+			return "", "", fmt.Errorf("install %s: %w", runtimeSpec.name, err)
 		}
-		_ = os.Remove(archive)
-	} else if _, err := os.Stat(cli); err != nil {
-		// The server and CLI are installed as a pair; repair partial installs.
-
-		if progress != nil {
-			progress("Repairing speech recognition runtime (whisper.cpp)")
-		}
-		archive := filepath.Join(cache, "whisper-bin-x64.zip")
-		if err := downloadSpeechAsset(whisperRuntimeURL, archive, whisperRuntimeSHA, progress); err != nil {
-			return "", "", fmt.Errorf("download whisper.cpp: %w", err)
-		}
-		if err := installWhisperZip(archive, runtimeDir); err != nil {
-			return "", "", fmt.Errorf("install whisper.cpp: %w", err)
+		if err := os.WriteFile(versionFile, []byte(runtimeSpec.version+"\n"), 0o600); err != nil {
+			return "", "", fmt.Errorf("write %s runtime version: %w", runtimeSpec.name, err)
 		}
 		_ = os.Remove(archive)
 	}

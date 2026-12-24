@@ -113,6 +113,7 @@ type windowsPlatform struct {
 	whisperDone       chan error
 	whisperURL        string
 	whisperModel      string
+	whisperServer     string
 	interceptionActive bool
 	cancel            context.CancelFunc
 	keys             chan keyboardHookEvent
