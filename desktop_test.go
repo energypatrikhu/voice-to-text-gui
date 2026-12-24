@@ -84,7 +84,7 @@ func TestSplitText(t *testing.T) {
 		}
 		reconstructed = append(reconstructed, part)
 	}
-	if !reflect.DeepEqual(strings.Join(reconstructed, ""), strings.ReplaceAll(input, " ", "")) {
+	if !reflect.DeepEqual(strings.Join(reconstructed, ""), input) {
 		t.Fatalf("split output did not preserve the source text")
 	}
 }

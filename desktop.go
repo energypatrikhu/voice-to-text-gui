@@ -1059,9 +1059,13 @@ func (s *DesktopService) typeMacroToken(token string, delay time.Duration) error
 }
 
 func splitText(text string, maxRunes int) []string {
+	if maxRunes <= 0 {
+		return []string{text}
+	}
+
+	runes := []rune(text)
 	var result []string
-	for len([]rune(text)) > maxRunes {
-		runes := []rune(text)
+	for len(runes) > maxRunes {
 		cut := maxRunes
 		for cut > 1 && runes[cut] != ' ' {
 			cut--
@@ -1069,11 +1073,12 @@ func splitText(text string, maxRunes int) []string {
 		if cut == 1 {
 			cut = maxRunes
 		}
-		result = append(result, strings.TrimSpace(string(runes[:cut])))
-		text = strings.TrimSpace(string(runes[cut:]))
+
+		result = append(result, string(runes[:cut]))
+		runes = runes[cut:]
 	}
-	if strings.TrimSpace(text) != "" {
-		result = append(result, strings.TrimSpace(text))
+	if len(runes) > 0 {
+		result = append(result, string(runes))
 	}
 	return result
 }
