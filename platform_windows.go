@@ -160,6 +160,7 @@ func (p *windowsPlatform) Start() error {
 		}
 	}
 	p.service.log("Global keyboard and mouse hooks installed", "Info", false)
+	go p.prepareSpeechAssets()
 	return nil
 }
 
@@ -570,36 +571,30 @@ func (p *windowsPlatform) transcribe(audio []float32, prefix string) {
 	}
 
 	root := filepath.Join(p.service.dataDir, "speech")
-	modelDir := filepath.Join(root, "models")
-	if err := os.MkdirAll(modelDir, 0o755); err != nil {
-		p.service.log("Could not create speech model folder: "+err.Error(), "Error", false)
-		return
-	}
-
-	bin := os.Getenv("VOICE_TO_TEXT_WHISPER_BIN")
-	if bin == "" {
-		bin = filepath.Join(root, "whisper-cli.exe")
-	}
-
 	config := p.service.configSnapshot()
 	speechConfig := nestedMap(config, "speechRecognition")
 	lang := strings.ToLower(stringValue(speechConfig["language"]))
 	if lang == "" {
 		lang = "hu-hu"
 	}
-
-	model := os.Getenv("VOICE_TO_TEXT_WHISPER_MODEL_HU")
+	progress := func(message string) {
+		p.service.log("Speech assets: "+message, "Info", true)
+	}
+	bin, model, err := ensureWhisperAssets(p.service.dataDir, lang, progress)
+	if err != nil {
+		p.service.log("Speech recognition assets unavailable: "+err.Error(), "Error", false)
+		return
+	}
+	if override := os.Getenv("VOICE_TO_TEXT_WHISPER_BIN"); override != "" {
+		bin = override
+	}
 	if strings.HasPrefix(lang, "en") {
-		model = os.Getenv("VOICE_TO_TEXT_WHISPER_MODEL_EN")
-	}
-	if model == "" {
-		name := "ggml-pusmogo-hu-q5_0.bin"
-		if strings.HasPrefix(lang, "en") {
-			name = "ggml-large-v3-turbo-q5_0.bin"
+		if override := os.Getenv("VOICE_TO_TEXT_WHISPER_MODEL_EN"); override != "" {
+			model = override
 		}
-		model = filepath.Join(modelDir, name)
+	} else if override := os.Getenv("VOICE_TO_TEXT_WHISPER_MODEL_HU"); override != "" {
+		model = override
 	}
-
 	if _, err := os.Stat(bin); err != nil {
 		p.service.log("whisper-cli.exe missing: "+bin, "Error", false)
 		return
@@ -879,55 +874,32 @@ func (p *windowsPlatform) Speak(text string) error {
 	config := p.service.configSnapshot()
 	language := languageFromConfig(config)
 	root := filepath.Join(p.service.dataDir, "speech")
-	if err := os.MkdirAll(root, 0o755); err != nil {
-		return err
+	language := stringValue(nestedMap(config, "feedback")["language"])
+	if language == "" {
+		language = "hu"
 	}
-
-	// The v1.13.8 CLI is used here because it supports Piper's bundled
-	// espeak-ng-data directory. Sherpa-ONNX v2 removed that embedded frontend.
-	bin := os.Getenv("VOICE_TO_TEXT_TTS_BIN")
-	if bin == "" {
-		bin = filepath.Join(root, "sherpa-onnx-offline-tts.exe")
+	progress := func(message string) {
+		p.service.log("Speech assets: "+message, "Info", true)
 	}
-
-	voice := "hu_HU-berta-medium"
-	modelEnv := "VOICE_TO_TEXT_TTS_MODEL_HU"
-	tokensEnv := "VOICE_TO_TEXT_TTS_TOKENS_HU"
-	dataEnv := "VOICE_TO_TEXT_TTS_DATA_HU"
-	if language == "en" {
-		voice = "en_US-libritts_r-medium"
-		modelEnv = "VOICE_TO_TEXT_TTS_MODEL_EN"
-		tokensEnv = "VOICE_TO_TEXT_TTS_TOKENS_EN"
-		dataEnv = "VOICE_TO_TEXT_TTS_DATA_EN"
+	bin, model, tokens, dataDir, err := ensureSherpaAssets(p.service.dataDir, language, progress)
+	if err != nil {
+		return fmt.Errorf("speech synthesis assets unavailable: %w", err)
 	}
-
-	voiceDir := filepath.Join(root, "voices", voice)
-	model := os.Getenv(modelEnv)
-	if model == "" {
-		model = filepath.Join(voiceDir, voice+".onnx")
+	modelEnv, tokensEnv, dataEnv := "VOICE_TO_TEXT_TTS_MODEL_HU", "VOICE_TO_TEXT_TTS_TOKENS_HU", "VOICE_TO_TEXT_TTS_DATA_HU"
+	if strings.HasPrefix(strings.ToLower(language), "en") {
+		modelEnv, tokensEnv, dataEnv = "VOICE_TO_TEXT_TTS_MODEL_EN", "VOICE_TO_TEXT_TTS_TOKENS_EN", "VOICE_TO_TEXT_TTS_DATA_EN"
 	}
-	tokens := os.Getenv(tokensEnv)
-	if tokens == "" {
-		tokens = filepath.Join(voiceDir, "tokens.txt")
+	if override := os.Getenv("VOICE_TO_TEXT_TTS_BIN"); override != "" {
+		bin = override
 	}
-	dataDir := os.Getenv(dataEnv)
-	if dataDir == "" {
-		dataDir = filepath.Join(voiceDir, "espeak-ng-data")
+	if override := os.Getenv(modelEnv); override != "" {
+		model = override
 	}
-
-	if _, err := os.Stat(bin); err != nil {
-		return fmt.Errorf("Sherpa-ONNX v1.13.8 offline TTS executable missing: %s", bin)
+	if override := os.Getenv(tokensEnv); override != "" {
+		tokens = override
 	}
-	if _, err := os.Stat(model); err != nil {
-		return fmt.Errorf("TTS voice model missing: %s", model)
-	}
-	if _, err := os.Stat(tokens); err != nil {
-		return fmt.Errorf("TTS tokens file missing: %s", tokens)
-	}
-	for _, name := range []string{"phontab", "phonindex", "phondata", "intonations"} {
-		if _, err := os.Stat(filepath.Join(dataDir, name)); err != nil {
-			return fmt.Errorf("TTS espeak-ng data missing or incomplete (%s): %s", name, dataDir)
-		}
+	if override := os.Getenv(dataEnv); override != "" {
+		dataDir = override
 	}
 
 	tempFile, err := os.CreateTemp(root, "feedback-*.wav")
