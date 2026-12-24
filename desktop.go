@@ -645,7 +645,7 @@ func (s *DesktopService) PlayTest() error {
 			return nil
 		}
 	}
-	s.emit("playAudio", map[string]any{"src": src, "volume": volume})
+	s.emit("audio:play", map[string]any{"src": src, "volume": volume})
 	return nil
 }
 func (s *DesktopService) handleTextInput(input string) {
@@ -902,7 +902,7 @@ func (s *DesktopService) executeCommand(command string, fromSpeech bool) {
 		if err := writeJSON(filepath.Join(s.dataDir, "config.json"), updated); err != nil {
 			s.log("Could not save active-button setting: "+err.Error(), "Error", false)
 		}
-		s.emit("config", map[string]any{"config": updated})
+		s.emit("config:updated", updated)
 
 		state := "disabled"
 		if enabled {
