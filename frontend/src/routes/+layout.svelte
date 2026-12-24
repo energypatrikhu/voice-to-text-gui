@@ -23,17 +23,30 @@
   onMount(() => {
     window.audioPlayback = new Audio();
 
-    window.addEventListener("mouseup", (mouseEvent) => {
-      if ([1, 3, 4].includes(mouseEvent.button)) {
-        mouseEvent.preventDefault();
-        mouseEvent.stopPropagation();
-      }
-    });
-
-    document.addEventListener("auxclick", (mouseEvent) => {
+    const blockMouseHistoryNavigation = (mouseEvent: MouseEvent) => {
+      if (mouseEvent.button !== 3 && mouseEvent.button !== 4) return;
       mouseEvent.preventDefault();
-      mouseEvent.stopPropagation();
-    });
+      mouseEvent.stopImmediatePropagation();
+    };
+
+    const blockKeyboardHistoryNavigation = (keyboardEvent: KeyboardEvent) => {
+      const key = keyboardEvent.key.toLowerCase();
+      const isHistoryShortcut =
+        (keyboardEvent.altKey && (key === "arrowleft" || key === "arrowright")) ||
+        key === "browserback" ||
+        key === "browserforward";
+
+      if (!isHistoryShortcut) return;
+      keyboardEvent.preventDefault();
+      keyboardEvent.stopImmediatePropagation();
+    };
+
+    // Block browser history navigation before the WebView can act on it.
+    window.addEventListener("pointerdown", blockMouseHistoryNavigation, true);
+    window.addEventListener("mousedown", blockMouseHistoryNavigation, true);
+    window.addEventListener("mouseup", blockMouseHistoryNavigation, true);
+    window.addEventListener("auxclick", blockMouseHistoryNavigation, true);
+    window.addEventListener("keydown", blockKeyboardHistoryNavigation, true);
 
     Events.On("app:log", (event) => {
       const entry = event.data as Record<string, unknown>;
