@@ -72,11 +72,27 @@ function Get-ReleaseAsset($Release, [string] $Name) {
     return $matches[0]
 }
 
+function Get-Sha256([string] $Path) {
+    $algorithm = [System.Security.Cryptography.SHA256]::Create()
+    $fileStream = $null
+    try {
+        $fileStream = [System.IO.File]::OpenRead($Path)
+        $hashBytes = $algorithm.ComputeHash($fileStream)
+        return [BitConverter]::ToString($hashBytes).Replace("-", "").ToLowerInvariant()
+    }
+    finally {
+        if ($null -ne $fileStream) {
+            $fileStream.Dispose()
+        }
+        $algorithm.Dispose()
+    }
+}
+
 function Get-AssetChecksum($Release, $Asset, [string] $ArchivePath) {
     $digestProperty = $Asset.PSObject.Properties["digest"]
     if ($null -ne $digestProperty -and $digestProperty.Value -match '^sha256:([0-9a-fA-F]{64})$') {
         $expected = $Matches[1].ToLowerInvariant()
-        $actual = (Get-FileHash -LiteralPath $ArchivePath -Algorithm SHA256).Hash.ToLowerInvariant()
+        $actual = (Get-Sha256 $ArchivePath)
         if ($actual -ne $expected) {
             throw "Interception archive SHA-256 mismatch: got $actual, expected $expected."
         }
@@ -92,7 +108,7 @@ function Get-AssetChecksum($Release, $Asset, [string] $ArchivePath) {
         $match = [regex]::Match($content, "(?im)^\s*([0-9a-f]{64})\s+\*?$namePattern\s*$")
         if ($match.Success) {
             $expected = $match.Groups[1].Value.ToLowerInvariant()
-            $actual = (Get-FileHash -LiteralPath $ArchivePath -Algorithm SHA256).Hash.ToLowerInvariant()
+            $actual = (Get-Sha256 $ArchivePath)
             if ($actual -ne $expected) {
                 throw "Interception archive SHA-256 mismatch: got $actual, expected $expected."
             }
@@ -104,7 +120,7 @@ function Get-AssetChecksum($Release, $Asset, [string] $ArchivePath) {
     # invoked update task, pin the digest of the TLS-downloaded release asset;
     # all normal builds then verify against this committed digest.
     Write-Warning "Upstream did not publish a SHA-256 digest for $($Asset.name). Pinning the locally computed digest from this HTTPS download; review it before committing."
-    return (Get-FileHash -LiteralPath $ArchivePath -Algorithm SHA256).Hash.ToLowerInvariant()
+    return (Get-Sha256 $ArchivePath)
 }
 
 function Update-RequiredText([string] $Path, [string] $Content) {
@@ -143,7 +159,7 @@ try {
     $commit = Resolve-ReleaseCommit $tag
     Write-Host "Updating vendored Interception source from oblitum/Interception@$tag ($commit)."
 
-    $cPath = Join-Path $tempRoot "interception_windows.c"
+    $cPath = Join-Path $tempRoot "interception.c"
     $hPath = Join-Path $tempRoot "interception.h"
     $commitUrl = "https://raw.githubusercontent.com/oblitum/Interception/$commit/library"
     Invoke-WebRequest -Uri "$commitUrl/interception.c" -OutFile $cPath -UseBasicParsing -TimeoutSec 60
@@ -220,7 +236,7 @@ try {
     $notice = [regex]::Replace($notice, $revisionPattern, ("Pinned release: " + $tag + "`nPinned revision: " + $commit))
 
     # All downloads, format checks, and pin calculations succeeded; now update the tracked files.
-    Update-RequiredText (Join-Path $sourceRoot "interception_windows.c") ([System.IO.File]::ReadAllText($cPath))
+    Update-RequiredText (Join-Path $sourceRoot "interception.c") ([System.IO.File]::ReadAllText($cPath))
     Update-RequiredText (Join-Path $sourceRoot "interception.h") ([System.IO.File]::ReadAllText($hPath))
     Update-RequiredText $runtimeScriptPath $runtimeScript
     Update-RequiredText $noticePath $notice
