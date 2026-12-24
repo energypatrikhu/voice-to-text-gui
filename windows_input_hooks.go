@@ -100,7 +100,7 @@ func (h *windowsInputHooks) run(keys chan<- keyboardHookEvent, mice chan<- mouse
 	var msg nativeMessage
 	peekMessageW.Call(uintptr(unsafe.Pointer(&msg)), 0, 0, 0, 0)
 
-	keyboardCallback := syscall.NewCallback(func(code int, wParam, lParam uintptr) uintptr {
+	keyboardCallback := syscall.NewCallback(func(code, wParam, lParam uintptr) uintptr {
 		if code == hcAction {
 			event := (*lowLevelKeyboardEvent)(unsafe.Pointer(lParam))
 			switch uint32(wParam) {
@@ -111,7 +111,7 @@ func (h *windowsInputHooks) run(keys chan<- keyboardHookEvent, mice chan<- mouse
 				}
 			}
 		}
-		result, _, _ := callNextHookEx.Call(0, uintptr(code), wParam, lParam)
+		result, _, _ := callNextHookEx.Call(0, code, wParam, lParam)
 		return result
 	})
 	mouseCallback := syscall.NewCallback(func(code int, wParam, lParam uintptr) uintptr {
