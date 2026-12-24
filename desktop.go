@@ -367,17 +367,13 @@ func (s *DesktopService) macrosSnapshot() []Macro {
 	return append([]Macro(nil), s.macros...)
 }
 
-func (s *DesktopService) emit(channel string, payload any) {
+func (s *DesktopService) emit(name string, data any) {
 	s.mu.RLock()
 	app := s.app
 	s.mu.RUnlock()
 	if app != nil {
-		app.Event.Emit(channel, payload)
+		app.Event.Emit(name, data)
 	}
-}
-
-func (s *DesktopService) emitElectron(event string, data any) {
-	s.emit("electron", map[string]any{"event": event, "data": data})
 }
 
 func (s *DesktopService) log(message string, severity string, debug bool) {
@@ -391,7 +387,7 @@ func (s *DesktopService) log(message string, severity string, debug bool) {
 	if debug {
 		entryType = "Debug"
 	}
-	s.emitElectron("log", map[string]any{
+	s.emit("app:log", map[string]any{
 		"type":      entryType,
 		"severity":  severity,
 		"lang":      "txt",
@@ -401,73 +397,51 @@ func (s *DesktopService) log(message string, severity string, debug bool) {
 	})
 }
 
-func (s *DesktopService) Handle(channel string, payload map[string]any) error {
-	if channel != "electron" {
-		return fmt.Errorf("unsupported IPC channel %q", channel)
-	}
-	event := stringValue(payload["event"])
-	data := payload["data"]
-
-	switch event {
-	case "ready":
-		return s.handleReady()
-	case "config":
-		return s.updateConfig(data)
-	case "macros":
-		return s.updateMacros(data)
-	case "log":
-		return s.appendLog(data)
-	case "textInput":
-		s.handleTextInput(stringValue(data))
-		return nil
-	case "selectAudioFile":
-		return s.selectAudioFile()
-	case "playTest":
-		s.playTest()
-		return nil
-	case "loaded":
-		return nil
-	default:
-		if event != "" {
-			s.log("Ignored unknown frontend event: "+event, "Warning", true)
-		}
-		return nil
-	}
-}
-
-func (s *DesktopService) handleReady() error {
+func (s *DesktopService) Initialize() (BootstrapData, error) {
 	s.mu.Lock()
-	if s.initialized {
-		s.mu.Unlock()
-		return nil
+	alreadyInitialized := s.initialized
+	if !alreadyInitialized {
+		s.initialized = true
 	}
-	s.initialized = true
-	config := jsonClone(s.config)
-	macros := append([]Macro(nil), s.macros...)
-	translations := jsonClone(s.translations)
-	startupDate := s.startupDate
+	data := BootstrapData{
+		Config:                      jsonClone(s.config),
+		Macros:                      append([]Macro(nil), s.macros...),
+		Translations:                jsonClone(s.translations),
+		AppVersion:                  "1.4.13-wails3",
+		WailsVersion:                "3.1.0",
+		StartupDate:                 s.startupDate,
+		Mode:                        "production",
+		InterceptionDriverInstalled: false,
+	}
+	migratedFrom := s.migratedFrom
 	s.mu.Unlock()
 
-	if err := s.platform.Start(); err != nil {
-		s.log("Global input initialization failed: "+err.Error(), "Error", false)
+	if !alreadyInitialized {
+		if err := s.platform.Start(); err != nil {
+			s.log("Global input initialization failed: "+err.Error(), "Error", false)
+		}
+		if migratedFrom != "" {
+			s.log("Imported existing settings and macros from the previous user-data folder.", "Info", false)
+		}
+		s.log("Wails 3 desktop backend ready", "Info", false)
 	}
+	return data, nil
+}
 
-	s.emitElectron("ready", map[string]any{
-		"config": config,
-		"macros": macros,
-		"translations": translations,
-		"versions": map[string]any{
-			"appVersion": "1.4.13-wails3",
-			"electronVersion": "Wails 3.1.0",
-			"startupDate": startupDate,
-		},
-		"interceptionDriverInstalled": false,
-	})
-	s.emitElectron("loaded", map[string]any{"mode": "production"})
-	if s.migratedFrom != "" {
-		s.log("Imported existing settings and macros from the previous Electron data folder.", "Info", false)
-	}
-	s.log("Wails 3 desktop backend ready", "Info", false)
+func (s *DesktopService) SaveConfig(value map[string]any) error {
+	return s.updateConfig(value)
+}
+
+func (s *DesktopService) SaveMacros(value []Macro) error {
+	return s.updateMacros(value)
+}
+
+func (s *DesktopService) AppendLog(value map[string]any) error {
+	return s.appendLog(value)
+}
+
+func (s *DesktopService) SubmitText(input string) error {
+	s.handleTextInput(input)
 	return nil
 }
 
@@ -494,7 +468,7 @@ func (s *DesktopService) updateConfig(value any) error {
 		s.log("Could not save settings: "+err.Error(), "Error", false)
 	}
 	if oldLanguage != newLanguage {
-		s.emitElectron("translations", map[string]any{"translations": translations})
+		s.emit("translations:updated", translations)
 	}
 	return nil
 }
@@ -566,7 +540,7 @@ func appendFile(path, line string) error {
 	return err
 }
 
-func (s *DesktopService) selectAudioFile() error {
+func (s *DesktopService) SelectAudioFile() error {
 	s.mu.RLock()
 	app := s.app
 	s.mu.RUnlock()
@@ -583,7 +557,7 @@ func (s *DesktopService) selectAudioFile() error {
 	if path == "" {
 		return nil
 	}
-	s.emitElectron("selectAudioFile", map[string]any{
+	s.emit("audio:selected", map[string]any{
 		"filepath": path,
 		"basepath": len(filepath.Dir(path)) + 1,
 		"basename": filepath.Base(path),
@@ -655,10 +629,10 @@ func (s *DesktopService) playActivationSound() {
 			return
 		}
 	}
-	s.emitElectron("playAudio", map[string]any{"src": src, "volume": volume})
+	s.emit("audio:play", map[string]any{"src": src, "volume": volume})
 }
 
-func (s *DesktopService) playTest() {
+func (s *DesktopService) PlayTest() error {
 	config := s.configSnapshot()
 	feedback := nestedMap(config, "feedback")
 	sounds := nestedMap(feedback, "sounds")
@@ -668,12 +642,12 @@ func (s *DesktopService) playTest() {
 	if stringValue(sounds["mode"]) == "custom" {
 		src = stringValue(file["filepath"])
 		if src == "" {
-			return
+			return nil
 		}
 	}
-	s.emitElectron("playAudio", map[string]any{"src": src, "volume": volume})
+	s.emit("playAudio", map[string]any{"src": src, "volume": volume})
+	return nil
 }
-
 func (s *DesktopService) handleTextInput(input string) {
 	input = strings.TrimSpace(input)
 	if input == "" {
@@ -905,7 +879,7 @@ func (s *DesktopService) executeCommand(command string, fromSpeech bool) {
 		if err := writeJSON(filepath.Join(s.dataDir, "config.json"), updated); err != nil {
 			s.log("Could not save MTA mode setting: "+err.Error(), "Error", false)
 		}
-		s.emitElectron("config", map[string]any{"config": updated})
+		s.emit("config:updated", updated)
 
 		state := "disabled"
 		if enabled {
@@ -928,7 +902,7 @@ func (s *DesktopService) executeCommand(command string, fromSpeech bool) {
 		if err := writeJSON(filepath.Join(s.dataDir, "config.json"), updated); err != nil {
 			s.log("Could not save active-button setting: "+err.Error(), "Error", false)
 		}
-		s.emitElectron("config", map[string]any{"config": updated})
+		s.emit("config", map[string]any{"config": updated})
 
 		state := "disabled"
 		if enabled {
