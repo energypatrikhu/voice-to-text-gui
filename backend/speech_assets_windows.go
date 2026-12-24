@@ -37,7 +37,11 @@ const (
 	sherpaRuntimeSHA = "6dffdc715a4465b989446a6105265d2cb345e7101591a17d35534b6758f6e8df"
 )
 
-var speechProvisionMu sync.Mutex
+var (
+	speechProvisionMu sync.Mutex
+	whisperRuntimeDetectOnce sync.Once
+	whisperRuntimeDetected whisperRuntimeSpec
+)
 
 type speechAssetProgress func(string)
 
@@ -73,16 +77,21 @@ var (
 )
 
 func preferredWhisperRuntime() whisperRuntimeSpec {
-	backend := strings.ToLower(strings.TrimSpace(os.Getenv("VOICE_TO_TEXT_WHISPER_BACKEND")))
-	if backend == "cpu" {
-		return whisperBLASRuntime
-	}
-	if backend == "cuda" || backend == "" || backend == "auto" {
-		if runtime, ok := detectNVIDIAWhisperRuntime(); ok {
-			return runtime
+	whisperRuntimeDetectOnce.Do(func() {
+		backend := strings.ToLower(strings.TrimSpace(os.Getenv("VOICE_TO_TEXT_WHISPER_BACKEND")))
+		if backend == "cpu" {
+			whisperRuntimeDetected = whisperBLASRuntime
+			return
 		}
-	}
-	return whisperBLASRuntime
+		if backend == "cuda" || backend == "" || backend == "auto" {
+			if detected, ok := detectNVIDIAWhisperRuntime(); ok {
+				whisperRuntimeDetected = detected
+				return
+			}
+		}
+		whisperRuntimeDetected = whisperBLASRuntime
+	})
+	return whisperRuntimeDetected
 }
 
 func detectNVIDIAWhisperRuntime() (whisperRuntimeSpec, bool) {
