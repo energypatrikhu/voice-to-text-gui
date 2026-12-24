@@ -53,36 +53,56 @@ The whisper.cpp executable can be obtained from the [whisper.cpp project](https:
 
 The configured custom words and phrases are passed to whisper.cpp as an initial prompt. This is a recognition hint, not a hard vocabulary constraint.
 
-### Speech synthesis — Sherpa-ONNX
+### Speech synthesis — Sherpa-ONNX v1.13.8
 
-The default executable path is:
+This branch currently targets **Sherpa-ONNX v1.13.8** because its offline Piper TTS CLI still supports the bundled `espeak-ng-data` phonemizer directory. Do not mix it with a v2.x executable: v2 removed that option and requires an external phonemizer or lexicon.
 
-    speech\sherpa-onnx-offline-tts.exe
+Download the Windows x64 shared runtime from the [v1.13.8 release](https://github.com/k2-fsa/sherpa-onnx/releases/tag/v1.13.8). Use the `win-x64-shared-MT-Release` archive. Put `sherpa-onnx-offline-tts.exe` and the DLLs from the archive's `bin`/`lib` folders together under:
 
-Use the Windows x64 shared TTS runtime from [Sherpa-ONNX releases](https://github.com/k2-fsa/sherpa-onnx/releases). The shared archive contains bin\sherpa-onnx-offline-tts.exe and runtime DLLs in lib\; place the DLLs beside the executable or on the process DLL search path.
+`%APPDATA%\voice-to-text\speech\`
 
-Expected voice layout:
+Download the voice archives from the Sherpa-ONNX [TTS models release](https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models):
 
-    speech\
-      voices\
-        hu_HU-berta-medium\
-          hu_HU-berta-medium.onnx
-          hu_HU-berta-medium.tokens.txt
-        en_US-libritts_r-medium\
-          en_US-libritts_r-medium.onnx
-          en_US-libritts_r-medium.tokens.txt
+- [Hungarian Berta medium](https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-hu_HU-berta-medium.tar.bz2)
+- [English LibriTTS-R medium](https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-en_US-libritts_r-medium.tar.bz2)
 
-The Hungarian Berta and English LibriTTS-R Piper-format models are available in the [Piper voices prepared for Sherpa-ONNX](https://huggingface.co/XODalG/piper-voices-sherpa). Preserve and review the licence information for the exact voice files you download.
+Extract and place the model directory contents as follows:
 
-Override the executable, model, or token file paths with:
+```text
+speech\
+  sherpa-onnx-offline-tts.exe
+  voices\
+    hu_HU-berta-medium\
+      hu_HU-berta-medium.onnx
+      tokens.txt
+      espeak-ng-data\
+        phontab
+        phonindex
+        phondata
+        intonations
+    en_US-libritts_r-medium\
+      en_US-libritts_r-medium.onnx
+      tokens.txt
+      espeak-ng-data\
+        phontab
+        phonindex
+        phondata
+        intonations
+```
 
-- VOICE_TO_TEXT_TTS_BIN
-- VOICE_TO_TEXT_TTS_MODEL_HU
-- VOICE_TO_TEXT_TTS_MODEL_EN
-- VOICE_TO_TEXT_TTS_TOKENS_HU
-- VOICE_TO_TEXT_TTS_TOKENS_EN
+The archive's remaining espeak-ng data files should also be kept in place. The application checks for the four required data files before starting synthesis.
 
-The CLI output path and positional text arguments follow Sherpa-ONNX's offline TTS example. Generated audio is played through WASAPI; no audio file is left behind after playback.
+Override the executable, model, token, or espeak data paths with:
+
+- `VOICE_TO_TEXT_TTS_BIN`
+- `VOICE_TO_TEXT_TTS_MODEL_HU`
+- `VOICE_TO_TEXT_TTS_MODEL_EN`
+- `VOICE_TO_TEXT_TTS_TOKENS_HU`
+- `VOICE_TO_TEXT_TTS_TOKENS_EN`
+- `VOICE_TO_TEXT_TTS_DATA_HU`
+- `VOICE_TO_TEXT_TTS_DATA_EN`
+
+Generated WAV audio is played through WASAPI and deleted after playback.
 
 ## Current migration scope
 

@@ -723,21 +723,22 @@ func (p *windowsPlatform) Speak(text string) error {
 		return err
 	}
 
+	// The v1.13.8 CLI is used here because it supports Piper's bundled
+	// espeak-ng-data directory. Sherpa-ONNX v2 removed that embedded frontend.
 	bin := os.Getenv("VOICE_TO_TEXT_TTS_BIN")
 	if bin == "" {
 		bin = filepath.Join(root, "sherpa-onnx-offline-tts.exe")
 	}
 
 	voice := "hu_HU-berta-medium"
-	if language == "en" {
-		voice = "en_US-libritts_r-medium"
-	}
-
 	modelEnv := "VOICE_TO_TEXT_TTS_MODEL_HU"
 	tokensEnv := "VOICE_TO_TEXT_TTS_TOKENS_HU"
+	dataEnv := "VOICE_TO_TEXT_TTS_DATA_HU"
 	if language == "en" {
+		voice = "en_US-libritts_r-medium"
 		modelEnv = "VOICE_TO_TEXT_TTS_MODEL_EN"
 		tokensEnv = "VOICE_TO_TEXT_TTS_TOKENS_EN"
+		dataEnv = "VOICE_TO_TEXT_TTS_DATA_EN"
 	}
 
 	voiceDir := filepath.Join(root, "voices", voice)
@@ -747,11 +748,15 @@ func (p *windowsPlatform) Speak(text string) error {
 	}
 	tokens := os.Getenv(tokensEnv)
 	if tokens == "" {
-		tokens = filepath.Join(voiceDir, voice+".tokens.txt")
+		tokens = filepath.Join(voiceDir, "tokens.txt")
+	}
+	dataDir := os.Getenv(dataEnv)
+	if dataDir == "" {
+		dataDir = filepath.Join(voiceDir, "espeak-ng-data")
 	}
 
 	if _, err := os.Stat(bin); err != nil {
-		return fmt.Errorf("Sherpa-ONNX offline TTS executable missing: %s", bin)
+		return fmt.Errorf("Sherpa-ONNX v1.13.8 offline TTS executable missing: %s", bin)
 	}
 	if _, err := os.Stat(model); err != nil {
 		return fmt.Errorf("TTS voice model missing: %s", model)
@@ -759,11 +764,17 @@ func (p *windowsPlatform) Speak(text string) error {
 	if _, err := os.Stat(tokens); err != nil {
 		return fmt.Errorf("TTS tokens file missing: %s", tokens)
 	}
+	for _, name := range []string{"phontab", "phonindex", "phondata", "intonations"} {
+		if _, err := os.Stat(filepath.Join(dataDir, name)); err != nil {
+			return fmt.Errorf("TTS espeak-ng data missing or incomplete (%s): %s", name, dataDir)
+		}
+	}
 
 	out := filepath.Join(root, "feedback.wav")
 	args := []string{
 		"--vits-model=" + model,
 		"--vits-tokens=" + tokens,
+		"--vits-data-dir=" + dataDir,
 		"--output-filename=" + out,
 		"--sid=0",
 		"--num-threads=" + strconv.Itoa(max(1, runtime.NumCPU()/2)),
