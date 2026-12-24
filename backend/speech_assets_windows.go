@@ -40,6 +40,7 @@ const (
 var (
 	speechProvisionMu sync.Mutex
 	whisperRuntimeDetectOnce sync.Once
+	whisperRuntimeMu sync.RWMutex
 	whisperRuntimeDetected whisperRuntimeSpec
 )
 
@@ -79,19 +80,25 @@ var (
 func preferredWhisperRuntime() whisperRuntimeSpec {
 	whisperRuntimeDetectOnce.Do(func() {
 		backend := strings.ToLower(strings.TrimSpace(os.Getenv("VOICE_TO_TEXT_WHISPER_BACKEND")))
-		if backend == "cpu" {
-			whisperRuntimeDetected = whisperBLASRuntime
-			return
-		}
+		selected := whisperBLASRuntime
 		if backend == "cuda" || backend == "" || backend == "auto" {
 			if detected, ok := detectNVIDIAWhisperRuntime(); ok {
-				whisperRuntimeDetected = detected
-				return
+				selected = detected
 			}
 		}
-		whisperRuntimeDetected = whisperBLASRuntime
+		whisperRuntimeMu.Lock()
+		whisperRuntimeDetected = selected
+		whisperRuntimeMu.Unlock()
 	})
+	whisperRuntimeMu.RLock()
+	defer whisperRuntimeMu.RUnlock()
 	return whisperRuntimeDetected
+}
+
+func preferWhisperCPUForSession() {
+	whisperRuntimeMu.Lock()
+	whisperRuntimeDetected = whisperBLASRuntime
+	whisperRuntimeMu.Unlock()
 }
 
 func detectNVIDIAWhisperRuntime() (whisperRuntimeSpec, bool) {

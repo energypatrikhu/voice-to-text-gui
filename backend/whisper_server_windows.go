@@ -46,6 +46,14 @@ func (p *windowsPlatform) ensureWhisperServer(language string) error {
 	server, model, err := ensureWhisperAssetsWithRuntime(p.service.dataDir, language, func(message string) {
 		p.service.log("Speech assets: "+message, "Info", false)
 	}, runtimeSpec)
+	if err != nil && runtimeSpec.accelerated && explicitServer == "" {
+		p.service.log("NVIDIA CUDA Whisper runtime could not be prepared; using OpenBLAS CPU runtime: "+err.Error(), "Warning", false)
+		preferWhisperCPUForSession()
+		runtimeSpec = whisperBLASRuntime
+		server, model, err = ensureWhisperAssetsWithRuntime(p.service.dataDir, language, func(message string) {
+			p.service.log("Speech assets: "+message, "Info", false)
+		}, runtimeSpec)
+	}
 	if err != nil {
 		return fmt.Errorf("speech recognition assets unavailable: %w", err)
 	}
@@ -67,6 +75,7 @@ func (p *windowsPlatform) ensureWhisperServer(language string) error {
 		return err
 	} else {
 		p.service.log("NVIDIA CUDA Whisper runtime failed; falling back to OpenBLAS CPU runtime: "+err.Error(), "Warning", false)
+		preferWhisperCPUForSession()
 	}
 
 	cpuServer, cpuModel, err := ensureWhisperAssetsWithRuntime(p.service.dataDir, language, func(message string) {
