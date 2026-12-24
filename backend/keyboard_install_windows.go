@@ -90,6 +90,9 @@ func (p *windowsPlatform) installVirtualHIDDriver() error {
 	if _, err := runElevatedInstaller("msiexec.exe", arguments, tempDir); err != nil {
 		return fmt.Errorf("libvirtualhid driver installation was not completed: %w", err)
 	}
+	if !p.virtualHIDDriverInstalled() {
+		return fmt.Errorf("the MSI completed, but the libvirtualhid_broker service was not registered")
+	}
 
 	p.service.log("libvirtualhid Windows driver installer completed", "Info", false)
 	if normalizeKeyboardBackend(nestedMap(p.service.configSnapshot(), "others")["keyboardBackend"]) == "virtualhid" {
@@ -129,6 +132,9 @@ func (p *windowsPlatform) installInterceptionDriver() error {
 
 	if _, err := runElevatedInstaller(installerPath, "/install", tempDir); err != nil {
 		return fmt.Errorf("Interception driver installation was not completed: %w", err)
+	}
+	if !p.interceptionDriverInstalled() {
+		return fmt.Errorf("the installer exited, but keyboard.sys and mouse.sys were not found in the Windows drivers directory")
 	}
 
 	p.service.log("Interception driver installer completed. Restart Windows if the installer requests it.", "Info", false)
