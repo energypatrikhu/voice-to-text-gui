@@ -205,7 +205,7 @@ func keyInput(vk uint16, down bool) keyboardInput {
 	if !down {
 		flags = keyeventKeyup
 	}
-	return keyboardInput{VK: vk, Flags: flags}
+	return keyboardInput{VK: vk, Flags: flags, Extra: uintptr(interceptionSyntheticInputTag)}
 }
 
 func unicodeKeyboardInputs(text string) []keyboardInput {
@@ -216,8 +216,8 @@ func unicodeKeyboardInputs(text string) []keyboardInput {
 	inputs := make([]keyboardInput, 0, len(units)*2)
 	for _, unit := range units {
 		inputs = append(inputs,
-			keyboardInput{Scan: unit, Flags: keyeventUnicode},
-			keyboardInput{Scan: unit, Flags: keyeventUnicode | keyeventKeyup},
+			keyboardInput{Scan: unit, Flags: keyeventUnicode, Extra: uintptr(interceptionSyntheticInputTag)},
+			keyboardInput{Scan: unit, Flags: keyeventUnicode | keyeventKeyup, Extra: uintptr(interceptionSyntheticInputTag)},
 		)
 	}
 	return inputs

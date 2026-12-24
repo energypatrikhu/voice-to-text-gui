@@ -3,6 +3,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"runtime"
 	"syscall"
@@ -99,10 +100,9 @@ func (b *interceptionKeyboardBackend) DeviceSlot() uint32 {
 
 // SendStrokes submits an array of keyboard strokes in one interception_send
 // call. The native API accepts multiple strokes and returns the number written.
-func (b *interceptionKeyboardBackend) SendStrokes(strokes []interceptionKeyboardStroke) error {
-	if len(strokes) == 0 { return nil }
-	if b == nil || b.context == 0 || b.device == 0 {
-		return fmt.Errorf("Interception keyboard backend is not initialized")
+func (b *interceptionKeyboardBackend) sendStrokesRaw(strokes []interceptionKeyboardStroke) (int, error) {
+	if len(strokes) == 0 {
+		return 0, nil
 	}
 	sent, _, callErr := b.send.Call(
 		b.context,
@@ -112,12 +112,44 @@ func (b *interceptionKeyboardBackend) SendStrokes(strokes []interceptionKeyboard
 	)
 	runtime.KeepAlive(strokes)
 	if int(sent) != len(strokes) {
+		err := fmt.Errorf("interception_send wrote %d of %d keyboard strokes", sent, len(strokes))
 		if callErr != nil && callErr != syscall.Errno(0) {
-			return fmt.Errorf("interception_send wrote %d of %d keyboard strokes: %w", sent, len(strokes), callErr)
+			err = errors.Join(err, callErr)
 		}
-		return fmt.Errorf("interception_send wrote %d of %d keyboard strokes", sent, len(strokes))
+		return int(sent), err
 	}
-	return nil
+	return int(sent), nil
+}
+
+func (b *interceptionKeyboardBackend) SendStrokes(strokes []interceptionKeyboardStroke) error {
+	if len(strokes) == 0 {
+		return nil
+	}
+	if b == nil || b.context == 0 || b.device == 0 {
+		return fmt.Errorf("Interception keyboard backend is not initialized")
+	}
+
+	// The information field is forwarded to KEYBOARD_INPUT_DATA.ExtraInformation
+	// by the upstream DLL. The low-level keyboard hook uses it to distinguish
+	// our own generated events from physical/user input.
+	outbound := append([]interceptionKeyboardStroke(nil), strokes...)
+	for i := range outbound {
+		outbound[i].Information = interceptionSyntheticInputTag
+	}
+
+	sent, sendErr := b.sendStrokesRaw(outbound)
+	if sendErr == nil {
+		return nil
+	}
+
+	cleanup := interceptionKeyUpsForSentPrefix(outbound, sent)
+	if len(cleanup) == 0 {
+		return sendErr
+	}
+	if _, cleanupErr := b.sendStrokesRaw(cleanup); cleanupErr != nil {
+		return errors.Join(sendErr, fmt.Errorf("release keys after partial Interception batch: %w", cleanupErr))
+	}
+	return sendErr
 }
 
 func (b *interceptionKeyboardBackend) Close() error {

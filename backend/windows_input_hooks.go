@@ -105,6 +105,9 @@ func (h *windowsInputHooks) run(keys chan<- keyboardHookEvent, mice chan<- mouse
 			event := (*lowLevelKeyboardEvent)(unsafe.Pointer(lParam))
 			switch uint32(wParam) {
 			case wmKeyDown, wmSysKeyDown, wmKeyUp, wmSysKeyUp:
+				if isApplicationSyntheticInput(event.Extra) {
+					break
+				}
 				select {
 				case keys <- keyboardHookEvent{VKCode: event.VKCode, ScanCode: event.ScanCode, Message: uint32(wParam)}:
 				default:

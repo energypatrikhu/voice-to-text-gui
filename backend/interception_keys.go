@@ -6,6 +6,12 @@ import (
 	"unicode"
 )
 
+const interceptionSyntheticInputTag uint32 = 0x56545447
+
+func isApplicationSyntheticInput(extra uintptr) bool {
+	return uint32(extra) == interceptionSyntheticInputTag
+}
+
 const (
 	interceptionKeyDown = uint16(0x00)
 	interceptionKeyUp   = uint16(0x01)
@@ -141,6 +147,53 @@ func interceptionStrokesForText(text string) ([]interceptionKeyboardStroke, erro
 	return strokes, nil
 }
 
+// interceptionKeyUpsForSentPrefix computes the releases required when
+// interception_send reports that only a prefix of a batch reached the driver.
+// This prevents an interrupted batch from leaving Shift/AltGr or a character
+// logically held down.
+func interceptionKeyUpsForSentPrefix(strokes []interceptionKeyboardStroke, sent int) []interceptionKeyboardStroke {
+	if sent <= 0 || len(strokes) == 0 {
+		return nil
+	}
+	if sent > len(strokes) {
+		sent = len(strokes)
+	}
+
+	type keyIdentity struct {
+		code  uint16
+		flags uint16
+	}
+	pressed := make(map[keyIdentity]interceptionKeyboardStroke)
+	order := make([]keyIdentity, 0, sent)
+	for _, stroke := range strokes[:sent] {
+		identity := keyIdentity{
+			code:  stroke.Code,
+			flags: stroke.State & (interceptionKeyE0 | interceptionKeyE1),
+		}
+		if stroke.State&interceptionKeyUp != 0 {
+			delete(pressed, identity)
+			continue
+		}
+		if _, exists := pressed[identity]; !exists {
+			order = append(order, identity)
+		}
+		pressed[identity] = stroke
+	}
+
+	releases := make([]interceptionKeyboardStroke, 0, len(pressed))
+	for i := len(order) - 1; i >= 0; i-- {
+		identity := order[i]
+		stroke, ok := pressed[identity]
+		if !ok {
+			continue
+		}
+		stroke.State |= interceptionKeyUp
+		stroke.Information = interceptionSyntheticInputTag
+		releases = append(releases, stroke)
+	}
+	return releases
+}
+
 func sendInterceptionStrokes(sender interceptionStrokeSender, strokes []interceptionKeyboardStroke) error {
 	if len(strokes) == 0 {
 		return nil
@@ -180,8 +233,8 @@ var interceptionNamedKeys = map[string]interceptionKeyMapping{
 	"alt": {code: 0x38}, "lalt": {code: 0x38}, "altgr": {code: 0x38, flags: interceptionKeyE0},
 	"win": {code: 0x5B, flags: interceptionKeyE0}, "lwin": {code: 0x5B, flags: interceptionKeyE0},
 	"context": {code: 0x5D, flags: interceptionKeyE0},
-	"numlock": {code: 0x45}, "scrolllock": {code: 0x46}, "printscreen": {code: 0x37},
-	"pausebreak": {code: 0x1D},
+	"numlock": {code: 0x45}, "scrolllock": {code: 0x46},
+	"printscreen": {code: 0x37, flags: interceptionKeyE0},
 	"numpadmultiply": {code: 0x37}, "numpadadd": {code: 0x4E}, "numpadsubtract": {code: 0x4A},
 	"numpaddecimal": {code: 0x53}, "numpaddivide": {code: 0x35, flags: interceptionKeyE0},
 	"numpad0": {code: 0x52}, "numpad1": {code: 0x4F}, "numpad2": {code: 0x50},
@@ -189,7 +242,7 @@ var interceptionNamedKeys = map[string]interceptionKeyMapping{
 	"numpad6": {code: 0x4D}, "numpad7": {code: 0x47}, "numpad8": {code: 0x48},
 	"numpad9": {code: 0x49},
 	"comma": {code: 0x33}, "minus": {code: 0x35}, "period": {code: 0x34},
-	"prtsc": {code: 0x37}, "scrlk": {code: 0x46}, "pause": {code: 0x1D},
+	"prtsc": {code: 0x37, flags: interceptionKeyE0}, "scrlk": {code: 0x46},
 }
 
 func interceptionStrokesForKey(name string) ([]interceptionKeyboardStroke, error) {

@@ -84,6 +84,68 @@ func TestInterceptionNamedKeys(t *testing.T) {
 	}
 }
 
+func TestInterceptionPrintScreenUsesE0State(t *testing.T) {
+	for _, key := range []string{"printscreen", "prtsc"} {
+		strokes, err := interceptionStrokesForKey(key)
+		if err != nil {
+			t.Fatalf("%s: %v", key, err)
+		}
+		want := []interceptionKeyboardStroke{
+			{Code: 0x37, State: interceptionKeyE0},
+			{Code: 0x37, State: interceptionKeyE0 | interceptionKeyUp},
+		}
+		if !reflect.DeepEqual(strokes, want) {
+			t.Errorf("%s strokes = %#v, want %#v", key, strokes, want)
+		}
+	}
+}
+
+func TestInterceptionPauseBreakIsNotMappedAsCtrl(t *testing.T) {
+	for _, key := range []string{"pause", "pausebreak"} {
+		if _, err := interceptionStrokesForKey(key); err == nil {
+			t.Errorf("%s unexpectedly mapped to a normal scan code", key)
+		}
+	}
+}
+
+func TestInterceptionPartialBatchReleasesOnlyOutstandingKeys(t *testing.T) {
+	strokes, err := interceptionStrokesForRune('A')
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Shift-down, A-down were written; both still need a release.
+	got := interceptionKeyUpsForSentPrefix(strokes, 2)
+	want := []interceptionKeyboardStroke{
+		{Code: 0x1E, State: interceptionKeyUp, Information: interceptionSyntheticInputTag},
+		{Code: 0x2A, State: interceptionKeyUp, Information: interceptionSyntheticInputTag},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("partial batch releases = %#v, want %#v", got, want)
+	}
+
+	// If A-up was also written, only Shift remains pressed.
+	got = interceptionKeyUpsForSentPrefix(strokes, 3)
+	want = []interceptionKeyboardStroke{
+		{Code: 0x2A, State: interceptionKeyUp, Information: interceptionSyntheticInputTag},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("modifier cleanup = %#v, want %#v", got, want)
+	}
+	if got = interceptionKeyUpsForSentPrefix(strokes, 0); len(got) != 0 {
+		t.Fatalf("zero written strokes should need no cleanup: %#v", got)
+	}
+}
+
+func TestApplicationSyntheticInputTag(t *testing.T) {
+	if !isApplicationSyntheticInput(uintptr(interceptionSyntheticInputTag)) {
+		t.Fatal("application input tag was not recognized")
+	}
+	if isApplicationSyntheticInput(0) || isApplicationSyntheticInput(0x1234) {
+		t.Fatal("unrelated input should not be classified as application output")
+	}
+}
+
 func TestInterceptionTextUsesOneOrderedBatch(t *testing.T) {
 	sender := &recordingInterceptionStrokeSender{}
 	if err := sendInterceptionText(sender, "aA!@"); err != nil { t.Fatal(err) }
