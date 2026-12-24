@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"testing"
 	"unicode/utf16"
-
 )
 
 func TestWriteWAVRoundTrip(t *testing.T) {
