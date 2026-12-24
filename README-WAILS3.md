@@ -27,6 +27,9 @@ From the repository root:
 
 ```powershell
 go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+git submodule update --init --recursive
+dotnet publish backend/parakeet-worker/Parakeet.Worker.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o backend/resources/native/windows/amd64/parakeet-worker
+Compress-Archive -Path "backend/resources/native/windows/amd64/parakeet-worker/*" -DestinationPath "backend/resources/native/windows/amd64/parakeet-worker.zip" -Force
 Push-Location frontend
 bun install
 Pop-Location
