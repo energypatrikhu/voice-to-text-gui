@@ -8,6 +8,21 @@ $archiveName = "cmake-$cmakeVersion-windows-x86_64.zip"
 $archiveUrl = "https://github.com/Kitware/CMake/releases/download/v$cmakeVersion/$archiveName"
 $archiveSha256 = "146cb18047db605762c0ac1297fc52236d6d03ac0b866a40bbd680534d96d01d"
 
+function Get-Sha256Hex {
+    param([Parameter(Mandatory = $true)][string]$Path)
+
+    $algorithm = [System.Security.Cryptography.SHA256]::Create()
+    $stream = [System.IO.File]::OpenRead($Path)
+    try {
+        $hash = $algorithm.ComputeHash($stream)
+        return [System.BitConverter]::ToString($hash).Replace("-", "").ToLowerInvariant()
+    }
+    finally {
+        $stream.Dispose()
+        $algorithm.Dispose()
+    }
+}
+
 function Test-CMakeVersion {
     param([Parameter(Mandatory = $true)][string]$Executable)
 
@@ -66,7 +81,7 @@ if ($null -eq $cmakeExecutable) {
     New-Item -ItemType Directory -Force -Path $toolsDirectory | Out-Null
 
     if (Test-Path -LiteralPath $archivePath -PathType Leaf) {
-        $existingHash = (Get-FileHash -LiteralPath $archivePath -Algorithm SHA256).Hash.ToLowerInvariant()
+        $existingHash = (Get-Sha256Hex -Path $archivePath
         if ($existingHash -ne $archiveSha256) {
             Remove-Item -LiteralPath $archivePath -Force
         }
@@ -83,7 +98,7 @@ if ($null -eq $cmakeExecutable) {
         }
     }
 
-    $downloadedHash = (Get-FileHash -LiteralPath $archivePath -Algorithm SHA256).Hash.ToLowerInvariant()
+    $downloadedHash = (Get-Sha256Hex -Path $archivePath
     if ($downloadedHash -ne $archiveSha256) {
         Remove-Item -LiteralPath $archivePath -Force
         throw "CMake archive SHA-256 mismatch. Expected $archiveSha256, received $downloadedHash."
