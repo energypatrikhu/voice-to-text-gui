@@ -116,10 +116,13 @@ func (h *windowsInputHooks) run(keys chan<- keyboardHookEvent, mice chan<- mouse
 	})
 	mouseCallback := syscall.NewCallback(func(code, wParam, lParam uintptr) uintptr {
 		if code == hcAction {
-			event := (*lowLevelMouseEvent)(unsafe.Pointer(lParam))
-			select {
-			case mice <- mouseHookEvent{Message: uint32(wParam), MouseData: event.MouseData}:
-			default:
+			switch uint32(wParam) {
+			case 0x0201, 0x0202, 0x0204, 0x0205, 0x0207, 0x0208, 0x020B, 0x020C:
+				event := (*lowLevelMouseEvent)(unsafe.Pointer(lParam))
+				select {
+				case mice <- mouseHookEvent{Message: uint32(wParam), MouseData: event.MouseData}:
+				default:
+				}
 			}
 		}
 		result, _, _ := callNextHookEx.Call(0, code, wParam, lParam)
