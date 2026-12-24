@@ -11,8 +11,13 @@ $interceptionArchiveUrl = "https://github.com/oblitum/Interception/releases/down
 $interceptionArchiveSha256 = "AD038963D6413055765128B0B931F6E765147C9916DBA79E65D872B261F9AF10"
 $interceptionDllSha256 = "AB88164C11B1B48488772D4C3BFAA4509D5B0AE9DBC5A691DC4F96F0260443C8"
 
-# Keep this in sync with whisperRuntimeVersion in backend/whisper_assets_windows.go.
-$whisperRuntimeVersion = "whisper.cpp-v1.9.5-vulkan-2026-12-24-abi2"
+$whisperAssetsPath = Join-Path $repoRoot "backend/whisper_assets_windows.go"
+$whisperAssetsSource = Get-Content -LiteralPath $whisperAssetsPath -Raw
+$versionMatch = [regex]::Match($whisperAssetsSource, 'whisperRuntimeVersion\s*=\s*"([^"]+)"')
+if (-not $versionMatch.Success) {
+    throw "Could not read whisperRuntimeVersion from backend/whisper_assets_windows.go."
+}
+$whisperRuntimeVersion = $versionMatch.Groups[1].Value
 
 function Get-Sha256([string] $Path) {
     return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -82,7 +87,8 @@ function Initialize-MSVCEnvironment {
         throw "Visual Studio developer environment script was not found: $devCommand"
     }
 
-    $environmentLines = & cmd.exe /d /s /c ('call "' + $devCommand + '" -arch=x64 -host_arch=x64 >nul && set')
+    $commandLine = 'call "' + $devCommand + '" -arch=x64 -host_arch=x64 >nul && set'
+    $environmentLines = & cmd.exe /d /s /c $commandLine
     if ($LASTEXITCODE -ne 0) {
         throw "Could not initialize the Visual Studio x64 compiler environment."
     }
@@ -107,7 +113,8 @@ function Get-WhisperFingerprint {
     $inputs = @(
         (Join-Path $repoRoot "native/whisper/CMakeLists.txt"),
         (Join-Path $repoRoot "native/whisper/voice_whisper.cpp"),
-        $PSCommandPath
+        $PSCommandPath,
+        (Join-Path $repoRoot "backend/whisper_assets_windows.go")
     )
     $parts = @($whisperRuntimeVersion)
     foreach ($inputPath in $inputs) {
