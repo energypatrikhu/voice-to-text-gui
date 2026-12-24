@@ -73,7 +73,7 @@ const (
 var (
 	user32                       = windows.NewLazySystemDLL("user32.dll")
 	procGetForegroundWindow      = user32.NewProc("GetForegroundWindow")
-	procGetWindowThreadProcessID = user32.NewProc("GetWindowThreadProcessId")
+	procGetWindowThreadProcessId = user32.NewProc("GetWindowThreadProcessId")
 	procGetWindowTextW           = user32.NewProc("GetWindowTextW")
 	procGetWindowTextLengthW     = user32.NewProc("GetWindowTextLengthW")
 	procGetKeyboardState         = user32.NewProc("GetKeyboardState")
@@ -546,8 +546,8 @@ func (p *windowsPlatform) transcribe(audio []float32, prefix string) {
 
 	words, _ := speechConfig["customWordsAndPhrases"].([]any)
 	var prompt []string
-	for _, word := range words {
-		word = strings.TrimSpace(fmt.Sprint(word))
+	for _, value := range words {
+		word := strings.TrimSpace(fmt.Sprint(value))
 		if word != "" {
 			prompt = append(prompt, word)
 		}

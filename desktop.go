@@ -335,6 +335,14 @@ func numberValue(value any, fallback float64) float64 {
 	}
 }
 
+func asMap(value any) map[string]any {
+	result, _ := value.(map[string]any)
+	if result == nil {
+		return map[string]any{}
+	}
+	return result
+}
+
 func jsonClone[T any](value T) T {
 	data, err := json.Marshal(value)
 	if err != nil {
