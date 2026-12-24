@@ -165,8 +165,8 @@ func (e *sherpaASREngine) Transcribe(samples []float32) (string, error) {
 
 	// Qwen3-ASR otherwise performs language detection on every short clip.
 	// Force Hungarian so brief phrases are not misclassified as other languages.
-	languageKey := []byte("language\\x00")
-	languageValue := []byte(sherpaASRLanguage + "\\x00")
+	languageKey := []byte("language\x00")
+	languageValue := []byte(sherpaASRLanguage + "\x00")
 	e.setOption(stream, &languageKey[0], &languageValue[0])
 	runtime.KeepAlive(languageKey)
 	runtime.KeepAlive(languageValue)
