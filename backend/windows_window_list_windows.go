@@ -49,7 +49,7 @@ func activeWindowExecutablePath() string {
 		return ""
 	}
 	var pid uint32
-	procGetWindowProcessID.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
+	procWindowProcessID.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
 	return processExecutablePath(pid)
 }
 
