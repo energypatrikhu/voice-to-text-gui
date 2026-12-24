@@ -9,6 +9,19 @@ import (
 	"unicode/utf16"
 )
 
+func TestSherpaASRLanguageName(t *testing.T) {
+	tests := map[string]string{
+		"hu-HU": "Hungarian", "hu": "Hungarian",
+		"en-US": "English", "en-GB": "English",
+		"": "", "de-DE": "",
+	}
+	for locale, want := range tests {
+		if got := sherpaASRLanguageName(locale); got != want {
+			t.Errorf("sherpaASRLanguageName(%q) = %q, want %q", locale, got, want)
+		}
+	}
+}
+
 func TestMissingSherpaCUDADependenciesAreReported(t *testing.T) {
 	missing := missingSherpaCUDADependencies([]string{t.TempDir()})
 	if len(missing) == 0 || missing[0] != "cublasLt64_12.dll" {

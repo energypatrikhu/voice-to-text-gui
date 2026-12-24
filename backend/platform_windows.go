@@ -665,8 +665,10 @@ func (p *windowsPlatform) transcribe(audio []float32, prefix string) {
 	}
 
 	audioDuration := time.Duration(len(audio)) * time.Second / 16000
+	recognitionConfig := nestedMap(p.service.configSnapshot(), "speechRecognition")
+	language := sherpaASRLanguageName(stringValue(recognitionConfig["language"]))
 	transcriptionStarted := time.Now()
-	transcript, err := p.transcribeWithSherpa(audio)
+	transcript, err := p.transcribeWithSherpa(audio, language)
 	if err != nil {
 		p.service.log("Sherpa-ONNX transcription failed: "+err.Error(), "Error", false)
 		return
@@ -676,16 +678,20 @@ func (p *windowsPlatform) transcribe(audio []float32, prefix string) {
 	if audioDuration > 0 {
 		realTimeFactor = transcriptionDuration.Seconds() / audioDuration.Seconds()
 	}
+	languageLog := "automatic"
+	if language != "" {
+		languageLog = language
+	}
 	p.service.log(fmt.Sprintf(
-		"Speech recognition completed in %.2fs for %.1fs of audio (%.2fx real-time)",
-		transcriptionDuration.Seconds(), audioDuration.Seconds(), realTimeFactor,
+		"Speech recognition completed in %.2fs for %.1fs of audio (%.2fx real-time, language=%s)",
+		transcriptionDuration.Seconds(), audioDuration.Seconds(), realTimeFactor, languageLog,
 	), "Info", false)
 	transcript = strings.TrimSpace(strings.TrimPrefix(transcript, "[BLANK_AUDIO]"))
 	if transcript == "" {
-		p.service.log(fmt.Sprintf("Parakeet TDT v3 returned no text for %.1fs of audio", audioDuration.Seconds()), "Warning", false)
+		p.service.log(fmt.Sprintf("Rumble-2-Flash returned no text for %.1fs of audio", audioDuration.Seconds()), "Warning", false)
 		return
 	}
-	p.service.log(fmt.Sprintf("Parakeet TDT v3 produced a transcript (%d characters)", len([]rune(transcript))), "Info", false)
+	p.service.log(fmt.Sprintf("Rumble-2-Flash produced a transcript (%d characters)", len([]rune(transcript))), "Info", false)
 	p.service.processTranscript(transcript, prefix)
 }
 

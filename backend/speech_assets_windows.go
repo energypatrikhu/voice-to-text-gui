@@ -22,9 +22,9 @@ const (
 	sherpaRuntimeURL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8/sherpa-onnx-v1.13.8-win-x64-shared-MT-Release.tar.bz2"
 	sherpaRuntimeSHA = "6dffdc715a4465b989446a6105265d2cb345e7101591a17d35534b6758f6e8df"
 
-	parakeetTDTModelName = "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8"
-	parakeetTDTArchiveURL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/" + parakeetTDTModelName + ".tar.bz2"
-	parakeetTDTArchiveSHA = "a2bc508667e1016024d4a335627c1f3d866a0b9e70a2279fed299b18e756e3d1"
+	rumbleASRModelName = "sherpa-onnx-rumble-2-flash-int8-2026-12-04"
+	rumbleASRArchiveURL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/" + rumbleASRModelName + ".tar.bz2"
+	rumbleASRArchiveSHA = "c79f486d5a042af4c1ab7b53e481422fa7692a02a5f3bc8985e2c984439d1c41"
 
 	sherpaCUDARuntimeURL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8/sherpa-onnx-v1.13.8-cuda-12.x-cudnn-9.x-onnxruntime1.28.2-win-x64-cuda.tar.bz2"
 	sherpaCUDARuntimeSHA = "066c5b54dbafaa1388001a9c9837ac1374dbba6d6678f193ca06aa0d8e94d8c3"
@@ -121,14 +121,14 @@ func ensureSherpaAssets(dataDir, language string, progress speechAssetProgress) 
 	return capiDLL, model, tokens, data, nil
 }
 
-type parakeetASRAssets struct {
-	cpuLibrary  string
-	cudaLibrary string
-	encoder     string
-	decoder     string
-	joiner      string
-	tokens      string
-	cudaError   error
+type rumbleASRAssets struct {
+	cpuLibrary   string
+	cudaLibrary  string
+	convFrontend string
+	encoder      string
+	decoder      string
+	tokenizerDir string
+	cudaError    error
 }
 
 func hasNVIDIAWindowsDriver() bool {
@@ -193,76 +193,76 @@ func ensureSherpaCUDARuntime(dataDir string, progress speechAssetProgress) (stri
 	return capiDLL, nil
 }
 
-func ensureParakeetASRAssets(dataDir string, progress speechAssetProgress) (parakeetASRAssets, error) {
+func ensureRumbleASRAssets(dataDir string, progress speechAssetProgress) (rumbleASRAssets, error) {
 	asrProvisionMu.Lock()
 	defer asrProvisionMu.Unlock()
 
-	assets := parakeetASRAssets{}
+	assets := rumbleASRAssets{}
 	var err error
 	assets.cpuLibrary, err = ensureSherpaRuntime(dataDir, progress)
 	if err != nil {
-		return parakeetASRAssets{}, err
+		return rumbleASRAssets{}, err
 	}
 
 	root := filepath.Join(dataDir, "speech")
 	cache := filepath.Join(root, "downloads")
-	modelDir := filepath.Join(root, "models", parakeetTDTModelName)
+	modelDir := filepath.Join(root, "models", rumbleASRModelName)
+	assets.convFrontend = filepath.Join(modelDir, "conv_frontend.onnx")
 	assets.encoder = filepath.Join(modelDir, "encoder.int8.onnx")
 	assets.decoder = filepath.Join(modelDir, "decoder.int8.onnx")
-	assets.joiner = filepath.Join(modelDir, "joiner.int8.onnx")
-	assets.tokens = filepath.Join(modelDir, "tokens.txt")
+	assets.tokenizerDir = filepath.Join(modelDir, "tokenizer")
 
-	modelReady := regularSpeechFile(assets.encoder) &&
+	modelReady := regularSpeechFile(assets.convFrontend) &&
+		regularSpeechFile(assets.encoder) &&
 		regularSpeechFile(assets.decoder) &&
-		regularSpeechFile(assets.joiner) &&
-		regularSpeechFile(assets.tokens)
+		regularSpeechFile(filepath.Join(assets.tokenizerDir, "vocab.json")) &&
+		regularSpeechFile(filepath.Join(assets.tokenizerDir, "merges.txt")) &&
+		regularSpeechFile(filepath.Join(assets.tokenizerDir, "tokenizer_config.json"))
 	if !modelReady {
 		if progress != nil {
-			progress("Downloading Parakeet TDT v3 multilingual INT8 model (approximately 466 MiB)")
+			progress("Downloading Rumble-2-Flash multilingual INT8 model (approximately 534 MiB compressed)")
 		}
 		if err := os.MkdirAll(cache, 0o700); err != nil {
-			return parakeetASRAssets{}, err
+			return rumbleASRAssets{}, err
 		}
-		archive := filepath.Join(cache, parakeetTDTModelName+".tar.bz2")
-		if err := downloadSpeechAsset(parakeetTDTArchiveURL, archive, parakeetTDTArchiveSHA, progress); err != nil {
-			return parakeetASRAssets{}, fmt.Errorf("download Parakeet TDT v3 model: %w", err)
+		archive := filepath.Join(cache, rumbleASRModelName+".tar.bz2")
+		if err := downloadSpeechAsset(rumbleASRArchiveURL, archive, rumbleASRArchiveSHA, progress); err != nil {
+			return rumbleASRAssets{}, fmt.Errorf("download Rumble-2-Flash ASR model: %w", err)
 		}
 		if err := os.RemoveAll(modelDir); err != nil {
-			return parakeetASRAssets{}, err
+			return rumbleASRAssets{}, err
 		}
 		if err := extractTarBz2(archive, modelDir); err != nil {
-			return parakeetASRAssets{}, fmt.Errorf("extract Parakeet TDT v3 model: %w", err)
+			return rumbleASRAssets{}, fmt.Errorf("extract Rumble-2-Flash ASR model: %w", err)
 		}
 		_ = os.Remove(archive)
-		modelReady = regularSpeechFile(assets.encoder) &&
+		modelReady = regularSpeechFile(assets.convFrontend) &&
+			regularSpeechFile(assets.encoder) &&
 			regularSpeechFile(assets.decoder) &&
-			regularSpeechFile(assets.joiner) &&
-			regularSpeechFile(assets.tokens)
+			regularSpeechFile(filepath.Join(assets.tokenizerDir, "vocab.json")) &&
+			regularSpeechFile(filepath.Join(assets.tokenizerDir, "merges.txt")) &&
+			regularSpeechFile(filepath.Join(assets.tokenizerDir, "tokenizer_config.json"))
 		if !modelReady {
-			return parakeetASRAssets{}, fmt.Errorf("downloaded Parakeet TDT v3 model is incomplete")
+			return rumbleASRAssets{}, fmt.Errorf("downloaded Rumble-2-Flash ASR model is incomplete")
 		}
 	}
 
-	// Only install the large CUDA bundle on systems with the NVIDIA driver.
-	// A failed CUDA download/installation is non-fatal: the CPU runtime stays
-	// available and is used automatically.
 	if hasNVIDIAWindowsDriver() {
-		// The Sherpa CUDA archive contains ONNX Runtime's provider, not the
-		// separate NVIDIA CUDA/cuDNN runtime DLL bundles. Check first so we do
-		// not download hundreds of MiB for a provider that cannot be loaded.
 		if assets.cudaError = checkSherpaCUDADependencies(); assets.cudaError == nil {
 			assets.cudaLibrary, assets.cudaError = ensureSherpaCUDARuntime(dataDir, progress)
 		}
 	}
 
-	// Remove models from previous ASR engines after the replacement is verified.
+	// Remove previous model assets only after the new model is present and
+	// verified, so an interrupted download never removes the working model.
+	_ = os.RemoveAll(filepath.Join(root, "models", "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8"))
 	_ = os.RemoveAll(filepath.Join(root, "models", "sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25"))
 	_ = os.RemoveAll(filepath.Join(root, "models", "sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-1120ms-int8-2026-06-11"))
 	return assets, nil
 }
 
 func (p *windowsPlatform) ensureASREngine() error {
-	assets, err := ensureParakeetASRAssets(p.service.dataDir, func(message string) {
+	assets, err := ensureRumbleASRAssets(p.service.dataDir, func(message string) {
 		p.service.log("Speech assets: "+message, "Info", false)
 	})
 	if err != nil {
@@ -281,7 +281,9 @@ func (p *windowsPlatform) ensureASREngine() error {
 		provider = "cuda"
 		library = assets.cudaLibrary
 	}
-	key := strings.Join([]string{provider, library, assets.encoder, assets.decoder, assets.joiner, assets.tokens}, "|")
+	key := strings.Join([]string{
+		provider, library, assets.convFrontend, assets.encoder, assets.decoder, assets.tokenizerDir,
+	}, "|")
 
 	p.asrMu.Lock()
 	defer p.asrMu.Unlock()
@@ -297,21 +299,44 @@ func (p *windowsPlatform) ensureASREngine() error {
 		p.asrModelKey = ""
 	}
 
-	engine, engineErr := newSherpaASREngine(library, assets.encoder, assets.decoder, assets.joiner, assets.tokens, provider)
+	engine, engineErr := newSherpaASREngine(
+		library, assets.convFrontend, assets.encoder, assets.decoder, assets.tokenizerDir, provider,
+	)
 	if engineErr != nil && provider == "cuda" {
 		p.service.log("CUDA ASR initialization failed; falling back to CPU: "+engineErr.Error(), "Warning", false)
 		provider = "cpu"
 		library = assets.cpuLibrary
-		key = strings.Join([]string{provider, library, assets.encoder, assets.decoder, assets.joiner, assets.tokens}, "|")
-		engine, engineErr = newSherpaASREngine(library, assets.encoder, assets.decoder, assets.joiner, assets.tokens, provider)
+		key = strings.Join([]string{
+			provider, library, assets.convFrontend, assets.encoder, assets.decoder, assets.tokenizerDir,
+		}, "|")
+		engine, engineErr = newSherpaASREngine(
+			library, assets.convFrontend, assets.encoder, assets.decoder, assets.tokenizerDir, provider,
+		)
 	}
 	if engineErr != nil {
-		return fmt.Errorf("initialize Parakeet TDT v3 with %s provider: %w", provider, engineErr)
+		return fmt.Errorf("initialize Rumble-2-Flash with %s provider: %w", provider, engineErr)
 	}
-
 	p.asrEngine = engine
 	p.asrModelKey = key
 	return nil
+}
+
+func (p *windowsPlatform) transcribeWithSherpa(samples []float32, language string) (string, error) {
+	p.asrMu.Lock()
+	engine := p.asrEngine
+	p.asrMu.Unlock()
+	if engine == nil {
+		if err := p.ensureASREngine(); err != nil {
+			return "", err
+		}
+		p.asrMu.Lock()
+		engine = p.asrEngine
+		p.asrMu.Unlock()
+	}
+	if engine == nil {
+		return "", fmt.Errorf("Sherpa-ONNX recognizer is not initialized")
+	}
+	return engine.Transcribe(samples, language)
 }
 
 func (p *windowsPlatform) releaseASREngine() {
@@ -364,7 +389,7 @@ func (p *windowsPlatform) prepareSpeechAssets(announceStartup bool) {
 			provider = p.asrEngine.provider
 		}
 		p.asrMu.Unlock()
-		p.service.log(fmt.Sprintf("Speech recognition is ready (engine=Sherpa-ONNX Parakeet TDT v3 0.6B INT8, languages=25 European incl. Hungarian [automatic], provider=%s)", strings.ToUpper(provider)), "Info", false)
+		p.service.log(fmt.Sprintf("Speech recognition is ready (engine=Sherpa-ONNX Rumble-2-Flash 0.5B INT8, languages=45 incl. Hungarian [language selector enabled], provider=%s)", strings.ToUpper(provider)), "Info", false)
 	}
 
 	feedback := nestedMap(config, "feedback")

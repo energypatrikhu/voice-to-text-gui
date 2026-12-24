@@ -85,11 +85,11 @@ The Interception driver itself is a separate Windows kernel driver and must alre
 
 ## Speech engines and models
 
-Speech recognition and synthesis are provisioned automatically. The application downloads the Parakeet TDT v3 multilingual INT8 model and the selected feedback voice into %APPDATA%\voice-to-text\speech\. No Python environment or manual model installation is required.
+Speech recognition and synthesis are provisioned automatically. The application downloads the Rumble-2-Flash multilingual INT8 model and the selected feedback voice into %APPDATA%\voice-to-text\speech\. No Python environment or manual model installation is required.
 
-- **Recognition:** Sherpa-ONNX NeMo Parakeet TDT v3 0.6B INT8 (approximately 466 MiB compressed), supporting 25 European languages including Hungarian. Language selection is automatic; the recognizer does not force Hungarian.
+- **Recognition:** Sherpa-ONNX Rumble-2-Flash 0.5B INT8 (approximately 534 MiB compressed / 618 MiB unpacked), supporting 45 languages including Hungarian. The application's language selector is passed to the recognizer on every recording (Hungarian or English); automatic detection is retained only when no supported language is selected. Rumble-2-Flash uses the Qwen3-ASR architecture and is Apache-2.0 licensed.
 - **Execution:** CPU is always available. When the NVIDIA display driver is detected, the application can provision the Sherpa-ONNX v1.13.8 CUDA provider runtime (approximately 568 MiB). The separate NVIDIA CUDA 12.8+ and cuDNN 9.x dependency DLLs must also be present; the app searches `PATH`, `CUDA_PATH`, `CUDNN_PATH`, and standard per-user NVIDIA Python-package locations, then preloads and validates them before calling Sherpa. If any dependency is missing, CUDA is skipped and CPU recognition starts instead. This prevents native ONNX Runtime crashes caused by missing DLLs such as `cublasLt64_12.dll`. The app does not currently download the separate CUDA/cuDNN dependency bundles. CUDA is NVIDIA-only; AMD and Intel GPUs use CPU. ONNX Runtime can still run individual unsupported operators on CPU.
-- **Recognition mode:** Parakeet TDT v3 is an offline model, not a streaming recognizer. Audio is captured while push-to-talk is active and the complete recording is decoded locally after capture ends. The application does not simulate streaming by repeatedly decoding the growing recording.
+- **Recognition mode:** Rumble-2-Flash is an offline model, not a streaming recognizer. Audio is captured while push-to-talk is active and the complete recording is decoded locally after capture ends. The application does not simulate streaming by repeatedly decoding the growing recording.
 - **Speech synthesis:** Sherpa-ONNX CPU runtime plus the selected Piper voice. Hungarian uses Berta medium; English uses LibriTTS-R medium.
 - Downloads are SHA-256 verified, report progress in the application log, and are cached for later launches. The recognizer remains resident between recordings.
 - First launch requires internet access to download the model and the applicable runtime. Once cached, recognition and synthesis run locally without network access.
@@ -106,7 +106,7 @@ Without Interception, text is injected as UTF-16 KEYEVENTF_UNICODE input in a si
 - Settings/macros persistence and import of existing user settings.
 - Windows global keyboard/mouse hooks and hold/toggle activation.
 - WASAPI capture and playback.
-- Local multilingual Sherpa-ONNX Parakeet TDT v3 transcription.
+- Local multilingual Sherpa-ONNX Rumble-2-Flash transcription with per-recording language selection.
 - Sherpa-ONNX offline speech recognition and synthesis.
 - Unicode text injection using UTF-16 Windows SendInput with Interception scan-code output and Unicode fallback.
 - Runtime switching between `SendInput` and Interception, with driver availability detection and a native DLL lookup.
