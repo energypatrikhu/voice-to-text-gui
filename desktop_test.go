@@ -223,3 +223,20 @@ func TestReadJSONSlicePreservesEmptyMacroList(t *testing.T) {
 		t.Fatalf("readJSONSlice returned %d macros, want 0", len(got))
 	}
 }
+
+func TestLoadTranslationIncludesConsoleInput(t *testing.T) {
+	for _, language := range []string{"en", "hu"} {
+		t.Run(language, func(t *testing.T) {
+			translations := loadTranslation(language)
+			console := nestedMap(translations, "console")
+			input := nestedMap(console, "input")
+
+			if stringValue(input["placeholder"]) == "" {
+				t.Fatal("console input placeholder was not loaded")
+			}
+			if stringValue(input["submit"]) == "" {
+				t.Fatal("console input submit label was not loaded")
+			}
+		})
+	}
+}
