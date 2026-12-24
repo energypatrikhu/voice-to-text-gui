@@ -25,6 +25,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: wails3-windows-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   windows-build:
     runs-on: windows-latest
@@ -48,6 +52,14 @@ jobs:
 
       - name: Install frontend dependencies
         run: bun install
+
+      - name: Upload regenerated Bun lockfile
+        uses: actions/upload-artifact@v4
+        with:
+          name: wails3-bun-lockfile
+          path: bun.lock
+          if-no-files-found: error
+          retention-days: 1
 
       - name: Build static frontend
         run: bun run build:frontend
