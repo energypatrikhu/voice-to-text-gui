@@ -1,0 +1,174 @@
+//go:build windows
+
+package main
+
+import (
+	"fmt"
+	"runtime"
+	"syscall"
+	"unsafe"
+)
+
+const (
+	whKeyboardLL = 13
+	whMouseLL    = 14
+	hcAction     = 0
+	wmQuit       = 0x0012
+	wmKeyDown    = 0x0100
+	wmKeyUp      = 0x0101
+	wmSysKeyDown = 0x0104
+	wmSysKeyUp   = 0x0105
+)
+
+type lowLevelKeyboardEvent struct {
+	VKCode   uint32
+	ScanCode uint32
+	Flags    uint32
+	Time     uint32
+	Extra    uintptr
+}
+
+type lowLevelMouseEvent struct {
+	X, Y     int32
+	MouseData uint32
+	Flags     uint32
+	Time      uint32
+	Extra     uintptr
+}
+
+type nativeMessage struct {
+	HWnd    uintptr
+	Message uint32
+	_       uint32
+	WParam  uintptr
+	LParam  uintptr
+	Time    uint32
+	X, Y    int32
+	Private uint32
+}
+
+type keyboardHookEvent struct {
+	VKCode   uint32
+	ScanCode uint32
+	Message  uint32
+}
+
+type mouseHookEvent struct {
+	Message   uint32
+	MouseData uint32
+}
+
+type windowsInputHooks struct {
+	threadID uint32
+	done     chan struct{}
+}
+
+var (
+	hookUser32   = syscall.NewLazyDLL("user32.dll")
+	setWindowsHookExW = hookUser32.NewProc("SetWindowsHookExW")
+	unhookWindowsHookEx = hookUser32.NewProc("UnhookWindowsHookEx")
+	callNextHookEx = hookUser32.NewProc("CallNextHookEx")
+	getMessageW = hookUser32.NewProc("GetMessageW")
+	translateMessage = hookUser32.NewProc("TranslateMessage")
+	dispatchMessageW = hookUser32.NewProc("DispatchMessageW")
+	peekMessageW = hookUser32.NewProc("PeekMessageW")
+	postThreadMessageW = hookUser32.NewProc("PostThreadMessageW")
+	hookKernel32 = syscall.NewLazyDLL("kernel32.dll")
+	getCurrentThreadID = hookKernel32.NewProc("GetCurrentThreadId")
+)
+
+func startWindowsInputHooks(keys chan<- keyboardHookEvent, mice chan<- mouseHookEvent) (*windowsInputHooks, error) {
+	ready := make(chan error, 1)
+	hooks := &windowsInputHooks{done: make(chan struct{})}
+	go hooks.run(keys, mice, ready)
+	if err := <-ready; err != nil {
+		<-hooks.done
+		return nil, err
+	}
+	return hooks, nil
+}
+
+func (h *windowsInputHooks) run(keys chan<- keyboardHookEvent, mice chan<- mouseHookEvent, ready chan<- error) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	defer close(h.done)
+
+	threadID, _, _ := getCurrentThreadID.Call()
+	h.threadID = uint32(threadID)
+
+	// Force creation of this thread's message queue before publishing readiness.
+	var msg nativeMessage
+	peekMessageW.Call(uintptr(unsafe.Pointer(&msg)), 0, 0, 0, 0)
+
+	keyboardCallback := syscall.NewCallback(func(code int, wParam, lParam uintptr) uintptr {
+		if code == hcAction {
+			event := (*lowLevelKeyboardEvent)(unsafe.Pointer(lParam))
+			switch uint32(wParam) {
+			case wmKeyDown, wmSysKeyDown, wmKeyUp, wmSysKeyUp:
+				select {
+				case keys <- keyboardHookEvent{VKCode: event.VKCode, ScanCode: event.ScanCode, Message: uint32(wParam)}:
+				default:
+				}
+			}
+		}
+		result, _, _ := callNextHookEx.Call(0, uintptr(code), wParam, lParam)
+		return result
+	})
+	mouseCallback := syscall.NewCallback(func(code int, wParam, lParam uintptr) uintptr {
+		if code == hcAction {
+			event := (*lowLevelMouseEvent)(unsafe.Pointer(lParam))
+			select {
+			case mice <- mouseHookEvent{Message: uint32(wParam), MouseData: event.MouseData}:
+			default:
+			}
+		}
+		result, _, _ := callNextHookEx.Call(0, uintptr(code), wParam, lParam)
+		return result
+	})
+
+	keyboardHook, _, keyboardErr := setWindowsHookExW.Call(whKeyboardLL, keyboardCallback, 0, 0)
+	if keyboardHook == 0 {
+		ready <- fmt.Errorf("SetWindowsHookExW(WH_KEYBOARD_LL): %w", hookCallError(keyboardErr))
+		return
+	}
+	mouseHook, _, mouseErr := setWindowsHookExW.Call(whMouseLL, mouseCallback, 0, 0)
+	if mouseHook == 0 {
+		unhookWindowsHookEx.Call(keyboardHook)
+		ready <- fmt.Errorf("SetWindowsHookExW(WH_MOUSE_LL): %w", hookCallError(mouseErr))
+		return
+	}
+
+	ready <- nil
+	defer unhookWindowsHookEx.Call(mouseHook)
+	defer unhookWindowsHookEx.Call(keyboardHook)
+
+	for {
+		result, _, err := getMessageW.Call(uintptr(unsafe.Pointer(&msg)), 0, 0, 0)
+		switch int32(result) {
+		case -1:
+			// A message-loop failure is terminal; the hooks are removed by defers.
+			_ = err
+			return
+		case 0:
+			return
+		default:
+			translateMessage.Call(uintptr(unsafe.Pointer(&msg)))
+			dispatchMessageW.Call(uintptr(unsafe.Pointer(&msg)))
+		}
+	}
+}
+
+func hookCallError(err error) error {
+	if err == nil || err == syscall.Errno(0) {
+		return syscall.EINVAL
+	}
+	return err
+}
+
+func (h *windowsInputHooks) Close() {
+	if h == nil {
+		return
+	}
+	postThreadMessageW.Call(uintptr(h.threadID), wmQuit, 0, 0)
+	<-h.done
+}
