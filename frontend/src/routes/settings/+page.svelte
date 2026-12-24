@@ -86,6 +86,7 @@
       </div>
     </header>
 
+    <div class="settings-layout">
     <nav class="settings-index" aria-label="Settings sections">
       <a href="#updates">01 · {$translations.settings.update.this.name}</a>
       <a href="#logs">02 · {$translations.settings.logs.this.name}</a>
@@ -99,8 +100,6 @@
       <a href="#macros">10 · {$translations.settings.macros.this.name}</a>
       <a href="#others">11 · {$translations.settings.others.this.name}</a>
     </nav>
-
-    <div class="settings-layout">
       <div class="settings-content">
     <Section id="updates">
       <span slot="title">{$translations.settings.update.this.name}</span>

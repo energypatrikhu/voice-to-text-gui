@@ -8,139 +8,79 @@
   export let macros: Array<Macro>;
 
   let actionMode: "add-macro" | "edit-macro" | "remove-macro" | "none" = "none";
-
-  let indexToModify: number = -1;
+  let indexToModify = -1;
 </script>
 
-<div class="w-full text-white flex flex-col gap-1">
-  <div class="relative flex flex-col rounded-md border border-neutral-500">
-    <table>
+<div class="data-list-component">
+  <div class="data-list-scroll">
+    <table class="settings-data-table macros-table">
       <thead>
         <tr>
           <th>{$translations.settings.macros.macros.modal.handler}</th>
           <th>{$translations.settings.macros.macros.modal.prefix}</th>
           <th>{$translations.settings.macros.macros.modal.text}</th>
-          <th aria-hidden="true"></th>
+          <th class="list-actions-heading" aria-label="Actions"></th>
         </tr>
       </thead>
-      <tbody class="small-scrollbar">
+      <tbody>
         {#each macros as { handler, prefix, text }, index}
           <tr>
-            <td>
-              <span>{handler}</span>
+            <td class="macro-handler">{handler}</td>
+            <td class="list-muted-cell">
+              {prefix || $translations.states.none}
             </td>
             <td>
-              {#if prefix}
-                <span>{prefix}</span>
-              {:else}
-                <span class="text-neutral-400">{$translations.states.none}</span
-                >
-              {/if}
+              <span class="macro-text-preview" title={text}>{text}</span>
             </td>
-            <td>
-              <span>{text}</span>
-            </td>
-            <td>
-              <div class="flex">
-                <Button
-                  class="bg-transparent hover:bg-transparent !p-0"
-                  on:click="{function () {
+            <td class="list-actions-cell">
+              <div class="list-actions">
+                <button
+                  type="button"
+                  class="list-icon-button"
+                  aria-label="Edit macro"
+                  title="Edit macro"
+                  on:click={() => {
                     indexToModify = index;
-                    actionMode = 'edit-macro';
-                  }}"
+                    actionMode = "edit-macro";
+                  }}
                 >
-                  <Svg
-                    icon="mdiPencil"
-                    class="w-6 h-6 cursor-pointer"
-                    svgClass="hover:fill-green-600"
-                  />
-                </Button>
-                <Button
-                  class="bg-transparent hover:bg-transparent !p-0"
-                  on:click="{function () {
+                  <Svg icon="mdiPencil" class="list-action-icon" />
+                </button>
+                <button
+                  type="button"
+                  class="list-icon-button danger"
+                  aria-label="Remove macro"
+                  title="Remove macro"
+                  on:click={() => {
                     indexToModify = index;
-                    actionMode = 'remove-macro';
-                  }}"
+                    actionMode = "remove-macro";
+                  }}
                 >
-                  <Svg
-                    icon="mdiTrashCanOutline"
-                    class="w-6 h-6 cursor-pointer"
-                    svgClass="hover:fill-red-600"
-                  />
-                </Button>
+                  <Svg icon="mdiTrashCanOutline" class="list-action-icon" />
+                </button>
               </div>
             </td>
+          </tr>
+        {:else}
+          <tr>
+            <td class="list-empty-cell" colspan="4">{$translations.states.none}</td>
           </tr>
         {/each}
       </tbody>
     </table>
   </div>
-  <div>
-    <Button
-      on:click="{function () {
-        indexToModify = -1;
-        actionMode = 'add-macro';
-      }}"
-    >
-      {$translations.settings.macros.macros.table.button}
-    </Button>
-  </div>
+  <Button
+    class="list-add-button"
+    type="button"
+    on:click={() => {
+      indexToModify = -1;
+      actionMode = "add-macro";
+    }}
+  >
+    {$translations.settings.macros.macros.table.button}
+  </Button>
 </div>
 
 {#if actionMode !== "none"}
-  <EditMacros
-    bind:actionMode
-    bind:indexToModify
-  />
+  <EditMacros bind:actionMode bind:indexToModify />
 {/if}
-
-<style>
-  th,
-  td {
-    @apply text-left py-1 px-3 h-full;
-  }
-
-  th:nth-child(1),
-  td:nth-child(1) {
-    @apply w-48 border-r border-neutral-500;
-  }
-
-  th:nth-child(2),
-  td:nth-child(2) {
-    @apply w-32 border-r border-neutral-500;
-  }
-
-  th:nth-child(3),
-  td:nth-child(3) {
-    @apply w-[calc(24rem-3rem)];
-  }
-
-  td:last-child {
-    @apply w-12 px-0;
-  }
-
-  thead tr {
-    @apply border-b border-neutral-500;
-  }
-
-  tbody {
-    @apply h-64 block overflow-y-scroll;
-  }
-
-  tbody tr {
-    @apply border-b border-neutral-700;
-  }
-
-  thead,
-  tbody tr {
-    @apply table table-fixed w-[calc(12rem+8rem+24rem)];
-  }
-
-  thead {
-    @apply pr-[10px] w-[calc((12rem+8rem+(24rem-3rem))-10px)];
-  }
-
-  table {
-    @apply w-full;
-  }
-</style>

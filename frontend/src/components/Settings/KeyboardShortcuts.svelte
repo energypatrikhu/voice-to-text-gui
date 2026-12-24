@@ -12,131 +12,82 @@
     | "edit-shortcut"
     | "remove-shortcut"
     | "none" = "none";
-
-  let indexToModify: number = -1;
+  let indexToModify = -1;
 </script>
 
-<div class="w-full text-white flex flex-col gap-1">
-  <div class="relative flex flex-col rounded-md border border-neutral-500">
-    <table>
+<div class="data-list-component">
+  <div class="data-list-scroll">
+    <table class="settings-data-table shortcuts-table">
       <thead>
         <tr>
           <th>{$translations.settings.input.keyboardShortcuts.table.prefix}</th>
           <th>{$translations.settings.input.keyboardShortcuts.table.shortcut}</th>
-          <th aria-hidden="true"></th>
+          <th class="list-actions-heading" aria-label="Actions"></th>
         </tr>
       </thead>
-      <tbody class="small-scrollbar">
+      <tbody>
         {#each keyboardShortcuts as { outputPrefix, shortcut }, index}
           <tr>
-            <td>
-              {#if outputPrefix}
-                <span>{outputPrefix}</span>
-              {:else}
-                <span class=" text-neutral-400"
-                  >{$translations.states.none}</span
-                >
-              {/if}
+            <td class="list-muted-cell">
+              {outputPrefix || $translations.states.none}
             </td>
             <td>
-              <span>{shortcut.join(" + ")}</span>
-            </td>
-            <td>
-              <div class="flex">
-                <Button
-                  class="bg-transparent hover:bg-transparent !p-0"
-                  on:click="{function () {
-                    indexToModify = index;
-                    actionMode = 'edit-shortcut';
-                  }}"
-                >
-                  <Svg
-                    icon="mdiPencil"
-                    class="w-6 h-6 cursor-pointer"
-                    svgClass="hover:fill-green-600"
-                  />
-                </Button>
-                <Button
-                  class="bg-transparent hover:bg-transparent !p-0"
-                  on:click="{function () {
-                    indexToModify = index;
-                    actionMode = 'remove-shortcut';
-                  }}"
-                >
-                  <Svg
-                    icon="mdiTrashCanOutline"
-                    class="w-6 h-6 cursor-pointer"
-                    svgClass="hover:fill-red-600"
-                  />
-                </Button>
+              <div class="key-sequence">
+                {#each shortcut as key, keyIndex}
+                  {#if keyIndex > 0}<span class="key-separator">+</span>{/if}
+                  <kbd>{key}</kbd>
+                {/each}
               </div>
             </td>
+            <td class="list-actions-cell">
+              <div class="list-actions">
+                <button
+                  type="button"
+                  class="list-icon-button"
+                  aria-label="Edit shortcut"
+                  title="Edit shortcut"
+                  on:click={() => {
+                    indexToModify = index;
+                    actionMode = "edit-shortcut";
+                  }}
+                >
+                  <Svg icon="mdiPencil" class="list-action-icon" />
+                </button>
+                <button
+                  type="button"
+                  class="list-icon-button danger"
+                  aria-label="Remove shortcut"
+                  title="Remove shortcut"
+                  on:click={() => {
+                    indexToModify = index;
+                    actionMode = "remove-shortcut";
+                  }}
+                >
+                  <Svg icon="mdiTrashCanOutline" class="list-action-icon" />
+                </button>
+              </div>
+            </td>
+          </tr>
+        {:else}
+          <tr>
+            <td class="list-empty-cell" colspan="3">{$translations.states.none}</td>
           </tr>
         {/each}
       </tbody>
     </table>
   </div>
-  <div>
-    <Button
-      on:click="{function () {
-        indexToModify = -1;
-        actionMode = 'add-shortcut';
-      }}"
-    >
-      {$translations.settings.input.keyboardShortcuts.table.button}
-    </Button>
-  </div>
+  <Button
+    class="list-add-button"
+    type="button"
+    on:click={() => {
+      indexToModify = -1;
+      actionMode = "add-shortcut";
+    }}
+  >
+    {$translations.settings.input.keyboardShortcuts.table.button}
+  </Button>
 </div>
 
 {#if actionMode !== "none"}
-  <EditShortcut
-    bind:actionMode
-    bind:indexToModify
-  />
+  <EditShortcut bind:actionMode bind:indexToModify />
 {/if}
-
-<style>
-  th,
-  td {
-    @apply text-left py-1 px-3;
-  }
-
-  th:nth-child(1),
-  td:nth-child(1) {
-    @apply w-48 border-r border-neutral-500;
-  }
-
-  th:nth-child(2),
-  td:nth-child(2) {
-    @apply w-[calc(24rem-3rem)];
-  }
-
-  td:last-child {
-    @apply w-12 px-0 flex;
-  }
-
-  thead tr {
-    @apply border-b border-neutral-500;
-  }
-
-  tbody {
-    @apply h-64 block overflow-y-scroll;
-  }
-
-  tbody tr {
-    @apply border-b border-neutral-700;
-  }
-
-  thead,
-  tbody tr {
-    @apply table table-fixed w-[calc(12rem+24rem)];
-  }
-
-  thead {
-    @apply pr-[10px] w-[calc((12rem+(24rem-3rem))-10px)];
-  }
-
-  table {
-    @apply w-full;
-  }
-</style>

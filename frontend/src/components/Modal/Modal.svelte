@@ -10,7 +10,7 @@
 </script>
 
 <form
-  class="modal-surface {_class} relative max-h-full max-w-full w-[30rem] overflow-hidden p-2"
+  class="modal-surface {_class} relative max-h-full max-w-full w-[30rem] p-2"
   on:submit|preventDefault
 >
   {#if header !== ""}
@@ -23,7 +23,7 @@
       {/if}
     </div>
   {/if}
-  <div class="flex flex-col items-stretch gap-3 p-3 text-left text-sm">
+  <div class="modal-content flex flex-col items-stretch gap-3 p-3 text-left text-sm">
     <slot />
   </div>
 </form>

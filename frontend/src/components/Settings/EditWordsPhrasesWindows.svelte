@@ -11,150 +11,128 @@
   export let indexToModify: number;
 
   let value =
-    indexToModify !== -1 ?
-      itemName === "customWordsAndPhrases" ?
-        $config.speechRecognition.customWordsAndPhrases[indexToModify]
-      : $config.windowAllowList.windows[indexToModify]
-    : "";
+    indexToModify !== -1
+      ? itemName === "customWordsAndPhrases"
+        ? $config.speechRecognition.customWordsAndPhrases[indexToModify] ?? ""
+        : $config.windowAllowList.windows[indexToModify] ?? ""
+      : "";
 
   $: title =
-    actionMode !== "none" ?
-      itemName === "customWordsAndPhrases" ?
-        (
-          actionMode in
-          $translations.settings.speechRecognition.customWordsAndPhrases.modal
-            .titles
-        ) ?
-          $translations.settings.speechRecognition.customWordsAndPhrases.modal
-            .titles[actionMode]
-        : ""
-      : (
-        actionMode in
-        $translations.settings.windowAllowList.windows.modal.titles
-      ) ?
-        $translations.settings.windowAllowList.windows.modal.titles[actionMode]
-      : ""
-    : "";
+    actionMode !== "none"
+      ? itemName === "customWordsAndPhrases"
+        ? $translations.settings.speechRecognition.customWordsAndPhrases.modal.titles[actionMode]
+        : $translations.settings.windowAllowList.windows.modal.titles[actionMode]
+      : "";
+
+  $: fieldLabel =
+    itemName === "customWordsAndPhrases"
+      ? $translations.settings.speechRecognition.customWordsAndPhrases.modal.wordPhrase
+      : $translations.settings.windowAllowList.windows.modal.windowName;
+
+  function saveItem() {
+    const nextValue = value.trim();
+    if (!nextValue) return;
+
+    config.update((current) => {
+      if (itemName === "customWordsAndPhrases") {
+        const currentItems = current.speechRecognition.customWordsAndPhrases;
+        const nextItems = [...currentItems];
+        if (actionMode === "add-item") nextItems.push(nextValue);
+        else if (actionMode === "edit-item" && indexToModify >= 0 && indexToModify < nextItems.length) {
+          nextItems[indexToModify] = nextValue;
+        }
+        return {
+          ...current,
+          speechRecognition: {
+            ...current.speechRecognition,
+            customWordsAndPhrases: nextItems,
+          },
+        };
+      }
+
+      const currentItems = current.windowAllowList.windows;
+      const nextItems = [...currentItems];
+      if (actionMode === "add-item") nextItems.push(nextValue);
+      else if (actionMode === "edit-item" && indexToModify >= 0 && indexToModify < nextItems.length) {
+        nextItems[indexToModify] = nextValue;
+      }
+      return {
+        ...current,
+        windowAllowList: {
+          ...current.windowAllowList,
+          windows: nextItems,
+        },
+      };
+    });
+
+    actionMode = "none";
+  }
+
+  function removeItem() {
+    config.update((current) => {
+      if (itemName === "customWordsAndPhrases") {
+        return {
+          ...current,
+          speechRecognition: {
+            ...current.speechRecognition,
+            customWordsAndPhrases: current.speechRecognition.customWordsAndPhrases.filter(
+              (_item, index) => index !== indexToModify,
+            ),
+          },
+        };
+      }
+
+      return {
+        ...current,
+        windowAllowList: {
+          ...current.windowAllowList,
+          windows: current.windowAllowList.windows.filter(
+            (_item, index) => index !== indexToModify,
+          ),
+        },
+      };
+    });
+    actionMode = "none";
+  }
 </script>
 
 <!-- svelte-ignore a11y-click-events-have-key-events -->
 <!-- svelte-ignore a11y-no-static-element-interactions -->
 <div
-  on:click|self="{() => (actionMode = 'none')}"
-  class="w-full h-[calc(100%-48px)] top-12 left-0 flex items-center justify-center fixed bg-black/25 backdrop-blur"
+  class="modal-overlay"
+  on:click|self={() => (actionMode = "none")}
 >
-  <Modal header="{title}">
-    <span
-      >{itemName === "customWordsAndPhrases" ?
-        $translations.settings.speechRecognition.customWordsAndPhrases.modal
-          .wordPhrase
-      : $translations.settings.windowAllowList.windows.modal.windowName}:</span
-    >
-    {#if itemName === "customWordsAndPhrases"}
-      <Textarea
-        placeholder="{$translations.settings.speechRecognition
-          .customWordsAndPhrases.modal.wordPhrase}"
-        bind:value
-        disabled="{actionMode === 'remove-item'}"
-        required
-      />
-    {:else if itemName === "windows"}
-      <Input
-        placeholder="{$translations.settings.windowAllowList.windows.modal
-          .windowName}"
-        bind:value
-        disabled="{actionMode === 'remove-item'}"
-        required
-      />
-    {/if}
-
-    <div class="flex justify-around w-full">
-      {#if actionMode !== "remove-item"}
-        <Button
-          type="button"
-          on:click="{function () {
-            if (!value) return;
-
-            switch (actionMode) {
-              case 'add-item': {
-                switch (itemName) {
-                  case 'customWordsAndPhrases': {
-                    $config.speechRecognition.customWordsAndPhrases = [
-                      ...$config.speechRecognition.customWordsAndPhrases,
-                      value,
-                    ];
-                    break;
-                  }
-
-                  case 'windows': {
-                    $config.windowAllowList.windows = [
-                      ...$config.windowAllowList.windows,
-                      value,
-                    ];
-                    break;
-                  }
-                }
-                break;
-              }
-
-              case 'edit-item': {
-                switch (itemName) {
-                  case 'customWordsAndPhrases': {
-                    $config.speechRecognition.customWordsAndPhrases[
-                      indexToModify
-                    ] = value;
-                    break;
-                  }
-
-                  case 'windows': {
-                    $config.windowAllowList.windows[indexToModify] = value;
-                    break;
-                  }
-                }
-                break;
-              }
-            }
-
-            actionMode = 'none';
-          }}"
-        >
-          {$translations.buttons.save}
-        </Button>
+  <Modal header={title}>
+    <label class="modal-field">
+      <span>{fieldLabel}</span>
+      {#if itemName === "customWordsAndPhrases"}
+        <Textarea
+          placeholder={fieldLabel}
+          bind:value
+          disabled={actionMode === "remove-item"}
+          required
+        />
       {:else}
-        <Button
-          type="button"
-          on:click="{function () {
-            switch (itemName) {
-              case 'customWordsAndPhrases': {
-                $config.speechRecognition.customWordsAndPhrases.splice(
-                  indexToModify,
-                  1,
-                );
-                $config.speechRecognition.customWordsAndPhrases =
-                  $config.speechRecognition.customWordsAndPhrases;
-                break;
-              }
+        <Input
+          placeholder={fieldLabel}
+          bind:value
+          disabled={actionMode === "remove-item"}
+          required
+        />
+      {/if}
+    </label>
 
-              case 'windows': {
-                $config.windowAllowList.windows.splice(indexToModify, 1);
-                $config.windowAllowList.windows =
-                  $config.windowAllowList.windows;
-                break;
-              }
-            }
-
-            actionMode = 'none';
-          }}"
-        >
+    <div class="modal-actions">
+      {#if actionMode === "remove-item"}
+        <Button type="button" on:click={removeItem}>
           {$translations.buttons.remove}
         </Button>
+      {:else}
+        <Button type="button" disabled={!value.trim()} on:click={saveItem}>
+          {$translations.buttons.save}
+        </Button>
       {/if}
-
-      <Button
-        type="button"
-        btnType="cancel"
-        on:click="{() => (actionMode = 'none')}"
-      >
+      <Button type="button" btnType="cancel" on:click={() => (actionMode = "none")}>
         {$translations.buttons.cancel}
       </Button>
     </div>

@@ -9,137 +9,105 @@
     | ConfigOptions["speechRecognition"]["customWordsAndPhrases"]
     | ConfigOptions["windowAllowList"]["windows"];
   export let itemName: "customWordsAndPhrases" | "windows";
-  export let disabled: boolean = false;
-  export let disabledText: string | undefined = undefined;
+  export let disabled = false;
 
   let actionMode: "add-item" | "edit-item" | "remove-item" | "none" = "none";
+  let indexToModify = -1;
 
-  let indexToModify: number = -1;
+  $: editLabel = itemName === "customWordsAndPhrases"
+    ? $translations.settings.speechRecognition.customWordsAndPhrases.modal.titles["edit-item"]
+    : $translations.settings.windowAllowList.windows.modal.titles["edit-item"];
+  $: removeLabel = itemName === "customWordsAndPhrases"
+    ? $translations.settings.speechRecognition.customWordsAndPhrases.modal.titles["remove-item"]
+    : $translations.settings.windowAllowList.windows.modal.titles["remove-item"];
 </script>
 
-<div class="w-full relative text-white flex flex-col gap-1">
+<div class="data-list-component">
   {#if disabled}
-    <div
-      class="absolute w-full h-full z-10 flex flex-col justify-center items-center text-3xl"
-    >
+    <div class="list-disabled-note" role="status">
+      <Svg icon="mdiInformationOutline" class="list-note-icon" />
       <span>{$translations.states.disabled}</span>
-      <span class="text-xl text-neutral-300">{disabledText ?? ""}</span>
+      <span class="list-disabled-detail">
+        {$translations.settings.windowAllowList.this.name}
+      </span>
     </div>
   {/if}
-  <div class="relative flex flex-col rounded-md border border-neutral-500">
-    <table>
+
+  <div class="data-list-scroll" class:is-disabled={disabled}>
+    <table class="settings-data-table words-table">
       <thead>
         <tr>
-          {#if itemName === "customWordsAndPhrases"}
-            <th
-              >{$translations.settings.speechRecognition.customWordsAndPhrases
-                .table.title}</th
-            >
-          {:else}
-            <th>{$translations.settings.windowAllowList.windows.table.title}</th
-            >
-          {/if}
-          <th aria-hidden="true"></th>
+          <th>
+            {#if itemName === "customWordsAndPhrases"}
+              {$translations.settings.speechRecognition.customWordsAndPhrases.table.title}
+            {:else}
+              {$translations.settings.windowAllowList.windows.table.title}
+            {/if}
+          </th>
+          <th class="list-actions-heading" aria-label="Actions"></th>
         </tr>
       </thead>
-      <tbody class="small-scrollbar">
+      <tbody>
         {#each items as item, index}
           <tr>
-            <td>
-              <span>{item}</span>
-            </td>
-            <td>
-              <div class="flex">
-                <Button
-                  class="bg-transparent hover:bg-transparent !p-0"
-                  on:click="{function () {
+            <td class="list-value-cell">{item}</td>
+            <td class="list-actions-cell">
+              <div class="list-actions">
+                <button
+                  type="button"
+                  class="list-icon-button"
+                  aria-label={editLabel}
+                  title={editLabel}
+                  disabled={disabled}
+                  on:click={() => {
                     indexToModify = index;
-                    actionMode = 'edit-item';
-                  }}"
+                    actionMode = "edit-item";
+                  }}
                 >
-                  <Svg
-                    icon="mdiPencil"
-                    class="w-6 h-6 cursor-pointer"
-                    svgClass="hover:fill-green-600"
-                  />
-                </Button>
-                <Button
-                  class="bg-transparent hover:bg-transparent !p-0"
-                  on:click="{function () {
+                  <Svg icon="mdiPencil" class="list-action-icon" />
+                </button>
+                <button
+                  type="button"
+                  class="list-icon-button danger"
+                  aria-label={removeLabel}
+                  title={removeLabel}
+                  disabled={disabled}
+                  on:click={() => {
                     indexToModify = index;
-                    actionMode = 'remove-item';
-                  }}"
+                    actionMode = "remove-item";
+                  }}
                 >
-                  <Svg
-                    icon="mdiTrashCanOutline"
-                    class="w-6 h-6 cursor-pointer"
-                    svgClass="hover:fill-red-600"
-                  />
-                </Button>
+                  <Svg icon="mdiTrashCanOutline" class="list-action-icon" />
+                </button>
               </div>
             </td>
+          </tr>
+        {:else}
+          <tr>
+            <td class="list-empty-cell" colspan="2">{$translations.states.none}</td>
           </tr>
         {/each}
       </tbody>
     </table>
   </div>
-  <div>
-    <Button
-      on:click="{function () {
-        indexToModify = -1;
-        actionMode = 'add-item';
-      }}"
-    >
-      {#if itemName === "customWordsAndPhrases"}
-        {$translations.settings.speechRecognition.customWordsAndPhrases.table
-          .button}
-      {:else}
-        {$translations.settings.windowAllowList.windows.table.button}
-      {/if}
-    </Button>
-  </div>
+
+  <Button
+    class="list-add-button"
+    type="button"
+    disabled={disabled}
+    on:click={() => {
+      indexToModify = -1;
+      actionMode = "add-item";
+    }}
+  >
+    {#if itemName === "customWordsAndPhrases"}
+      {$translations.settings.speechRecognition.customWordsAndPhrases.table.button}
+    {:else}
+      {$translations.settings.windowAllowList.windows.table.button}
+    {/if}
+  </Button>
 </div>
 
 {#if actionMode !== "none"}
-  <EditItem
-    bind:actionMode
-    bind:itemName
-    bind:indexToModify
-  />
+  <EditItem bind:actionMode bind:itemName bind:indexToModify />
 {/if}
-
-<style>
-  th,
-  td {
-    @apply w-[calc((48rem)-48px)] text-left py-1 px-3;
-  }
-
-  td:last-child {
-    @apply w-fit px-0 flex;
-  }
-
-  thead tr {
-    @apply border-b border-neutral-500;
-  }
-
-  tbody {
-    @apply h-64 block overflow-y-scroll;
-  }
-
-  tbody tr {
-    @apply border-b border-neutral-700;
-  }
-
-  thead,
-  tbody tr {
-    @apply table table-fixed w-[48rem];
-  }
-
-  thead {
-    @apply pr-[10px] w-[calc((48rem-48px)-10px)];
-  }
-
-  table {
-    @apply w-full;
-  }
-</style>
