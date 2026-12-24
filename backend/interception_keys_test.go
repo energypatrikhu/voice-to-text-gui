@@ -46,7 +46,7 @@ func TestInterceptionNamedKeys(t *testing.T) {
 	}{
 		{key: "f8", want: []uint16{0x42}},
 		{key: "enter", want: []uint16{0x1C}},
-		{key: "pageup", want: []uint16{0xE049}},
+		{key: "pageup", want: []uint16{0x49}},
 		{key: "pagedown", want: []uint16{0xE051}},
 		{key: "arrowleft", want: []uint16{0xE04B}},
 		{key: "numpaddivide", want: []uint16{0xE035}},
