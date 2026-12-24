@@ -153,7 +153,7 @@ func (s *DesktopService) loadState() {
 	}
 	_ = writeJSON(filepath.Join(s.dataDir, "config.json"), s.config)
 
-	if savedMacros := readJSONSlice(filepath.Join(s.dataDir, "macros.json")); len(savedMacros) > 0 {
+	if savedMacros := readJSONSlice(filepath.Join(s.dataDir, "macros.json")); savedMacros != nil {
 		s.macros = savedMacros
 	}
 	_ = writeJSON(filepath.Join(s.dataDir, "macros.json"), s.macros)
@@ -937,7 +937,7 @@ func (s *DesktopService) executeCommand(command string, fromSpeech bool) {
 	case "parancsok", "commands", "cmd", "cmds", "listcmds", "listcmd", "commandlist":
 		s.log("Commands: activeWindow, exit, mtaMode, showActiveButtons, exitMta, update, macro:<handler>", "Info", false)
 
-	case "frissítés", "up", "update", "updateapp":
+	case "frissítés", "!", "up", "update", "updateapp":
 		s.log("The Wails updater has not been migrated yet.", "Warning", false)
 
 	default:

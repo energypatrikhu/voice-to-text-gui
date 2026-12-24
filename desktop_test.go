@@ -209,3 +209,17 @@ func TestServeCustomAudioOnlyServesConfiguredFile(t *testing.T) {
 		t.Fatalf("unconfigured custom audio status = %d, want 404", response.Code)
 	}
 }
+
+func TestReadJSONSlicePreservesEmptyMacroList(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "macros.json")
+	if err := os.WriteFile(path, []byte("[]"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got := readJSONSlice(path)
+	if got == nil {
+		t.Fatal("an explicit empty JSON array should remain a non-nil empty macro list")
+	}
+	if len(got) != 0 {
+		t.Fatalf("readJSONSlice returned %d macros, want 0", len(got))
+	}
+}
