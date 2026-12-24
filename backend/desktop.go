@@ -48,15 +48,14 @@ type Macro struct {
 }
 
 type BootstrapData struct {
-	Config                      map[string]any "json:\"config\""
-	Macros                      []Macro        "json:\"macros\""
-	Translations                map[string]any "json:\"translations\""
-	AppVersion                  string         "json:\"appVersion\""
-	WailsVersion                string         "json:\"wailsVersion\""
-	StartupDate                 string         "json:\"startupDate\""
-	Mode                        string         "json:\"mode\""
-	InterceptionDriverInstalled bool           "json:\"interceptionDriverInstalled\""
-	InterceptionActive          bool           "json:\"interceptionActive\""
+	Config                map[string]any        `json:"config"`
+	Macros                []Macro               `json:"macros"`
+	Translations          map[string]any        `json:"translations"`
+	AppVersion            string                `json:"appVersion"`
+	WailsVersion          string                `json:"wailsVersion"`
+	StartupDate           string                `json:"startupDate"`
+	Mode                  string                `json:"mode"`
+	KeyboardBackendStatus KeyboardBackendStatus `json:"keyboardBackendStatus"`
 }
 
 
