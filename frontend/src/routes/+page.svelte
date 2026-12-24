@@ -3,7 +3,6 @@
   import Header from "$components/Header.svelte";
   import Layout from "$components/Layout.svelte";
   import TextInput from "$components/TextInput.svelte";
-  import app from "$stores/app";
   import config from "$stores/config";
   import translations from "$stores/translations";
   import { eConsole } from "$stores/console";
@@ -19,23 +18,6 @@
 
 <Layout transition={false}>
   <div class="home-page">
-    <header class="page-heading">
-      <div>
-        <h1 class="page-title">{isHungarian ? "Voice to Text" : "Voice to Text"}</h1>
-        <p class="page-description">
-          {isHungarian
-            ? "Offline beszédfelismerés és közvetlen szövegbevitel bármelyik alkalmazásba."
-            : "Offline speech recognition with direct text input into any application."}
-        </p>
-      </div>
-      <div class="app-status">
-        <span class="status-dot" class:starting={!$app.ready}></span>
-        {$app.ready
-          ? (isHungarian ? "Készen áll" : "Ready")
-          : (isHungarian ? "Indítás..." : "Starting")}
-      </div>
-    </header>
-
     <section class="dictation-panel">
       <div class="dictation-panel-heading">
         <div>
