@@ -1,6 +1,5 @@
 <script lang="ts">
   import { page } from "$app/stores";
-  import Svg from "$components/Svg.svelte";
   import app from "$stores/app";
   import translations from "$stores/translations";
   import { webPaths } from "$libs/webPaths";
@@ -25,13 +24,8 @@
   <header class="app-header">
     <div class="app-header-inner">
       <a href="/" class="app-brand" aria-label="Voice To Text home">
-        <span class="brand-mark" aria-hidden="true">
-          <span></span><span></span><span></span><span></span><span></span>
-        </span>
-        <span class="brand-copy">
-          <strong>voice<span>to</span>text</strong>
-          <small>LOCAL DICTATION</small>
-        </span>
+        <span class="brand-icon" aria-hidden="true">V</span>
+        <span class="brand-copy"><strong>Voice to Text</strong></span>
       </a>
 
       <nav class="primary-nav" aria-label="Main navigation">
@@ -41,17 +35,17 @@
             class:active={activePage.href === navElement.href}
             aria-current={activePage.href === navElement.href ? "page" : undefined}
           >
-            <Svg class="nav-icon" icon={navElement.icon} />
-            <span>{$translations.navigation[navElement.title]}</span>
+            {$translations.navigation[navElement.title]}
           </a>
         {/each}
       </nav>
 
-      <div class="header-runtime">
+      <div class="header-runtime" aria-label={$app.ready ? "Application ready" : "Application starting"}>
         <span class="runtime-indicator" class:starting={!$app.ready}></span>
-        <span>{$app.ready ? "READY" : "STARTING"}</span>
-        <span class="runtime-divider">/</span>
-        <span class="runtime-version">v{$app.appVersion || "—"}</span>
+        <span>{$app.ready ? "Ready" : "Starting"}</span>
+        {#if $app.appVersion}
+          <span class="runtime-version">v{$app.appVersion}</span>
+        {/if}
       </div>
     </div>
   </header>
