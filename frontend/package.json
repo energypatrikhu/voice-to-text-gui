@@ -35,6 +35,7 @@
     "tailwindcss-all": "0.0.2",
     "typescript": "5.9.3",
     "vite": "5.4.21",
-    "svelte-check": "3.8.6"
+    "svelte-check": "3.8.6",
+    "@sveltejs/vite-plugin-svelte": "4.0.4"
   }
 }

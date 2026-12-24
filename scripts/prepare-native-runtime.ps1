@@ -397,7 +397,7 @@ New-Item -ItemType Directory -Force -Path $cacheRoot | Out-Null
 # Check pinned versions during build/runtime preparation, never in the app.
 Show-PinnedReleaseUpdateStatus "li-ruijie" "whisper-cpp-win-vulkan" $WhisperVersion
 Show-PinnedReleaseUpdateStatus "oblitum" "Interception" $InterceptionVersion
-Show-PinnedReleaseUpdateStatus "k2-fsa" "sherpa-onnx" $sherpaOnnxVersion
+Write-Host "[COMPATIBILITY PIN] k2-fsa/sherpa-onnx remains at $sherpaOnnxVersion because the bundled Piper VITS voices still require the v1.13.8 espeak-ng data_dir API." -ForegroundColor DarkCyan
 Show-PinnedGitTagUpdateStatus "k2-fsa" "sherpa-onnx" $sherpaModelsRelease $sherpaModelsCommit
 Show-PinnedHuggingFaceModelUpdateStatus $whisperModelRepository $whisperModelRevision
 

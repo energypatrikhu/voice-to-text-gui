@@ -13,17 +13,6 @@ const config: UserConfig = {
   },
   build: {
     minify: !isDev ? "esbuild" : false,
-    chunkSizeWarningLimit: 100000,
-    rollupOptions: {
-      output: {
-        manualChunks(id) {
-          if (id.includes("node_modules")) {
-            const parts = id.split("node_modules/");
-            return parts[1].split("/")[0].toString();
-          }
-        },
-      },
-    },
   },
 };
 
