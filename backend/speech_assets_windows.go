@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"encoding/hex"
 	"fmt"
 	"io"
@@ -372,11 +373,11 @@ func (p *windowsPlatform) releaseASREngine() {
 	}
 }
 
-func (p *windowsPlatform) prepareSpeechAssets(announceStartup bool) {
+func (p *windowsPlatform) prepareSpeechAssets(announceStartup bool) error {
 	p.speechRefreshMu.Lock()
 	defer p.speechRefreshMu.Unlock()
 	if p.speechClosed.Load() {
-		return
+		return fmt.Errorf("speech runtime is shutting down")
 	}
 
 	config := p.service.configSnapshot()
@@ -384,8 +385,12 @@ func (p *windowsPlatform) prepareSpeechAssets(announceStartup bool) {
 	if ttsLanguage == "" {
 		ttsLanguage = "hu"
 	}
-	if err := p.ensureASREngine(); err != nil {
-		p.service.log("Automatic speech recognition setup failed: "+err.Error(), "Error", false)
+
+	var setupErrors []error
+	asrErr := p.ensureASREngine()
+	if asrErr != nil {
+		p.service.log("Automatic speech recognition setup failed: "+asrErr.Error(), "Error", false)
+		setupErrors = append(setupErrors, fmt.Errorf("speech recognition: %w", asrErr))
 	} else {
 		p.asrMu.Lock()
 		provider := "unknown"
@@ -400,7 +405,7 @@ func (p *windowsPlatform) prepareSpeechAssets(announceStartup bool) {
 	speechEnabled := boolValue(nestedMap(feedback, "speech")["enabled"])
 	var ttsErr error
 	if p.speechClosed.Load() {
-		return
+		return fmt.Errorf("speech runtime is shutting down")
 	}
 	if speechEnabled {
 		ttsErr = p.ensureTTSEngine(ttsLanguage)
@@ -409,15 +414,19 @@ func (p *windowsPlatform) prepareSpeechAssets(announceStartup bool) {
 	}
 	if ttsErr != nil {
 		p.service.log("Automatic speech synthesis setup failed: "+ttsErr.Error(), "Error", false)
+		setupErrors = append(setupErrors, fmt.Errorf("speech synthesis: %w", ttsErr))
 	} else if speechEnabled {
 		p.service.log("Speech synthesis is ready and its selected voice is loaded ("+ttsLanguage+")", "Info", false)
 	}
 
-	if announceStartup && speechEnabled && ttsErr == nil && !p.speechClosed.Load() {
+	if err := errors.Join(setupErrors...); err != nil {
+		return err
+	}
+	if announceStartup && speechEnabled && !p.speechClosed.Load() {
 		p.service.speakFeedback(p.service.translation("Application started!", "speechFeedback", "index", "appStarted"))
 	}
+	return nil
 }
-
 func completePiperVoice(model, tokens, dataDir string) bool {
 	for _, path := range []string{
 		model, tokens,

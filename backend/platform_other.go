@@ -16,6 +16,10 @@ func (unsupportedPlatform) Speak(string) error { return errors.New("speech synth
 func (unsupportedPlatform) TypeText(string,time.Duration) error { return errors.New("text injection is not available on this platform yet") }
 func (unsupportedPlatform) SendKey(string) error { return errors.New("key injection is not available on this platform yet") }
 func (unsupportedPlatform) ActiveWindowName() string { return "" }
+func (unsupportedPlatform) SetShortcutRecording(bool) {}
+func (unsupportedPlatform) ListAvailableWindows() ([]AvailableWindow, error) {
+	return nil, errors.New("window enumeration is only supported on Windows")
+}
 
 func (unsupportedPlatform) KeyboardBackendStatus() KeyboardBackendStatus {
 	return KeyboardBackendStatus{}

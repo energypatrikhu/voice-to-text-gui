@@ -109,9 +109,11 @@ type windowsPlatform struct {
 	asrMu             sync.Mutex
 	asrEngine         *whisperASREngine
 	asrModelKey       string
-	keyboardBackend     string
-	interceptionActive  bool
-	interceptionBackend *interceptionKeyboardBackend
+	keyboardBackend        string
+	keyboardBackendError   string
+	interceptionActive     bool
+	interceptionBackend    *interceptionKeyboardBackend
+	shortcutCapture        bool
 	cancel            context.CancelFunc
 	keys             chan keyboardHookEvent
 	mice             chan mouseHookEvent
@@ -132,6 +134,18 @@ func newPlatformRuntime(s *DesktopService) platformRuntime {
 }
 
 func (p *windowsPlatform) Start() error {
+	p.mu.Lock()
+	if p.active {
+		p.mu.Unlock()
+		return p.prepareSpeechAssets(false)
+	}
+	p.mu.Unlock()
+
+	p.speechClosed.Store(false)
+	if err := p.prepareSpeechAssets(true); err != nil {
+		return fmt.Errorf("prepare offline speech engines: %w", err)
+	}
+
 	p.mu.Lock()
 	if p.active {
 		p.mu.Unlock()
@@ -170,10 +184,8 @@ func (p *windowsPlatform) Start() error {
 		}
 	}
 	p.service.log("Global keyboard and mouse hooks installed", "Info", false)
-	go p.prepareSpeechAssets(true)
 	return nil
 }
-
 func (p *windowsPlatform) Close() {
 	p.speechClosed.Store(true)
 	p.mu.Lock()
@@ -218,6 +230,8 @@ func (p *windowsPlatform) KeyboardBackendStatus() KeyboardBackendStatus {
 	}
 	p.outputMu.Lock()
 	status.InterceptionActive = p.interceptionActive && p.interceptionBackend != nil
+	status.ActiveBackend = p.keyboardBackend
+	status.Error = p.keyboardBackendError
 	p.outputMu.Unlock()
 	return status
 }
@@ -226,38 +240,56 @@ func (p *windowsPlatform) SetKeyboardBackend(backend string) error {
 	backend = normalizeKeyboardBackend(backend)
 	p.outputMu.Lock()
 	defer p.outputMu.Unlock()
-	p.keyboardBackend = backend
 
 	switch backend {
 	case "winapi":
 		var closeErr error
 		if p.interceptionBackend != nil {
-			closeErr = errors.Join(closeErr, p.interceptionBackend.Close())
+			closeErr = p.interceptionBackend.Close()
 			p.interceptionBackend = nil
 		}
 		p.interceptionActive = false
-		return closeErr
+		p.keyboardBackend = "winapi"
+		p.keyboardBackendError = ""
+		if closeErr != nil {
+			// SendInput remains available even if an old Interception handle
+			// reports a close error.
+			p.keyboardBackendError = closeErr.Error()
+		}
+		return nil
+
 	case "interception":
 		if p.interceptionActive && p.interceptionBackend != nil {
+			p.keyboardBackend = "interception"
+			p.keyboardBackendError = ""
 			return nil
 		}
-		p.interceptionActive = false
 		if !p.interceptionDriverInstalled() {
-			return fmt.Errorf("Interception driver is not installed; use Install driver in keyboard settings")
+			err := fmt.Errorf("Interception driver is not installed; install the driver and restart Windows if requested")
+			p.keyboardBackendError = err.Error()
+			return err
 		}
 		dllPath, err := p.findInterceptionDLL()
 		if err != nil {
+			p.keyboardBackendError = err.Error()
 			return err
 		}
 		backendInstance, err := newInterceptionKeyboardBackend(dllPath)
 		if err != nil {
-			return fmt.Errorf("initialize Interception through %s: %w", dllPath, err)
+			err = fmt.Errorf("initialize Interception through %s: %w", dllPath, err)
+			p.keyboardBackendError = err.Error()
+			return err
 		}
 		p.interceptionBackend = backendInstance
 		p.interceptionActive = true
+		p.keyboardBackend = "interception"
+		p.keyboardBackendError = ""
 		return nil
+
 	default:
-		return fmt.Errorf("unsupported keyboard backend %q", backend)
+		err := fmt.Errorf("unsupported keyboard backend %q", backend)
+		p.keyboardBackendError = err.Error()
+		return err
 	}
 }
 
@@ -332,10 +364,15 @@ func (p *windowsPlatform) handleInput(key string, down bool, wasMatched *bool, t
 		}
 	}
 	active := p.recording != nil
+	capturingShortcut := p.shortcutCapture
 	p.mu.Unlock()
 
 	config := p.service.configSnapshot()
 	p.logActiveKeys(config, pressed)
+
+	if capturingShortcut {
+		return
+	}
 
 	if key == "escape" && down {
 		if active {
@@ -401,6 +438,17 @@ func (p *windowsPlatform) handleInput(key string, down bool, wasMatched *bool, t
 	}
 }
 
+func (p *windowsPlatform) SetShortcutRecording(enabled bool) {
+	p.mu.Lock()
+	p.shortcutCapture = enabled
+	if enabled {
+		for key := range p.pressed {
+			delete(p.pressed, key)
+		}
+	}
+	p.mu.Unlock()
+}
+
 func (p *windowsPlatform) logMatchedShortcut(pressed map[string]bool) {
 	keys := make([]string, 0, len(pressed))
 	for key := range pressed {
@@ -414,7 +462,11 @@ func (p *windowsPlatform) RefreshSpeechModels() {
 	if p.speechClosed.Load() {
 		return
 	}
-	go p.prepareSpeechAssets(false)
+	go func() {
+		if err := p.prepareSpeechAssets(false); err != nil {
+			p.service.log("Speech model refresh failed: "+err.Error(), "Error", false)
+		}
+	}()
 }
 
 func (p *windowsPlatform) ensureTTSEngine(language string) error {
@@ -510,10 +562,14 @@ func (p *windowsPlatform) allowedWindow(config map[string]any) bool {
 		return true
 	}
 
-	name := strings.ToLower(p.ActiveWindowName())
+	executablePath := activeWindowExecutablePath()
+	executableName := filepath.Base(executablePath)
+	if executablePath == "" {
+		executableName = p.ActiveWindowName()
+	}
 	windowsList, _ := allowList["windows"].([]any)
 	for _, item := range windowsList {
-		if strings.EqualFold(strings.TrimSpace(fmt.Sprint(item)), name) {
+		if windowAllowListEntryMatches(fmt.Sprint(item), executableName, executablePath) {
 			return true
 		}
 	}
@@ -1168,25 +1224,13 @@ func parsePCM16WAV(data []byte) (rate, channels int, pcm []byte, err error) {
 }
 
 func (p *windowsPlatform) ActiveWindowName() string {
+	if executablePath := activeWindowExecutablePath(); executablePath != "" {
+		return filepath.Base(executablePath)
+	}
 	hwnd, _, _ := procGetForegroundWindow.Call()
 	if hwnd == 0 {
 		return ""
 	}
-
-	var pid uint32
-	procGetWindowThreadProcessId.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
-	if pid != 0 {
-		process, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
-		if err == nil {
-			defer windows.CloseHandle(process)
-			buf := make([]uint16, 32768)
-			size := uint32(len(buf))
-			if windows.QueryFullProcessImageName(process, 0, &buf[0], &size) == nil {
-				return filepath.Base(windows.UTF16ToString(buf[:size]))
-			}
-		}
-	}
-
 	length, _, _ := procGetWindowTextLengthW.Call(hwnd)
 	if length == 0 {
 		return ""

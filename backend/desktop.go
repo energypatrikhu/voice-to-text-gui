@@ -22,8 +22,17 @@ import (
 var translationFiles embed.FS
 
 type KeyboardBackendStatus struct {
-	InterceptionDriverInstalled bool `json:"interceptionDriverInstalled"`
-	InterceptionActive          bool `json:"interceptionActive"`
+	InterceptionDriverInstalled bool   `json:"interceptionDriverInstalled"`
+	InterceptionActive          bool   `json:"interceptionActive"`
+	SelectedBackend             string `json:"selectedBackend"`
+	ActiveBackend               string `json:"activeBackend"`
+	Error                       string `json:"error,omitempty"`
+}
+
+type AvailableWindow struct {
+	Title          string `json:"title"`
+	Executable     string `json:"executable"`
+	ExecutablePath string `json:"executablePath"`
 }
 
 type platformRuntime interface {
@@ -35,6 +44,8 @@ type platformRuntime interface {
 	ActiveWindowName() string
 	KeyboardBackendStatus() KeyboardBackendStatus
 	SetKeyboardBackend(backend string) error
+	SetShortcutRecording(enabled bool)
+	ListAvailableWindows() ([]AvailableWindow, error)
 	InstallKeyboardBackendDriver(backend string) error
 	RefreshSpeechModels()
 }
@@ -58,7 +69,8 @@ type BootstrapData struct {
 
 
 type DesktopService struct {
-	mu sync.RWMutex
+	mu           sync.RWMutex
+	initializeMu sync.Mutex
 
 	app          *application.App
 	platform     platformRuntime
@@ -352,6 +364,17 @@ func keyboardBackendLabel(backend string) string {
 	return "Windows API"
 }
 
+func windowAllowListEntryMatches(entry, activeName, activePath string) bool {
+	entry = strings.TrimSpace(entry)
+	if entry == "" {
+		return false
+	}
+	if strings.ContainsAny(entry, `/\\`) {
+		return activePath != "" && strings.EqualFold(filepath.Clean(entry), filepath.Clean(activePath))
+	}
+	return strings.EqualFold(filepath.Base(entry), filepath.Base(activeName))
+}
+
 func (s *DesktopService) translation(fallback string, path ...string) string {
 	s.mu.RLock()
 	var value any = s.translations
@@ -459,37 +482,44 @@ func (s *DesktopService) log(message string, severity string, debug bool) {
 }
 
 func (s *DesktopService) Initialize() (BootstrapData, error) {
-	s.mu.Lock()
+	s.initializeMu.Lock()
+	defer s.initializeMu.Unlock()
+
+	s.mu.RLock()
 	alreadyInitialized := s.initialized
-	if !alreadyInitialized {
-		s.initialized = true
-	}
 	migratedFrom := s.migratedFrom
-	s.mu.Unlock()
+	s.mu.RUnlock()
 
 	if !alreadyInitialized {
+		// Start waits for the configured offline speech engines to be
+		// provisioned, initialized, and warmed up. The frontend keeps the
+		// startup console visible until this call returns successfully.
 		if err := s.platform.Start(); err != nil {
-			s.log("Global input initialization failed: "+err.Error(), "Error", false)
+			s.log("Application is not ready: "+err.Error(), "Error", false)
+			return BootstrapData{}, err
 		}
+		s.mu.Lock()
+		s.initialized = true
+		s.mu.Unlock()
+
 		if migratedFrom != "" {
 			s.log("Imported existing settings and macros from the previous user-data folder.", "Info", false)
 		}
 		s.log("Wails 3 desktop backend ready", "Info", false)
 	}
 
-	status := s.platform.KeyboardBackendStatus()
 	s.mu.RLock()
 	data := BootstrapData{
-		Config:                jsonClone(s.config),
-		Macros:                append([]Macro(nil), s.macros...),
-		Translations:          jsonClone(s.translations),
-		AppVersion:            "1.4.13-wails3",
-		WailsVersion:          "3.1.0",
-		StartupDate:           s.startupDate,
-		Mode:                  "production",
-		KeyboardBackendStatus: status,
+		Config:       jsonClone(s.config),
+		Macros:       append([]Macro(nil), s.macros...),
+		Translations: jsonClone(s.translations),
+		AppVersion:   "1.4.13-wails3",
+		WailsVersion: "3.1.0",
+		StartupDate:  s.startupDate,
+		Mode:         "production",
 	}
 	s.mu.RUnlock()
+	data.KeyboardBackendStatus = s.keyboardBackendStatus()
 	return data, nil
 }
 
@@ -497,22 +527,83 @@ func (s *DesktopService) SaveConfig(value map[string]any) error {
 	return s.updateConfig(value)
 }
 
+func (s *DesktopService) keyboardBackendStatus() KeyboardBackendStatus {
+	status := s.platform.KeyboardBackendStatus()
+	s.mu.RLock()
+	status.SelectedBackend = normalizeKeyboardBackend(nestedMap(s.config, "others")["keyboardBackend"])
+	s.mu.RUnlock()
+	return status
+}
+
 func (s *DesktopService) GetKeyboardBackendStatus() KeyboardBackendStatus {
-	return s.platform.KeyboardBackendStatus()
+	return s.keyboardBackendStatus()
+}
+
+// SelectKeyboardBackend activates a backend before saving it. A backend that
+// cannot be initialized is never written into the user's configuration.
+func (s *DesktopService) SelectKeyboardBackend(backend string) (KeyboardBackendStatus, error) {
+	if backend != "winapi" && backend != "interception" {
+		return s.keyboardBackendStatus(), fmt.Errorf("unknown keyboard backend %q", backend)
+	}
+
+	s.mu.RLock()
+	oldBackend := normalizeKeyboardBackend(nestedMap(s.config, "others")["keyboardBackend"])
+	s.mu.RUnlock()
+
+	if err := s.platform.SetKeyboardBackend(backend); err != nil {
+		status := s.keyboardBackendStatus()
+		s.emit("keyboard-backends:updated", status)
+		return status, err
+	}
+
+	s.mu.Lock()
+	others := nestedMap(s.config, "others")
+	others["keyboardBackend"] = backend
+	s.config["others"] = others
+	updated := jsonClone(s.config)
+	s.mu.Unlock()
+
+	if err := writeJSON(filepath.Join(s.dataDir, "config.json"), updated); err != nil {
+		_ = s.platform.SetKeyboardBackend(oldBackend)
+		s.mu.Lock()
+		others = nestedMap(s.config, "others")
+		others["keyboardBackend"] = oldBackend
+		s.config["others"] = others
+		updated = jsonClone(s.config)
+		s.mu.Unlock()
+		status := s.keyboardBackendStatus()
+		s.emit("config:updated", updated)
+		s.emit("keyboard-backends:updated", status)
+		return status, fmt.Errorf("save keyboard backend selection: %w", err)
+	}
+
+	s.log(fmt.Sprintf("%s keyboard backend enabled", keyboardBackendLabel(backend)), "Info", false)
+	s.emit("config:updated", updated)
+	status := s.keyboardBackendStatus()
+	s.emit("keyboard-backends:updated", status)
+	return status, nil
 }
 
 func (s *DesktopService) InstallKeyboardBackendDriver(backend string) (KeyboardBackendStatus, error) {
 	if backend != "interception" {
-		return s.platform.KeyboardBackendStatus(), fmt.Errorf("unknown keyboard backend %q", backend)
+		return s.keyboardBackendStatus(), fmt.Errorf("unknown keyboard backend %q", backend)
 	}
 	if err := s.platform.InstallKeyboardBackendDriver(backend); err != nil {
-		status := s.platform.KeyboardBackendStatus()
+		status := s.keyboardBackendStatus()
 		s.emit("keyboard-backends:updated", status)
 		return status, err
 	}
-	status := s.platform.KeyboardBackendStatus()
+	status := s.keyboardBackendStatus()
 	s.emit("keyboard-backends:updated", status)
 	return status, nil
+}
+
+func (s *DesktopService) SetShortcutRecording(enabled bool) {
+	s.platform.SetShortcutRecording(enabled)
+}
+
+func (s *DesktopService) ListAvailableWindows() ([]AvailableWindow, error) {
+	return s.platform.ListAvailableWindows()
 }
 
 func (s *DesktopService) SaveMacros(value []Macro) error {
@@ -561,10 +652,17 @@ func (s *DesktopService) updateConfig(value any) error {
 	if oldKeyboardBackend != newKeyboardBackend || !keyboardBackendActive(s.platform.KeyboardBackendStatus(), newKeyboardBackend) {
 		if err := s.platform.SetKeyboardBackend(newKeyboardBackend); err != nil {
 			s.log(fmt.Sprintf("%s keyboard backend could not be activated: %s", keyboardBackendLabel(newKeyboardBackend), err), "Error", false)
+			s.mu.Lock()
+			others = nestedMap(s.config, "others")
+			others["keyboardBackend"] = oldKeyboardBackend
+			s.config["others"] = others
+			config = jsonClone(s.config)
+			s.mu.Unlock()
+			s.emit("config:updated", config)
 		} else {
 			s.log(fmt.Sprintf("%s keyboard backend enabled", keyboardBackendLabel(newKeyboardBackend)), "Info", false)
 		}
-		s.emit("keyboard-backends:updated", s.platform.KeyboardBackendStatus())
+		s.emit("keyboard-backends:updated", s.keyboardBackendStatus())
 	}
 
 	if err := writeJSON(filepath.Join(s.dataDir, "config.json"), config); err != nil {
