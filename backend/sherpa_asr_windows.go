@@ -274,11 +274,17 @@ func newSherpaASREngine(
 	}
 
 	// Sherpa-ONNX v2.0.4 Windows x64 C ABI. Rumble-2-Flash uses the
-	// Qwen3-ASR config layout. Offsets match the upstream c-api.h:
+	// Qwen3-ASR config layout. Offsets match the v2.0.4 c-api.h:
 	// feature sample_rate/dim 0/4; model tokens 104, threads 112, provider 120;
 	// qwen3_asr frontend 416, encoder 424, decoder 432, tokenizer 440,
 	// max_total_len 448, max_new_tokens 452, temperature 456, top_p 460,
-	// seed 464, hotwords 472; decoding method 528.
+	// seed 464, hotwords 472; decoding_method 544.
+	//
+	// v2.x added w2v_bert_ctc and kaldi to OfflineModelConfig, moving
+	// decoding_method from 528 to 544. Writing at the old v1.13.8 offset
+	// overwrites lm_config.model with "greedy_search" and leaves the actual
+	// decoding_method unset. The decoder currently defaults to greedy search,
+	// but the LM config is corrupted and must remain zero-initialized.
 	storage := new([256]uintptr) // 2048 bytes; zeroed and larger than the C config.
 	base := unsafe.Pointer(&storage[0])
 	writeI32 := func(offset uintptr, value int32) {
@@ -314,7 +320,7 @@ func newSherpaASREngine(
 	writeF32(460, 0.8)
 	writeI32(464, 42)
 	writePtr(472, &emptyBytes[0])
-	writePtr(528, &greedyBytes[0])
+	writePtr(544, &greedyBytes[0])
 
 	engine.recognizer = createRecognizer((*byte)(base))
 	runtime.KeepAlive(storage)
