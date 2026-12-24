@@ -265,7 +265,7 @@ func virtualHIDSupportsScanCode(scanCode uint16) bool {
 		0x1C, 0x1D, 0x1E, 0x1F, 0x20, 0x21, 0x22, 0x23, 0x24,
 		0x25, 0x26, 0x27, 0x28, 0x29, 0x2A, 0x2B, 0x2C, 0x2D,
 		0x2E, 0x2F, 0x30, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36,
-		0x37, 0x39, 0x3A, 0x45, 0x46, 0x56, 0x57, 0x58:
+		0x37, 0x38, 0x39, 0x3A, 0x45, 0x46, 0x56, 0x57, 0x58:
 		return true
 	}
 	if code >= 0x3B && code <= 0x44 {
@@ -307,8 +307,8 @@ func sendVirtualHIDStrokes(backend *virtualHIDKeyboardBackend, strokes []uint16,
 	for _, scanCode := range strokes {
 		if err := backend.SendKey(scanCode, true); err != nil {
 			var cleanupErr error
-			for _, pressedCode := range pressed {
-				cleanupErr = errors.Join(cleanupErr, backend.SendKey(pressedCode, false))
+			for i := len(pressed) - 1; i >= 0; i-- {
+				cleanupErr = errors.Join(cleanupErr, backend.SendKey(pressed[i], false))
 			}
 			return errors.Join(fmt.Errorf("HID key-down 0x%04X: %w", scanCode, err), cleanupErr)
 		}
@@ -319,13 +319,16 @@ func sendVirtualHIDStrokes(backend *virtualHIDKeyboardBackend, strokes []uint16,
 		time.Sleep(delayAfterPress)
 	}
 
+	// HID reports represent the entire pressed-key state. Release the
+	// character before its modifier so a Shift/AltGr chord remains modified
+	// until the character key is up.
 	var releaseErr error
-	for _, scanCode := range strokes {
-		releaseErr = errors.Join(releaseErr, backend.SendKey(scanCode, false))
+	for i := len(strokes) - 1; i >= 0; i-- {
+		releaseErr = errors.Join(releaseErr, backend.SendKey(strokes[i], false))
 	}
 	if releaseErr != nil {
-		for _, scanCode := range strokes {
-			releaseErr = errors.Join(releaseErr, backend.SendKey(scanCode, false))
+		for i := len(strokes) - 1; i >= 0; i-- {
+			releaseErr = errors.Join(releaseErr, backend.SendKey(strokes[i], false))
 		}
 	}
 
