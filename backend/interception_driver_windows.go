@@ -27,38 +27,42 @@ type interceptionKeyboardStroke struct {
 // The legacy helper selects the first keyboard slot with a hardware ID,
 // including virtual HID devices, and sends one stroke per interception_send.
 type interceptionKeyboardBackend struct {
-	dll             *syscall.LazyDLL
-	createContext   *syscall.LazyProc
-	destroyContext  *syscall.LazyProc
-	getHardwareID  *syscall.LazyProc
-	send            *syscall.LazyProc
+	dll             *syscall.DLL
+	createContext   *syscall.Proc
+	destroyContext  *syscall.Proc
+	getHardwareID  *syscall.Proc
+	send            *syscall.Proc
 	context         uintptr
 	device          uintptr
 }
 
 func newInterceptionKeyboardBackend(dllPath string) (*interceptionKeyboardBackend, error) {
-	dll := syscall.NewLazyDLL(dllPath)
-	if err := dll.Load(); err != nil {
+	dll, err := syscall.LoadDLL(dllPath)
+	if err != nil {
 		return nil, fmt.Errorf("load Interception DLL %s: %w", dllPath, err)
 	}
 
-	backend := &interceptionKeyboardBackend{
-		dll:            dll,
-		createContext:  dll.NewProc("interception_create_context"),
-		destroyContext: dll.NewProc("interception_destroy_context"),
-		getHardwareID:  dll.NewProc("interception_get_hardware_id"),
-		send:           dll.NewProc("interception_send"),
-	}
-	for name, proc := range map[string]*syscall.LazyProc{
-		"interception_create_context":  backend.createContext,
-		"interception_destroy_context": backend.destroyContext,
-		"interception_get_hardware_id": backend.getHardwareID,
-		"interception_send":            backend.send,
-	} {
-		if err := proc.Find(); err != nil {
+	backend := &interceptionKeyboardBackend{dll: dll}
+	resolve := func(name string) (*syscall.Proc, error) {
+		proc, err := dll.FindProc(name)
+		if err != nil {
 			_ = dll.Release()
 			return nil, fmt.Errorf("resolve Interception function %s: %w", name, err)
 		}
+		return proc, nil
+	}
+
+	if backend.createContext, err = resolve("interception_create_context"); err != nil {
+		return nil, err
+	}
+	if backend.destroyContext, err = resolve("interception_destroy_context"); err != nil {
+		return nil, err
+	}
+	if backend.getHardwareID, err = resolve("interception_get_hardware_id"); err != nil {
+		return nil, err
+	}
+	if backend.send, err = resolve("interception_send"); err != nil {
+		return nil, err
 	}
 
 	context, _, callErr := backend.createContext.Call()
