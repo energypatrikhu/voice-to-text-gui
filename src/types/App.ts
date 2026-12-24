@@ -5,4 +5,5 @@ export interface App {
   ready: boolean;
   mode: "development" | "production";
   interceptionDriverInstalled: boolean;
+  interceptionActive: boolean;
 }

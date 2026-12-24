@@ -16,3 +16,9 @@ func (unsupportedPlatform) Speak(string) error { return errors.New("speech synth
 func (unsupportedPlatform) TypeText(string,time.Duration) error { return errors.New("text injection is not available on this platform yet") }
 func (unsupportedPlatform) SendKey(string) error { return errors.New("key injection is not available on this platform yet") }
 func (unsupportedPlatform) ActiveWindowName() string { return "" }
+
+func (unsupportedPlatform) InterceptionDriverInstalled() bool { return false }
+func (unsupportedPlatform) InterceptionActive() bool { return false }
+func (unsupportedPlatform) SetInterception(bool) error {
+	return errors.New("Interception is only supported on Windows")
+}

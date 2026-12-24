@@ -28,6 +28,9 @@ type platformRuntime interface {
 	TypeText(text string, delay time.Duration) error
 	SendKey(key string) error
 	ActiveWindowName() string
+	InterceptionDriverInstalled() bool
+	InterceptionActive() bool
+	SetInterception(enabled bool) error
 }
 
 type Macro struct {
@@ -415,16 +418,6 @@ func (s *DesktopService) Initialize() (BootstrapData, error) {
 	if !alreadyInitialized {
 		s.initialized = true
 	}
-	data := BootstrapData{
-		Config:                      jsonClone(s.config),
-		Macros:                      append([]Macro(nil), s.macros...),
-		Translations:                jsonClone(s.translations),
-		AppVersion:                  "1.4.13-wails3",
-		WailsVersion:                "3.1.0",
-		StartupDate:                 s.startupDate,
-		Mode:                        "production",
-		InterceptionDriverInstalled: false,
-	}
 	migratedFrom := s.migratedFrom
 	s.mu.Unlock()
 
@@ -437,6 +430,20 @@ func (s *DesktopService) Initialize() (BootstrapData, error) {
 		}
 		s.log("Wails 3 desktop backend ready", "Info", false)
 	}
+
+	s.mu.RLock()
+	data := BootstrapData{
+		Config:                      jsonClone(s.config),
+		Macros:                      append([]Macro(nil), s.macros...),
+		Translations:                jsonClone(s.translations),
+		AppVersion:                  "1.4.13-wails3",
+		WailsVersion:                "3.1.0",
+		StartupDate:                 s.startupDate,
+		Mode:                        "production",
+		InterceptionDriverInstalled: s.platform.InterceptionDriverInstalled(),
+		InterceptionActive:          s.platform.InterceptionActive(),
+	}
+	s.mu.RUnlock()
 	return data, nil
 }
 
@@ -469,12 +476,24 @@ func (s *DesktopService) updateConfig(value any) error {
 
 	s.mu.Lock()
 	oldLanguage := languageFromConfig(s.config)
+	oldInterception := boolValue(nestedMap(s.config, "others")["useInterception"])
 	s.config = mergeDefaults(defaultConfig(), next)
 	newLanguage := languageFromConfig(s.config)
+	newInterception := boolValue(nestedMap(s.config, "others")["useInterception"])
 	s.translations = loadTranslation(newLanguage)
 	config := jsonClone(s.config)
 	translations := jsonClone(s.translations)
 	s.mu.Unlock()
+
+	if oldInterception != newInterception || (newInterception && !s.platform.InterceptionActive()) {
+		if err := s.platform.SetInterception(newInterception); err != nil {
+			s.log("Interception backend could not be activated; SendInput remains active: "+err.Error(), "Warning", false)
+		} else if newInterception {
+			s.log("Interception keyboard backend enabled", "Info", false)
+		} else if oldInterception {
+			s.log("Interception keyboard backend disabled; SendInput is active", "Info", false)
+		}
+	}
 
 	if err := writeJSON(filepath.Join(s.dataDir, "config.json"), config); err != nil {
 		s.log("Could not save settings: "+err.Error(), "Error", false)
