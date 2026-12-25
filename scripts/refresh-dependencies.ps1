@@ -73,7 +73,7 @@ try {
         if (Test-Path -LiteralPath $migrationTasksPath) {
             $migrationTasks = [System.IO.File]::ReadAllText($migrationTasksPath)
             $knownTasks = @(
-                'Migrate remaining $app/stores usage',
+                'Migrate remaining $app/stores usages',
                 'Copy page.url before mutating it',
                 'CORS for static assets in development is handled by Vite'
             )
