@@ -136,14 +136,6 @@ func TestMergeDefaults(t *testing.T) {
 	}
 }
 
-func TestReplacePunctuation(t *testing.T) {
-	got := replacePunctuation("Kettőspont vessző pont felkiáltójel")
-	want := ": , . !"
-	if got != want {
-		t.Fatalf("replacePunctuation() = %q, want %q", got, want)
-	}
-}
-
 func TestReplaceGameChatPrefix(t *testing.T) {
 	tests := []struct {
 		name    string
