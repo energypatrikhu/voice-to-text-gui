@@ -37,6 +37,24 @@ function Get-GitHubHeaders([string] $UserAgent) {
     return $headers
 }
 
+function Get-GitHubRelease([string] $Owner, [string] $Repository, [string] $Version) {
+    $tag = $Version.Trim()
+    if (-not $tag.StartsWith("v", [System.StringComparison]::OrdinalIgnoreCase)) {
+        $tag = "v$tag"
+    }
+
+    $escapedTag = [uri]::EscapeDataString($tag)
+    $uri = "https://api.github.com/repos/$Owner/$Repository/releases/tags/$escapedTag"
+    $release = Invoke-RestMethod -Method Get -Uri $uri -Headers (Get-GitHubHeaders "voice-to-text-interception-runtime") -UseBasicParsing -TimeoutSec 30
+    if ($release.draft -or $release.prerelease) {
+        throw "Interception $tag is a draft or prerelease; only published stable releases are accepted."
+    }
+    if ($release.tag_name -ne $tag) {
+        throw "GitHub returned unexpected Interception release '$($release.tag_name)' for '$tag'."
+    }
+    return $release
+}
+
 function Get-LatestStableRelease {
     $uri = "https://api.github.com/repos/oblitum/Interception/releases?per_page=100"
     $releases = Invoke-RestMethod -Method Get -Uri $uri -Headers (Get-GitHubHeaders "voice-to-text-interception-updater") -UseBasicParsing -TimeoutSec 30
