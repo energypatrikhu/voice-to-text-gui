@@ -854,7 +854,6 @@
           {#snippet content()}
 <Select
             bind:value={$config.others.mtaConsoleInputMode}
-            disabled={!$config.replacers.gameChatPrefixes}
           >
             <Option value={true}>{$translations.states.enable}</Option>
             <Option value={false}>{$translations.states.disable}</Option>
