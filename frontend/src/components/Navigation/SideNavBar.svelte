@@ -25,7 +25,7 @@
       active={navElement.href !== "/"
         ? pathname.startsWith(navElement.href)
         : pathname === navElement.href}
-      on:click={() => (open = false)}
+      onclick={() => (open = false)}
     />
   {/each}
 </div>

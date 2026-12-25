@@ -1,6 +1,16 @@
+<svelte:options runes={true} />
 <script lang="ts">
-  export let value: any;
-  export let selected: boolean = false;
+  import type { Snippet } from "svelte";
+
+  let {
+    value,
+    selected = false,
+    children,
+  }: {
+    value: any;
+    selected?: boolean;
+    children: Snippet;
+  } = $props();
 </script>
 
 <option
@@ -8,5 +18,5 @@
   {value}
   {selected}
 >
-  <slot />
+  {@render children()}
 </option>

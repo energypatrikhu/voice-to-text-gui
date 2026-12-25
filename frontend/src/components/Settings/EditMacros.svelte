@@ -1,3 +1,4 @@
+<svelte:options runes={true} />
 <script lang="ts">
   import Button from "#components/Modal/Button.svelte";
   import Input from "#components/Modal/Input.svelte";
@@ -6,18 +7,23 @@
   import macros from "#stores/macros.js";
   import translations from "#stores/translations.js";
 
-  export let actionMode: "add-macro" | "edit-macro" | "remove-macro" | "none";
-  export let indexToModify: number;
+  let {
+    actionMode = $bindable(),
+    indexToModify = $bindable(),
+  }: {
+    actionMode: "add-macro" | "edit-macro" | "remove-macro" | "none";
+    indexToModify: number;
+  } = $props();
 
-  let { handler, prefix, text } =
-    indexToModify !== -1
-      ? { ...$macros[indexToModify] }
-      : { handler: "", prefix: "", text: "" };
+  let handler = $state(indexToModify !== -1 ? $macros[indexToModify].handler : "");
+  let prefix = $state(indexToModify !== -1 ? $macros[indexToModify].prefix : "");
+  let text = $state(indexToModify !== -1 ? $macros[indexToModify].text : "");
 
-  $: title =
+  let title = $derived(
     actionMode !== "none"
       ? $translations.settings.macros.macros.modal.titles[actionMode]
-      : "";
+      : "",
+  );
 
   function saveMacro() {
     if (!handler.trim() || !text.trim()) return;
@@ -44,11 +50,16 @@
     );
     actionMode = "none";
   }
+
+  function dismissOverlay(event: MouseEvent) {
+    if (event.target !== event.currentTarget) return;
+    actionMode = "none";
+  }
 </script>
 
 <!-- svelte-ignore a11y-click-events-have-key-events -->
 <!-- svelte-ignore a11y-no-static-element-interactions -->
-<div class="modal-overlay" on:click|self={() => (actionMode = "none")}>
+<div class="modal-overlay" onclick={dismissOverlay}>
   <Modal header={title}>
     <label class="modal-field">
       <span>{$translations.settings.macros.macros.modal.handler}</span>
@@ -82,15 +93,15 @@
 
     <div class="modal-actions">
       {#if actionMode === "remove-macro"}
-        <Button type="button" on:click={removeMacro}>
+        <Button type="button" onclick={removeMacro}>
           {$translations.buttons.remove}
         </Button>
       {:else}
-        <Button type="button" disabled={!handler.trim() || !text.trim()} on:click={saveMacro}>
+        <Button type="button" disabled={!handler.trim() || !text.trim()} onclick={saveMacro}>
           {$translations.buttons.save}
         </Button>
       {/if}
-      <Button type="button" btnType="cancel" on:click={() => (actionMode = "none")}>
+      <Button type="button" btnType="cancel" onclick={() => (actionMode = "none")}>
         {$translations.buttons.cancel}
       </Button>
     </div>

@@ -1,3 +1,4 @@
+<svelte:options runes={true} />
 <script lang="ts">
   import Button from "#components/Modal/Button.svelte";
   import Input from "#components/Modal/Input.svelte";
@@ -6,28 +7,37 @@
   import translations from "#stores/translations.js";
   import Textarea from "../Modal/Textarea.svelte";
 
-  export let actionMode: "add-item" | "edit-item" | "remove-item" | "none";
-  export let itemName: "customWordsAndPhrases" | "windows";
-  export let indexToModify: number;
+  let {
+    actionMode = $bindable(),
+    itemName = $bindable(),
+    indexToModify = $bindable(),
+  }: {
+    actionMode: "add-item" | "edit-item" | "remove-item" | "none";
+    itemName: "customWordsAndPhrases" | "windows";
+    indexToModify: number;
+  } = $props();
 
-  let value =
+  let value = $state(
     indexToModify !== -1
       ? itemName === "customWordsAndPhrases"
         ? $config.speechRecognition.customWordsAndPhrases[indexToModify] ?? ""
         : $config.windowAllowList.windows[indexToModify] ?? ""
-      : "";
+      : "",
+  );
 
-  $: title =
+  let title = $derived(
     actionMode !== "none"
       ? itemName === "customWordsAndPhrases"
         ? $translations.settings.speechRecognition.customWordsAndPhrases.modal.titles[actionMode]
         : $translations.settings.windowAllowList.windows.modal.titles[actionMode]
-      : "";
+      : "",
+  );
 
-  $: fieldLabel =
+  let fieldLabel = $derived(
     itemName === "customWordsAndPhrases"
       ? $translations.settings.speechRecognition.customWordsAndPhrases.modal.wordPhrase
-      : $translations.settings.windowAllowList.windows.modal.windowName;
+      : $translations.settings.windowAllowList.windows.modal.windowName,
+  );
 
   function saveItem() {
     const nextValue = value.trim();
@@ -94,14 +104,16 @@
     });
     actionMode = "none";
   }
+
+  function dismissOverlay(event: MouseEvent) {
+    if (event.target !== event.currentTarget) return;
+    actionMode = "none";
+  }
 </script>
 
 <!-- svelte-ignore a11y-click-events-have-key-events -->
 <!-- svelte-ignore a11y-no-static-element-interactions -->
-<div
-  class="modal-overlay"
-  on:click|self={() => (actionMode = "none")}
->
+<div class="modal-overlay" onclick={dismissOverlay}>
   <Modal header={title}>
     <label class="modal-field">
       <span>{fieldLabel}</span>
@@ -124,15 +136,15 @@
 
     <div class="modal-actions">
       {#if actionMode === "remove-item"}
-        <Button type="button" on:click={removeItem}>
+        <Button type="button" onclick={removeItem}>
           {$translations.buttons.remove}
         </Button>
       {:else}
-        <Button type="button" disabled={!value.trim()} on:click={saveItem}>
+        <Button type="button" disabled={!value.trim()} onclick={saveItem}>
           {$translations.buttons.save}
         </Button>
       {/if}
-      <Button type="button" btnType="cancel" on:click={() => (actionMode = "none")}>
+      <Button type="button" btnType="cancel" onclick={() => (actionMode = "none")}>
         {$translations.buttons.cancel}
       </Button>
     </div>

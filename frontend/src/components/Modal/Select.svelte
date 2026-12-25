@@ -1,18 +1,33 @@
+<svelte:options runes={true} />
 <script lang="ts">
-  export let name: string | undefined = undefined;
-  export let size: number | undefined = undefined;
-  export let required: boolean | undefined = undefined;
-  export let disabled: boolean | undefined = undefined;
-  export let value: any | undefined = undefined;
-  export let onChanged: ((value: any) => void) | undefined = undefined;
+  import type { Snippet } from "svelte";
 
-  function selectChanged(event: any) {
-    if (onChanged) onChanged(JSON.parse(event.target.value ?? ""));
+  let {
+    name = undefined,
+    size = undefined,
+    required = undefined,
+    disabled = undefined,
+    value = $bindable(),
+    onChanged = undefined,
+    children,
+  }: {
+    name?: string;
+    size?: number;
+    required?: boolean;
+    disabled?: boolean;
+    value?: any;
+    onChanged?: (value: any) => void;
+    children: Snippet;
+  } = $props();
+
+  function selectChanged(event: Event) {
+    const target = event.currentTarget as HTMLSelectElement;
+    if (onChanged) onChanged(JSON.parse(target.value ?? ""));
   }
 </script>
 
 <select
-  on:change="{selectChanged}"
+  onchange={selectChanged}
   {name}
   class="{size === undefined ? 'py-1 px-3' : (
     ''
@@ -22,7 +37,7 @@
   {disabled}
   bind:value
 >
-  <slot />
+  {@render children()}
 </select>
 
 <style>

@@ -1,3 +1,4 @@
+<svelte:options runes={true} />
 <script lang="ts">
   import { onMount } from "svelte";
   import Button from "#components/Modal/Button.svelte";
@@ -9,31 +10,46 @@
   import type { ConfigOptions } from "#types/ConfigOptions.js";
   import type { AvailableWindow } from "#types/AvailableWindow.js";
 
-  export let items:
-    | ConfigOptions["speechRecognition"]["customWordsAndPhrases"]
-    | ConfigOptions["windowAllowList"]["windows"];
-  export let itemName: "customWordsAndPhrases" | "windows";
-  export let disabled = false;
-  export let disabledText: string | undefined = undefined;
+  let {
+    items = $bindable(),
+    itemName,
+    disabled = false,
+    disabledText = undefined,
+  }: {
+    items:
+      | ConfigOptions["speechRecognition"]["customWordsAndPhrases"]
+      | ConfigOptions["windowAllowList"]["windows"];
+    itemName: "customWordsAndPhrases" | "windows";
+    disabled?: boolean;
+    disabledText?: string;
+  } = $props();
 
-  let actionMode: "add-item" | "edit-item" | "remove-item" | "none" = "none";
-  let indexToModify = -1;
-  let availableWindows: AvailableWindow[] = [];
-  let selectedWindowPath = "";
-  let customExecutable = "";
-  let windowsLoading = false;
-  let windowsError = "";
-  let customExecutableError = "";
+  let actionMode = $state<"add-item" | "edit-item" | "remove-item" | "none">("none");
+  let indexToModify = $state(-1);
+  let availableWindows = $state<AvailableWindow[]>([]);
+  let selectedWindowPath = $state("");
+  let customExecutable = $state("");
+  let windowsLoading = $state(false);
+  let windowsError = $state("");
+  let customExecutableError = $state("");
 
-  $: isHungarian = $config.feedback.language === "hu";
-  $: editLabel = itemName === "customWordsAndPhrases"
-    ? $translations.settings.speechRecognition.customWordsAndPhrases.modal.titles["edit-item"]
-    : $translations.settings.windowAllowList.windows.modal.titles["edit-item"];
-  $: removeLabel = itemName === "customWordsAndPhrases"
-    ? $translations.settings.speechRecognition.customWordsAndPhrases.modal.titles["remove-item"]
-    : $translations.settings.windowAllowList.windows.modal.titles["remove-item"];
-  $: selectedWindow = availableWindows.find((window) => window.executablePath === selectedWindowPath);
-  $: selectedWindowAlreadyAllowed = selectedWindow ? isWindowAlreadyAllowed(selectedWindow) : true;
+  let isHungarian = $derived($config.feedback.language === "hu");
+  let editLabel = $derived(
+    itemName === "customWordsAndPhrases"
+      ? $translations.settings.speechRecognition.customWordsAndPhrases.modal.titles["edit-item"]
+      : $translations.settings.windowAllowList.windows.modal.titles["edit-item"],
+  );
+  let removeLabel = $derived(
+    itemName === "customWordsAndPhrases"
+      ? $translations.settings.speechRecognition.customWordsAndPhrases.modal.titles["remove-item"]
+      : $translations.settings.windowAllowList.windows.modal.titles["remove-item"],
+  );
+  let selectedWindow = $derived(
+    availableWindows.find((window) => window.executablePath === selectedWindowPath),
+  );
+  let selectedWindowAlreadyAllowed = $derived(
+    selectedWindow ? isWindowAlreadyAllowed(selectedWindow) : true,
+  );
 
   onMount(() => {
     if (itemName === "windows") void refreshAvailableWindows();
@@ -135,7 +151,7 @@
           type="button"
           disabled={windowsLoading}
           loading={windowsLoading}
-          on:click={() => void refreshAvailableWindows()}
+          onclick={() => void refreshAvailableWindows()}
         >
           {isHungarian ? "Frissítés" : "Refresh"}
         </Button>
@@ -143,7 +159,7 @@
           class="list-add-button"
           type="button"
           disabled={!selectedWindowPath || windowsLoading || selectedWindowAlreadyAllowed}
-          on:click={addSelectedWindow}
+          onclick={addSelectedWindow}
         >
           {isHungarian ? "Ablak hozzáadása" : "Add window"}
         </Button>
@@ -159,7 +175,7 @@
             class="window-exe-input"
             bind:value={customExecutable}
             placeholder="app.exe or C:\Program Files\App\app.exe"
-            on:keydown={(event) => {
+            onkeydown={(event) => {
               if (event.key === "Enter") {
                 event.preventDefault();
                 addCustomExecutable();
@@ -171,7 +187,7 @@
           class="list-add-button"
           type="button"
           disabled={!customExecutable.trim()}
-          on:click={addCustomExecutable}
+          onclick={addCustomExecutable}
         >
           {isHungarian ? "EXE hozzáadása" : "Add executable"}
         </Button>
@@ -189,7 +205,7 @@
     <Button
       class="list-add-button"
       type="button"
-      on:click={() => {
+      onclick={() => {
         indexToModify = -1;
         actionMode = "add-item";
       }}
@@ -198,7 +214,7 @@
     </Button>
   {/if}
 
-  <div class="data-list-scroll" class:is-disabled={disabled}>
+  <div class={["data-list-scroll", { "is-disabled": disabled }]}>
     <table class="settings-data-table words-table">
       <thead>
         <tr>
@@ -225,7 +241,7 @@
                   class="list-icon-button"
                   aria-label={editLabel}
                   title={editLabel}
-                  on:click={() => {
+                  onclick={() => {
                     indexToModify = index;
                     actionMode = "edit-item";
                   }}
@@ -237,7 +253,7 @@
                   class="list-icon-button danger"
                   aria-label={removeLabel}
                   title={removeLabel}
-                  on:click={() => {
+                  onclick={() => {
                     indexToModify = index;
                     actionMode = "remove-item";
                   }}

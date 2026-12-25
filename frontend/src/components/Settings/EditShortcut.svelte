@@ -1,3 +1,4 @@
+<svelte:options runes={true} />
 <script lang="ts">
   import { Events } from "@wailsio/runtime";
   import { onMount } from "svelte";
@@ -8,28 +9,33 @@
   import translations from "#stores/translations.js";
   import { invokeDesktop } from "#libs/backend.js";
 
-  export let actionMode:
-    | "add-shortcut"
-    | "edit-shortcut"
-    | "remove-shortcut"
-    | "none";
-  export let indexToModify: number;
+  let {
+    actionMode = $bindable(),
+    indexToModify = $bindable(),
+  }: {
+    actionMode: "add-shortcut" | "edit-shortcut" | "remove-shortcut" | "none";
+    indexToModify: number;
+  } = $props();
 
-  let buttons: string[] =
+  let buttons = $state<string[]>(
     indexToModify !== -1
       ? [...$config.input.keyboardShortcuts[indexToModify].shortcut]
-      : [];
-  let outputPrefix =
+      : [],
+  );
+  let outputPrefix = $state(
     (indexToModify !== -1
       ? $config.input.keyboardShortcuts[indexToModify].outputPrefix
-      : "") ?? "";
-  let recording = false;
-  let captureError = "";
+      : "") ?? "",
+  );
+  let recording = $state(false);
+  let captureError = $state("");
 
-  $: isHungarian = $config.feedback.language === "hu";
-  $: title = actionMode !== "none"
-    ? $translations.settings.input.keyboardShortcuts.modal.titles[actionMode]
-    : "";
+  let isHungarian = $derived($config.feedback.language === "hu");
+  let title = $derived(
+    actionMode !== "none"
+      ? $translations.settings.input.keyboardShortcuts.modal.titles[actionMode]
+      : "",
+  );
 
   const modifierOrder = ["ctrl", "alt", "shift", "win"];
 
@@ -101,6 +107,12 @@
     actionMode = "none";
   }
 
+  function dismissOverlay(event: MouseEvent) {
+    if (event.target !== event.currentTarget) return;
+    stopRecording();
+    actionMode = "none";
+  }
+
   onMount(() => {
     const unsubscribe = Events.On("shortcut:captured", (event) => {
       if (!recording) return;
@@ -124,17 +136,11 @@
   });
 </script>
 
-<svelte:window on:keydown={blockRecordedKeys} />
+<svelte:window onkeydown={blockRecordedKeys} />
 
 <!-- svelte-ignore a11y-click-events-have-key-events -->
 <!-- svelte-ignore a11y-no-static-element-interactions -->
-<div
-  class="modal-overlay"
-  on:click|self={() => {
-    stopRecording();
-    actionMode = "none";
-  }}
->
+<div class="modal-overlay" onclick={dismissOverlay}>
   <Modal header={title}>
     <label class="modal-field">
       <span>{$translations.settings.input.keyboardShortcuts.modal.prefix}</span>
@@ -169,7 +175,7 @@
           class="shortcut-record-button"
           type="button"
           disabled={recording}
-          on:click={startRecording}
+          onclick={startRecording}
         >
           {isHungarian ? "Billentyű rögzítése" : "Record shortcut"}
         </Button>
@@ -178,7 +184,7 @@
             class="shortcut-cancel-recording"
             type="button"
             btnType="cancel"
-            on:click={stopRecording}
+            onclick={stopRecording}
           >
             {isHungarian ? "Mégse" : "Cancel recording"}
           </Button>
@@ -200,18 +206,18 @@
 
     <div class="modal-actions">
       {#if actionMode === "remove-shortcut"}
-        <Button type="button" on:click={removeShortcut}>
+        <Button type="button" onclick={removeShortcut}>
           {$translations.buttons.remove}
         </Button>
       {:else}
-        <Button type="button" disabled={buttons.length === 0 || recording} on:click={saveShortcut}>
+        <Button type="button" disabled={buttons.length === 0 || recording} onclick={saveShortcut}>
           {$translations.buttons.save}
         </Button>
       {/if}
       <Button
         type="button"
         btnType="cancel"
-        on:click={() => {
+        onclick={() => {
           stopRecording();
           actionMode = "none";
         }}

@@ -1,17 +1,36 @@
+<svelte:options runes={true} />
 <script lang="ts">
-  export let id: string | undefined = undefined;
-  export let useSplitterLine = true;
+  import type { Snippet } from "svelte";
+
+  let {
+    id = undefined,
+    useSplitterLine = true,
+    title,
+    description,
+    extra,
+    content,
+  }: {
+    id?: string;
+    useSplitterLine?: boolean;
+    title?: Snippet;
+    description?: Snippet;
+    extra?: Snippet;
+    content?: Snippet;
+  } = $props();
 </script>
 
-<section {id} class="settings-section" class:without-splitter={!useSplitterLine}>
+<section
+  {id}
+  class={["settings-section", { "without-splitter": !useSplitterLine }]}
+>
   <header class="settings-section-heading">
     <div>
-      <h2><slot name="title" /></h2>
-      <p><slot name="description" /></p>
+      <h2>{@render title?.()}</h2>
+      <p>{@render description?.()}</p>
     </div>
-    <div class="settings-section-extra"><slot name="extra" /></div>
+    <div class="settings-section-extra">{@render extra?.()}</div>
   </header>
   <div class="settings-section-content">
-    <slot name="content" />
+    {@render content?.()}
   </div>
 </section>

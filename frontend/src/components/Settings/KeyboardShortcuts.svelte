@@ -1,3 +1,4 @@
+<svelte:options runes={true} />
 <script lang="ts">
   import Button from "#components/Modal/Button.svelte";
   import EditShortcut from "#components/Settings/EditShortcut.svelte";
@@ -5,14 +6,16 @@
   import translations from "#stores/translations.js";
   import type { ConfigOptions } from "#types/ConfigOptions.js";
 
-  export let keyboardShortcuts: ConfigOptions["input"]["keyboardShortcuts"];
+  let {
+    keyboardShortcuts = $bindable(),
+  }: {
+    keyboardShortcuts: ConfigOptions["input"]["keyboardShortcuts"];
+  } = $props();
 
-  let actionMode:
-    | "add-shortcut"
-    | "edit-shortcut"
-    | "remove-shortcut"
-    | "none" = "none";
-  let indexToModify = -1;
+  let actionMode = $state<
+    "add-shortcut" | "edit-shortcut" | "remove-shortcut" | "none"
+  >("none");
+  let indexToModify = $state(-1);
 </script>
 
 <div class="data-list-component">
@@ -46,7 +49,7 @@
                   class="list-icon-button"
                   aria-label="Edit shortcut"
                   title="Edit shortcut"
-                  on:click={() => {
+                  onclick={() => {
                     indexToModify = index;
                     actionMode = "edit-shortcut";
                   }}
@@ -58,7 +61,7 @@
                   class="list-icon-button danger"
                   aria-label="Remove shortcut"
                   title="Remove shortcut"
-                  on:click={() => {
+                  onclick={() => {
                     indexToModify = index;
                     actionMode = "remove-shortcut";
                   }}
@@ -79,7 +82,7 @@
   <Button
     class="list-add-button"
     type="button"
-    on:click={() => {
+    onclick={() => {
       indexToModify = -1;
       actionMode = "add-shortcut";
     }}

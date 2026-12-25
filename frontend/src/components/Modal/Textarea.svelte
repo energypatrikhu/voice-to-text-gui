@@ -1,26 +1,42 @@
+<svelte:options runes={true} />
 <script lang="ts">
-  export let name: string | undefined = undefined;
-  export let cols: number | undefined = undefined;
-  export let rows: number | undefined = undefined;
-  export let placeholder: string | undefined = undefined;
-  export let disabled: boolean = false;
-  export let required: boolean = false;
-  export let value: string = "";
-  export { _class as class };
-
-  let _class = "";
+  let {
+    name = undefined,
+    cols = undefined,
+    rows = undefined,
+    placeholder = undefined,
+    disabled = false,
+    required = false,
+    value = $bindable(""),
+    class: className = "",
+    onkeyup,
+    onkeydown,
+    oninput,
+  }: {
+    name?: string;
+    cols?: number;
+    rows?: number;
+    placeholder?: string;
+    disabled?: boolean;
+    required?: boolean;
+    value?: string;
+    class?: string;
+    onkeyup?: (event: KeyboardEvent) => void;
+    onkeydown?: (event: KeyboardEvent) => void;
+    oninput?: (event: Event) => void;
+  } = $props();
 </script>
 
 <textarea
-  class="{_class} text-white border rounded-md border-neutral-500 w-full py-1 px-3 grow outline-hidden bg-transparent resize-none"
+  class="{className} text-white border rounded-md border-neutral-500 w-full py-1 px-3 grow outline-hidden bg-transparent resize-none"
   {name}
   {cols}
   {rows}
   {placeholder}
   {disabled}
   {required}
-  on:keyup
-  on:keydown
-  on:input
+  {onkeyup}
+  {onkeydown}
+  {oninput}
   bind:value
 ></textarea>

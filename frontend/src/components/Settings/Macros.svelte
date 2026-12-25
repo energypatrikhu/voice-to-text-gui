@@ -1,3 +1,4 @@
+<svelte:options runes={true} />
 <script lang="ts">
   import Button from "#components/Modal/Button.svelte";
   import EditMacros from "#components/Settings/EditMacros.svelte";
@@ -5,10 +6,10 @@
   import translations from "#stores/translations.js";
   import type { Macro } from "#types/Macro.js";
 
-  export let macros: Array<Macro>;
+  let { macros = $bindable() }: { macros: Array<Macro> } = $props();
 
-  let actionMode: "add-macro" | "edit-macro" | "remove-macro" | "none" = "none";
-  let indexToModify = -1;
+  let actionMode = $state<"add-macro" | "edit-macro" | "remove-macro" | "none">("none");
+  let indexToModify = $state(-1);
 </script>
 
 <div class="data-list-component">
@@ -39,7 +40,7 @@
                   class="list-icon-button"
                   aria-label="Edit macro"
                   title="Edit macro"
-                  on:click={() => {
+                  onclick={() => {
                     indexToModify = index;
                     actionMode = "edit-macro";
                   }}
@@ -51,7 +52,7 @@
                   class="list-icon-button danger"
                   aria-label="Remove macro"
                   title="Remove macro"
-                  on:click={() => {
+                  onclick={() => {
                     indexToModify = index;
                     actionMode = "remove-macro";
                   }}
@@ -72,7 +73,7 @@
   <Button
     class="list-add-button"
     type="button"
-    on:click={() => {
+    onclick={() => {
       indexToModify = -1;
       actionMode = "add-macro";
     }}

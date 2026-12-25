@@ -1,14 +1,28 @@
+<svelte:options runes={true} />
 <script lang="ts">
-  export let connectedSubSection = false;
-  export let wide = false;
+  import type { Snippet } from "svelte";
+
+  let {
+    connectedSubSection = false,
+    wide = false,
+    title,
+    description,
+    content,
+  }: {
+    connectedSubSection?: boolean;
+    wide?: boolean;
+    title?: Snippet;
+    description?: Snippet;
+    content?: Snippet;
+  } = $props();
 </script>
 
-<div class="setting-row" class:connected={connectedSubSection} class:wide={wide}>
+<div class={["setting-row", { connected: connectedSubSection, wide }]}>
   <div class="setting-row-copy">
-    <div><slot name="title" /></div>
-    <div><slot name="description" /></div>
+    <div>{@render title?.()}</div>
+    <div>{@render description?.()}</div>
   </div>
-  <div class="setting-row-control" class:wide>
-    <slot name="content" />
+  <div class={["setting-row-control", { wide }]}>
+    {@render content?.()}
   </div>
 </div>

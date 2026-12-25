@@ -1,17 +1,32 @@
+<svelte:options runes={true} />
 <script lang="ts">
+  import type { Snippet } from "svelte";
   import Svg from "#components/Svg.svelte";
   import { scale } from "svelte/transition";
 
-  export let header: string = "";
-  export let loading: boolean = false;
+  let {
+    header = "",
+    loading = false,
+    class: className = "",
+    onsubmit,
+    children,
+  }: {
+    header?: string;
+    loading?: boolean;
+    class?: string;
+    onsubmit?: (event: SubmitEvent) => void;
+    children: Snippet;
+  } = $props();
 
-  let _class = "";
-  export { _class as class };
+  function handleSubmit(event: SubmitEvent) {
+    event.preventDefault();
+    onsubmit?.(event);
+  }
 </script>
 
 <form
-  class="modal-surface {_class} relative max-h-full max-w-full w-120 p-2"
-  on:submit|preventDefault
+  class="modal-surface {className} relative max-h-full max-w-full w-120 p-2"
+  onsubmit={handleSubmit}
 >
   {#if header !== ""}
     <div class="relative mx-2 mt-1 flex items-center justify-between border-b border-slate-600/50 px-2 pb-3 pt-2 text-left text-base font-semibold text-slate-100">
@@ -24,6 +39,6 @@
     </div>
   {/if}
   <div class="modal-content flex flex-col items-stretch gap-3 p-3 text-left text-sm">
-    <slot />
+    {@render children()}
   </div>
 </form>

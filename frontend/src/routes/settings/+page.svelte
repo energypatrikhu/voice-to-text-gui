@@ -1,3 +1,4 @@
+<svelte:options runes={true} />
 <script lang="ts">
   import Header from "#components/Header.svelte";
   import Layout from "#components/Layout.svelte";
@@ -19,9 +20,9 @@
 
   type KeyboardBackend = "winapi" | "interception";
 
-  let installingBackend: "interception" | null = null;
-  let selectingBackend: KeyboardBackend | null = null;
-  let backendInstallError = "";
+  let installingBackend = $state<"interception" | null>(null);
+  let selectingBackend = $state<KeyboardBackend | null>(null);
+  let backendInstallError = $state("");
 
   async function selectKeyboardBackend(backend: KeyboardBackend) {
     if (selectingBackend !== null || installingBackend !== null) return;
@@ -118,201 +119,280 @@
     </nav>
       <div class="settings-content">
     <Section id="logs">
-      <span slot="title">{$translations.settings.logs.this.name}</span>
-      <span slot="description"
+      {#snippet title()}
+<span>{$translations.settings.logs.this.name}</span>
+      {/snippet}
+      {#snippet description()}
+<span
         >{$translations.settings.logs.this.description}</span
       >
+      {/snippet}
 
-      <div slot="content">
+      {#snippet content()}
+<div>
         <SubSection>
-          <span slot="title">{$translations.settings.logs.debug.name}</span>
-          <span slot="description"
+          {#snippet title()}
+<span>{$translations.settings.logs.debug.name}</span>
+          {/snippet}
+          {#snippet description()}
+<span
             >{$translations.settings.logs.debug.description}</span
           >
+          {/snippet}
 
-          <Select
-            slot="content"
+          {#snippet content()}
+<Select
             bind:value="{$config.logs.debug}"
           >
             <Option value="{true}">{$translations.states.enable}</Option>
             <Option value="{false}">{$translations.states.disable}</Option>
           </Select>
+          {/snippet}
         </SubSection>
 
         <SubSection>
-          <span slot="title">{$translations.settings.logs.saveToFile.name}</span
+          {#snippet title()}
+<span>{$translations.settings.logs.saveToFile.name}</span
           >
-          <span slot="description"
+          {/snippet}
+          {#snippet description()}
+<span
             >{$translations.settings.logs.saveToFile.description}</span
           >
+          {/snippet}
 
-          <Select
-            slot="content"
+          {#snippet content()}
+<Select
             bind:value="{$config.logs.saveToFile}"
           >
             <Option value="{true}">{$translations.states.enable}</Option>
             <Option value="{false}">{$translations.states.disable}</Option>
           </Select>
+          {/snippet}
         </SubSection>
       </div>
+      {/snippet}
     </Section>
 
     <Section id="input">
-      <span slot="title">{$translations.settings.input.this.name}</span>
-      <span slot="description"
+      {#snippet title()}
+<span>{$translations.settings.input.this.name}</span>
+      {/snippet}
+      {#snippet description()}
+<span
         >{$translations.settings.input.this.description}</span
       >
+      {/snippet}
 
-      <div slot="content">
+      {#snippet content()}
+<div>
         <SubSection>
-          <span slot="title"
+          {#snippet title()}
+<span
             >{$translations.settings.input.holdToActivate.name}</span
           >
-          <span slot="description"
+          {/snippet}
+          {#snippet description()}
+<span
             >{$translations.settings.input.holdToActivate.description}</span
           >
+          {/snippet}
 
-          <Select
-            slot="content"
+          {#snippet content()}
+<Select
             bind:value="{$config.input.holdToActivate}"
           >
             <Option value="{true}">{$translations.states.enable}</Option>
             <Option value="{false}">{$translations.states.disable}</Option>
           </Select>
+          {/snippet}
         </SubSection>
 
         <SubSection>
-          <span slot="title">{$translations.settings.input.delay.name}</span>
-          <span slot="description">{$translations.settings.input.delay.description}</span>
-          <Input
-            slot="content"
+          {#snippet title()}
+<span>{$translations.settings.input.delay.name}</span>
+          {/snippet}
+          {#snippet description()}
+<span>{$translations.settings.input.delay.description}</span>
+          {/snippet}
+          {#snippet content()}
+<Input
             bind:value="{$config.input.delay}"
             type="number"
             text="{$translations.time.normal.ms}"
             textPos="after"
           />
+          {/snippet}
         </SubSection>
 
         <SubSection wide>
-          <span slot="title"
+          {#snippet title()}
+<span
             >{$translations.settings.input.keyboardShortcuts.name}</span
           >
-          <span slot="description"
+          {/snippet}
+          {#snippet description()}
+<span
             >{$translations.settings.input.keyboardShortcuts.description}</span
           >
+          {/snippet}
 
-          <KeyboardShortcuts
-            slot="content"
+          {#snippet content()}
+<KeyboardShortcuts
             bind:keyboardShortcuts="{$config.input.keyboardShortcuts}"
           />
+          {/snippet}
         </SubSection>
 
         <SubSection>
-          <span slot="title"
+          {#snippet title()}
+<span
             >{$translations.settings.input.autoRelease.name}</span
           >
-          <span slot="description"
+          {/snippet}
+          {#snippet description()}
+<span
             >{$translations.settings.input.autoRelease.description}</span
           >
+          {/snippet}
 
-          <Select
-            slot="content"
+          {#snippet content()}
+<Select
             bind:value="{$config.input.autoRelease.enabled}"
           >
             <Option value="{true}">{$translations.states.enable}</Option>
             <Option value="{false}">{$translations.states.disable}</Option>
           </Select>
+          {/snippet}
         </SubSection>
 
         <SubSection>
-          <span slot="title"
+          {#snippet title()}
+<span
             >{$translations.settings.input.releaseTime.name}</span
           >
-          <span slot="description"
+          {/snippet}
+          {#snippet description()}
+<span
             >{$translations.settings.input.releaseTime.description}</span
           >
+          {/snippet}
 
-          <Input
-            slot="content"
+          {#snippet content()}
+<Input
             bind:value="{$config.input.autoRelease.releaseTime}"
             type="number"
             text="{$translations.time.normal.s}"
             textPos="after"
             disabled="{!$config.input.autoRelease.enabled}"
           />
+          {/snippet}
         </SubSection>
       </div>
+      {/snippet}
     </Section>
 
     <Section id="output">
-      <span slot="title">{$translations.settings.output.this.name}</span>
-      <span slot="description"
+      {#snippet title()}
+<span>{$translations.settings.output.this.name}</span>
+      {/snippet}
+      {#snippet description()}
+<span
         >{$translations.settings.output.this.description}</span
       >
+      {/snippet}
 
-      <div slot="content">
+      {#snippet content()}
+<div>
         <SubSection>
-          <span slot="title">{$translations.settings.output.textMode.name}</span>
-          <span slot="description"
+          {#snippet title()}
+<span>{$translations.settings.output.textMode.name}</span>
+          {/snippet}
+          {#snippet description()}
+<span
             >{$translations.settings.output.textMode.description}</span
           >
+          {/snippet}
 
-          <Select
-            slot="content"
+          {#snippet content()}
+<Select
             bind:value="{$config.output.textMode}"
           >
             <Option value="typed">{$translations.settings.output.textMode.typed}</Option>
             <Option value="pasted">{$translations.settings.output.textMode.pasted}</Option>
           </Select>
+          {/snippet}
         </SubSection>
 
         <SubSection>
-          <span slot="title">{$translations.settings.output.typingDelay.name}</span>
-          <span slot="description">{$translations.settings.output.typingDelay.description}</span>
-          <Input
-            slot="content"
+          {#snippet title()}
+<span>{$translations.settings.output.typingDelay.name}</span>
+          {/snippet}
+          {#snippet description()}
+<span>{$translations.settings.output.typingDelay.description}</span>
+          {/snippet}
+          {#snippet content()}
+<Input
             bind:value="{$config.output.typingDelay}"
             type="number"
             text="{$translations.time.normal.ms}"
             textPos="after"
             disabled="{$config.output.textMode !== 'typed'}"
           />
+          {/snippet}
         </SubSection>
       </div>
+      {/snippet}
     </Section>
 
     <Section id="feedback">
-      <span slot="title">{$translations.settings.feedback.this.name}</span>
-      <span slot="description"
+      {#snippet title()}
+<span>{$translations.settings.feedback.this.name}</span>
+      {/snippet}
+      {#snippet description()}
+<span
         >{$translations.settings.feedback.this.description}</span
       >
+      {/snippet}
 
-      <div slot="content">
+      {#snippet content()}
+<div>
         <SubSection>
-          <span slot="title">{$translations.settings.feedback.sounds.name}</span
+          {#snippet title()}
+<span>{$translations.settings.feedback.sounds.name}</span
           >
-          <span slot="description"
+          {/snippet}
+          {#snippet description()}
+<span
             >{$translations.settings.feedback.sounds.description}</span
           >
+          {/snippet}
 
-          <div slot="content">
+          {#snippet content()}
+<div>
             <Select bind:value="{$config.feedback.sounds.enabled}">
               <Option value="{true}">{$translations.states.enable}</Option>
               <Option value="{false}">{$translations.states.disable}</Option>
             </Select>
           </div>
+          {/snippet}
         </SubSection>
 
         <SubSection>
-          <span slot="title"
+          {#snippet title()}
+<span
             >{$translations.settings.feedback.sounds.audioMode.name}</span
           >
-          <span slot="description"
+          {/snippet}
+          {#snippet description()}
+<span
             >{$translations.settings.feedback.sounds.audioMode
               .description}</span
           >
+          {/snippet}
 
-          <div slot="content">
+          {#snippet content()}
+<div>
             <Select
               bind:value="{$config.feedback.sounds.mode}"
               disabled="{!$config.feedback.sounds.enabled}"
@@ -321,18 +401,24 @@
               <Option value="custom">{$translations.states.custom}</Option>
             </Select>
           </div>
+          {/snippet}
         </SubSection>
 
         <SubSection>
-          <span slot="title"
+          {#snippet title()}
+<span
             >{$translations.settings.feedback.sounds.audioVolume.name}</span
           >
-          <span slot="description"
+          {/snippet}
+          {#snippet description()}
+<span
             >{$translations.settings.feedback.sounds.audioVolume
               .description}</span
           >
+          {/snippet}
 
-          <div slot="content">
+          {#snippet content()}
+<div>
             <div class="flex gap-1">
               <input
                 class="w-32"
@@ -346,23 +432,29 @@
               <span>{Math.round($config.feedback.sounds.volume * 100)}%</span>
             </div>
           </div>
+          {/snippet}
         </SubSection>
 
         {#if $config.feedback.sounds.mode === "custom" && $config.feedback.sounds.enabled}
           <SubSection>
-            <span slot="title"
+            {#snippet title()}
+<span
               >{$translations.settings.feedback.sounds.customAudioFile
                 .name}</span
             >
-            <span slot="description"
+            {/snippet}
+            {#snippet description()}
+<span
               >{$translations.settings.feedback.sounds.customAudioFile
                 .description}</span
             >
+            {/snippet}
 
-            <div slot="content">
+            {#snippet content()}
+<div>
               <div class="flex gap-1">
                 <Button
-                  on:click="{function () {
+                  onclick="{function () {
                     invokeDesktop("SelectAudioFile");
                   }}"
                 >
@@ -371,7 +463,7 @@
                 </Button>
                 {#if $config.feedback.sounds.file.filepath !== null}
                   <Button
-                    on:click="{function () {
+                    onclick="{function () {
                       $config.feedback.sounds.file = {
                         filepath: null,
                         basepath: null,
@@ -383,7 +475,7 @@
                     {$translations.buttons.reset}
                   </Button>
                   <Button
-                    on:click="{function () {
+                    onclick="{function () {
                       invokeDesktop("PlayTest");
                     }}"
                   >
@@ -401,34 +493,44 @@
                 ></span
               >
             </div>
+            {/snippet}
           </SubSection>
         {/if}
 
         <SubSection>
-          <span slot="title">{$translations.settings.feedback.speech.name}</span
+          {#snippet title()}
+<span>{$translations.settings.feedback.speech.name}</span
           >
-          <span slot="description"
+          {/snippet}
+          {#snippet description()}
+<span
             >{$translations.settings.feedback.speech.description}</span
           >
+          {/snippet}
 
-          <Select
-            slot="content"
+          {#snippet content()}
+<Select
             bind:value="{$config.feedback.speech.enabled}"
           >
             <Option value="{true}">{$translations.states.enable}</Option>
             <Option value="{false}">{$translations.states.disable}</Option>
           </Select>
+          {/snippet}
         </SubSection>
 
         <SubSection>
-          <span slot="title">{$translations.settings.feedback.volume.name}</span
+          {#snippet title()}
+<span>{$translations.settings.feedback.volume.name}</span
           >
-          <span slot="description"
+          {/snippet}
+          {#snippet description()}
+<span
             >{$translations.settings.feedback.volume.description}</span
           >
+          {/snippet}
 
-          <div
-            slot="content"
+          {#snippet content()}
+<div
             class="flex gap-1"
           >
             <input
@@ -442,307 +544,411 @@
             />
             <span>{Math.round($config.feedback.speech.volume * 100)}%</span>
           </div>
+          {/snippet}
         </SubSection>
 
         <SubSection>
-          <span slot="title"
+          {#snippet title()}
+<span
             >{$translations.settings.feedback.language.name}</span
           >
-          <span slot="description"
+          {/snippet}
+          {#snippet description()}
+<span
             >{$translations.settings.feedback.language.description}</span
           >
+          {/snippet}
 
-          <Select
-            slot="content"
+          {#snippet content()}
+<Select
             bind:value="{$config.feedback.language}"
           >
             <Option value="hu">Hungarian</Option>
             <Option value="en">English</Option>
           </Select>
+          {/snippet}
         </SubSection>
       </div>
+      {/snippet}
     </Section>
 
     <Section id="recognition">
-      <span slot="title"
+      {#snippet title()}
+<span
         >{$translations.settings.speechRecognition.this.name}</span
       >
-      <span slot="description"
+      {/snippet}
+      {#snippet description()}
+<span
         >{$translations.settings.speechRecognition.this.description}</span
       >
+      {/snippet}
 
-      <div slot="content">
+      {#snippet content()}
+<div>
         <SubSection>
-          <span slot="title"
+          {#snippet title()}
+<span
             >{$translations.settings.speechRecognition.language.name}</span
           >
-          <span slot="description"
+          {/snippet}
+          {#snippet description()}
+<span
             >{$translations.settings.speechRecognition.language
               .description}</span
           >
+          {/snippet}
 
-          <Select
-            slot="content"
+          {#snippet content()}
+<Select
             bind:value="{$config.speechRecognition.language}"
           >
             <Option value="hu-HU">Hungarian</Option>
           </Select>
+          {/snippet}
         </SubSection>
 
         <SubSection wide>
-          <span slot="title"
+          {#snippet title()}
+<span
             >{$translations.settings.speechRecognition.customWordsAndPhrases
               .name}</span
           >
-          <span slot="description"
+          {/snippet}
+          {#snippet description()}
+<span
             >{$translations.settings.speechRecognition.customWordsAndPhrases
               .description}</span
           >
+          {/snippet}
 
-          <WordsPhrasesWindows
-            slot="content"
+          {#snippet content()}
+<WordsPhrasesWindows
             bind:items="{$config.speechRecognition.customWordsAndPhrases}"
             itemName="customWordsAndPhrases"
           />
+          {/snippet}
         </SubSection>
       </div>
+      {/snippet}
     </Section>
 
 
     <Section id="replacers">
-      <span slot="title">{$translations.settings.replacers.this.name}</span>
-      <span slot="description"
+      {#snippet title()}
+<span>{$translations.settings.replacers.this.name}</span>
+      {/snippet}
+      {#snippet description()}
+<span
         >{$translations.settings.replacers.this.description}</span
       >
+      {/snippet}
 
-      <div slot="content">
+      {#snippet content()}
+<div>
         <SubSection>
-          <span slot="title"
+          {#snippet title()}
+<span
             >{$translations.settings.replacers.punctuationMarks.name}</span
           >
-          <span slot="description"
+          {/snippet}
+          {#snippet description()}
+<span
             >{$translations.settings.replacers.punctuationMarks
               .description}</span
           >
+          {/snippet}
 
-          <Select
-            slot="content"
+          {#snippet content()}
+<Select
             bind:value="{$config.replacers.punctuationMarks}"
           >
             <Option value="{true}">{$translations.states.enable}</Option>
             <Option value="{false}">{$translations.states.disable}</Option>
           </Select>
+          {/snippet}
         </SubSection>
 
         <SubSection>
-          <span slot="title"
+          {#snippet title()}
+<span
             >{$translations.settings.replacers.gameChatPrefixes.name}</span
           >
-          <span slot="description"
+          {/snippet}
+          {#snippet description()}
+<span
             >{$translations.settings.replacers.gameChatPrefixes
               .description}</span
           >
+          {/snippet}
 
-          <Select
-            slot="content"
+          {#snippet content()}
+<Select
             bind:value="{$config.replacers.gameChatPrefixes}"
           >
             <Option value="{true}">{$translations.states.enable}</Option>
             <Option value="{false}">{$translations.states.disable}</Option>
           </Select>
+          {/snippet}
         </SubSection>
       </div>
+      {/snippet}
     </Section>
 
     <Section id="windows">
-      <span slot="title"
+      {#snippet title()}
+<span
         >{$translations.settings.windowAllowList.this.name}</span
       >
-      <span slot="description"
+      {/snippet}
+      {#snippet description()}
+<span
         >{$translations.settings.windowAllowList.this.description}</span
       >
-      <div slot="extra">
+      {/snippet}
+      {#snippet extra()}
+<div>
         <SubSection connectedSubSection="{true}">
-          <Select
-            slot="content"
+          {#snippet content()}
+<Select
             bind:value="{$config.windowAllowList.enabled}"
           >
             <Option value="{true}">{$translations.states.enable}</Option>
             <Option value="{false}">{$translations.states.disable}</Option>
           </Select>
+          {/snippet}
         </SubSection>
       </div>
+      {/snippet}
 
-      <div slot="content">
+      {#snippet content()}
+<div>
         <SubSection wide>
-          <span slot="title"
+          {#snippet title()}
+<span
             >{$translations.settings.windowAllowList.windows.name}</span
           >
-          <span slot="description"
+          {/snippet}
+          {#snippet description()}
+<span
             >{$translations.settings.windowAllowList.windows.description}</span
           >
+          {/snippet}
 
-          <WordsPhrasesWindows
+          {#snippet content()}
+<WordsPhrasesWindows
             disabled="{!$config.windowAllowList.enabled}"
             disabledText="{'(' +
               $translations.settings.windowAllowList.this.name +
               ' ' +
               $translations.states.disabled.toLowerCase() +
               ')'}"
-            slot="content"
             bind:items="{$config.windowAllowList.windows}"
             itemName="windows"
           />
+          {/snippet}
         </SubSection>
       </div>
+      {/snippet}
     </Section>
 
     <Section id="commands">
-      <span slot="title">{$translations.settings.commands.this.name}</span>
-      <span slot="description"
+      {#snippet title()}
+<span>{$translations.settings.commands.this.name}</span>
+      {/snippet}
+      {#snippet description()}
+<span
         >{$translations.settings.commands.this.description}</span
       >
-      <div slot="extra">
+      {/snippet}
+      {#snippet extra()}
+<div>
         <SubSection connectedSubSection="{true}">
-          <Select
-            slot="content"
+          {#snippet content()}
+<Select
             bind:value="{$config.commands.enabled}"
           >
             <Option value="{true}">{$translations.states.enable}</Option>
             <Option value="{false}">{$translations.states.disable}</Option>
           </Select>
+          {/snippet}
         </SubSection>
       </div>
+      {/snippet}
 
-      <div
-        slot="content"
+      {#snippet content()}
+<div
         class="relative"
       >
         <SubSection>
-          <span slot="title">{$translations.settings.commands.prefix.name}</span
+          {#snippet title()}
+<span>{$translations.settings.commands.prefix.name}</span
           >
-          <span slot="description"
+          {/snippet}
+          {#snippet description()}
+<span
             >{$translations.settings.commands.prefix.description}</span
           >
+          {/snippet}
 
-          <Input
-            slot="content"
+          {#snippet content()}
+<Input
             bind:value="{$config.commands.prefix}"
             disabled="{!$config.commands.enabled}"
           />
+          {/snippet}
         </SubSection>
 
         <SubSection>
-          <span slot="title"
+          {#snippet title()}
+<span
             >{$translations.settings.commands.splitter.name}</span
           >
-          <span slot="description"
+          {/snippet}
+          {#snippet description()}
+<span
             >{$translations.settings.commands.splitter.description}</span
           >
+          {/snippet}
 
-          <Input
-            slot="content"
+          {#snippet content()}
+<Input
             bind:value="{$config.commands.splitter}"
             disabled="{!$config.commands.enabled}"
           />
+          {/snippet}
         </SubSection>
       </div>
+      {/snippet}
     </Section>
 
     <Section id="macros">
-      <span slot="title">{$translations.settings.macros.this.name}</span>
-      <span slot="description"
+      {#snippet title()}
+<span>{$translations.settings.macros.this.name}</span>
+      {/snippet}
+      {#snippet description()}
+<span
         >{$translations.settings.macros.this.description}</span
       >
-      <div slot="extra">
+      {/snippet}
+      {#snippet extra()}
+<div>
         <SubSection connectedSubSection="{true}">
-          <Select
-            slot="content"
+          {#snippet content()}
+<Select
             bind:value="{$config.macros.enabled}"
           >
             <Option value="{true}">{$translations.states.enable}</Option>
             <Option value="{false}">{$translations.states.disable}</Option>
           </Select>
+          {/snippet}
         </SubSection>
       </div>
+      {/snippet}
 
-      <div
-        slot="content"
+      {#snippet content()}
+<div
         class="relative"
       >
         <SubSection wide>
-          <span slot="title">{$translations.settings.macros.macros.name}</span>
-          <span slot="description"
+          {#snippet title()}
+<span>{$translations.settings.macros.macros.name}</span>
+          {/snippet}
+          {#snippet description()}
+<span
             >{$translations.settings.macros.macros.description}</span
           >
+          {/snippet}
 
-          <Macros
-            slot="content"
+          {#snippet content()}
+<Macros
             bind:macros="{$macros}"
           />
+          {/snippet}
         </SubSection>
       </div>
+      {/snippet}
     </Section>
 
     <Section id="others" useSplitterLine="{false}">
-      <span slot="title">{$translations.settings.others.this.name}</span>
-      <span slot="description"
+      {#snippet title()}
+<span>{$translations.settings.others.this.name}</span>
+      {/snippet}
+      {#snippet description()}
+<span
         >{$translations.settings.others.this.description}</span
       >
+      {/snippet}
 
-      <div slot="content">
+      {#snippet content()}
+<div>
         <SubSection>
-          <span slot="title"
+          {#snippet title()}
+<span
             >{$translations.settings.others.mtaConsoleInputMode.name}</span
           >
-          <span slot="description"
+          {/snippet}
+          {#snippet description()}
+<span
             >{$translations.settings.others.mtaConsoleInputMode
               .description}</span
           >
+          {/snippet}
 
-          <Select
-            slot="content"
+          {#snippet content()}
+<Select
             bind:value="{$config.others.mtaConsoleInputMode}"
             disabled="{!$config.replacers.gameChatPrefixes}"
           >
             <Option value="{true}">{$translations.states.enable}</Option>
             <Option value="{false}">{$translations.states.disable}</Option>
           </Select>
+          {/snippet}
         </SubSection>
 
         <SubSection>
-          <span slot="title"
+          {#snippet title()}
+<span
             >{$translations.settings.others.showActiveButtons.name}</span
           >
-          <span slot="description"
+          {/snippet}
+          {#snippet description()}
+<span
             >{$translations.settings.others.showActiveButtons.description}</span
           >
+          {/snippet}
 
-          <Select
-            slot="content"
+          {#snippet content()}
+<Select
             bind:value="{$config.others.showActiveButtons}"
           >
             <Option value="{true}">{$translations.states.enable}</Option>
             <Option value="{false}">{$translations.states.disable}</Option>
           </Select>
+          {/snippet}
         </SubSection>
 
         <SubSection>
-          <span slot="title"
+          {#snippet title()}
+<span
             >{$translations.settings.others.keyboardBackend.name}</span
           >
-          <span slot="description"
+          {/snippet}
+          {#snippet description()}
+<span
             >{$translations.settings.others.keyboardBackend.description}</span
           >
+          {/snippet}
 
-          <div slot="content" class="backend-selector">
+          {#snippet content()}
+<div class="backend-selector">
             <div class="backend-choice-group" role="group" aria-label="Keyboard output backend">
               <button
                 type="button"
                 aria-pressed={($app.keyboardBackendStatus?.selectedBackend ?? $config.others.keyboardBackend) === "winapi"}
                 disabled={installingBackend !== null || selectingBackend !== null}
-                on:click={() => void selectKeyboardBackend("winapi")}
-                class:active={($app.keyboardBackendStatus?.selectedBackend ?? $config.others.keyboardBackend) === "winapi"}
+                onclick={() => void selectKeyboardBackend("winapi")}
+                class={{ active: ($app.keyboardBackendStatus?.selectedBackend ?? $config.others.keyboardBackend) === "winapi" }}
               >
                 {$translations.settings.others.keyboardBackend.winapi}
               </button>
@@ -750,8 +956,8 @@
                 type="button"
                 aria-pressed={($app.keyboardBackendStatus?.selectedBackend ?? $config.others.keyboardBackend) === "interception"}
                 disabled={installingBackend !== null || selectingBackend !== null}
-                on:click={() => void selectKeyboardBackend("interception")}
-                class:active={($app.keyboardBackendStatus?.selectedBackend ?? $config.others.keyboardBackend) === "interception"}
+                onclick={() => void selectKeyboardBackend("interception")}
+                class={{ active: ($app.keyboardBackendStatus?.selectedBackend ?? $config.others.keyboardBackend) === "interception" }}
               >
                 {$translations.settings.others.keyboardBackend.interception}
               </button>
@@ -763,9 +969,7 @@
               </p>
             {:else}
               <p
-                class="backend-state"
-                class:ready={$app.keyboardBackendStatus?.activeBackend === "winapi" || $app.keyboardBackendStatus?.activeBackend === "interception"}
-                class:failed={!$app.keyboardBackendStatus?.activeBackend}
+                class={["backend-state", { ready: $app.keyboardBackendStatus?.activeBackend === "winapi" || $app.keyboardBackendStatus?.activeBackend === "interception", failed: !$app.keyboardBackendStatus?.activeBackend }]}
               >
                 <span class="backend-state-dot"></span>
                 { $config.feedback.language === "hu" ? "Aktív backend: " : "Active backend: " }
@@ -796,7 +1000,7 @@
                   type="button"
                   disabled={installingBackend !== null || selectingBackend !== null}
                   loading={installingBackend === "interception"}
-                  on:click={() => void installKeyboardDriver("interception")}
+                  onclick={() => void installKeyboardDriver("interception")}
                 >
                   {installingBackend === "interception"
                     ? $translations.settings.others.keyboardBackend.installing
@@ -811,8 +1015,10 @@
               <p class="backend-error">{backendInstallError}</p>
             {/if}
           </div>
+          {/snippet}
         </SubSection>
       </div>
+      {/snippet}
     </Section>
       </div>
     </div>

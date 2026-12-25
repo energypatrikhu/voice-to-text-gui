@@ -1,16 +1,31 @@
+<svelte:options runes={true} />
 <script lang="ts">
   import Svg from "#components/Svg.svelte";
   import type { Icon } from "#types/Mdi.js";
 
-  export let title: string;
-  export let active: boolean;
-  export let btnClass: string = "";
-  export let icon: Icon;
-  export let iconPos: "before" | "after" | "both";
-  export let iconClass: string = "";
-  export let href: string | null = null;
-  export let target: string | null = null;
-  export let rel: string | null = null;
+  let {
+    title,
+    active,
+    btnClass = "",
+    icon,
+    iconPos,
+    iconClass = "",
+    href = null,
+    target = null,
+    rel = null,
+    onclick,
+  }: {
+    title: string;
+    active: boolean;
+    btnClass?: string;
+    icon: Icon;
+    iconPos: "before" | "after" | "both";
+    iconClass?: string;
+    href?: string | null;
+    target?: string | null;
+    rel?: string | null;
+    onclick?: (event: MouseEvent) => void;
+  } = $props();
 </script>
 
 {#if href}
@@ -23,20 +38,14 @@
       'bg-green-600/25'
     : ''}"
     {rel}
-    on:click
+    {onclick}
   >
     {#if iconPos === "before" || iconPos === "both"}
-      <Svg
-        class="w-7 h-7 pr-1 {iconClass}"
-        {icon}
-      />
+      <Svg class="w-7 h-7 pr-1 {iconClass}" {icon} />
     {/if}
     <span>{title}</span>
     {#if iconPos === "after" || iconPos === "both"}
-      <Svg
-        class="w-7 h-7 pl-1 {iconClass}"
-        {icon}
-      />
+      <Svg class="w-7 h-7 pl-1 {iconClass}" {icon} />
     {/if}
   </a>
 {:else}
@@ -47,20 +56,14 @@
     ) ?
       'bg-green-600/25'
     : ''}"
-    on:click
+    {onclick}
   >
     {#if iconPos === "before" || iconPos === "both"}
-      <Svg
-        class="w-7 h-7 pr-1 {iconClass}"
-        {icon}
-      />
+      <Svg class="w-7 h-7 pr-1 {iconClass}" {icon} />
     {/if}
     <span>{title}</span>
     {#if iconPos === "after" || iconPos === "both"}
-      <Svg
-        class="w-7 h-7 pl-1 {iconClass}"
-        {icon}
-      />
+      <Svg class="w-7 h-7 pl-1 {iconClass}" {icon} />
     {/if}
   </button>
 {/if}
