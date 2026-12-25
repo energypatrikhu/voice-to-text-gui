@@ -1295,6 +1295,11 @@ button.rounded-lg { border-radius: 6px; }
   font-weight: 600;
 }
 
+.dictation-detail .engine-name,
+.dictation-detail .engine-voice {
+  color: #fff;
+}
+
 .engine-state {
   display: inline-flex;
   align-items: center;
