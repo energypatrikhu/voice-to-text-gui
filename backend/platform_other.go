@@ -25,6 +25,10 @@ func (unsupportedPlatform) KeyboardBackendStatus() KeyboardBackendStatus {
 	return KeyboardBackendStatus{}
 }
 
+func (unsupportedPlatform) SpeechEngineStatus() SpeechEngineStatus {
+	return SpeechEngineStatus{RecognitionEngine: "whisper.cpp", SynthesisEngine: "Piper"}
+}
+
 func (unsupportedPlatform) SetKeyboardBackend(string) error {
 	return errors.New("keyboard output backends are only supported on Windows")
 }
