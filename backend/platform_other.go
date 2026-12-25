@@ -26,7 +26,7 @@ func (unsupportedPlatform) KeyboardBackendStatus() KeyboardBackendStatus {
 }
 
 func (unsupportedPlatform) SpeechEngineStatus() SpeechEngineStatus {
-	return SpeechEngineStatus{RecognitionEngine: "whisper.cpp", SynthesisEngine: "Piper"}
+	return SpeechEngineStatus{RecognitionEngine: "whisper.cpp", SynthesisEngine: "Piper", RecognitionBackend: "Unavailable"}
 }
 
 func (unsupportedPlatform) SetKeyboardBackend(string) error {
