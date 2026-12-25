@@ -212,6 +212,27 @@ export default defineConfig({
 '@
             $appCss = [regex]::Replace($appCss, '(?m)^@import\s+["'']tailwindcss["''];[ \t]*\r?\n', ('$0' + $theme), 1)
         }
+        if ($appCss -notmatch '@utility[ \t]+all-initial') {
+            $utilities = @'
+@utility all-initial {
+  all: initial;
+}
+
+@utility all-inherit {
+  all: inherit;
+}
+
+@utility all-revert {
+  all: revert;
+}
+
+@utility all-unset {
+  all: unset;
+}
+
+'@
+            $appCss += [Environment]::NewLine + $utilities
+        }
         Write-Utf8File $appCssPath $appCss
 
         # The old JavaScript Tailwind and PostCSS configs are no longer consumed.
