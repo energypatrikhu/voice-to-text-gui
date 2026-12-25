@@ -1,4 +1,4 @@
-name: Dependency refresh and migration
+name: Dependency refresh and full framework migration
 
 on:
   push:
