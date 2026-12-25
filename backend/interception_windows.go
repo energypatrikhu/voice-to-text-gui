@@ -31,6 +31,7 @@ const (
 
 var interceptionNamedKeys = map[string]winput.Key{
 	"backspace": winput.KeyBkSp, "tab": winput.KeyTab, "enter": winput.KeyEnter,
+	"comma": winput.KeyComma, "minus": winput.KeyMinus, "period": winput.KeyDot,
 	"escape": winput.KeyEsc, "esc": winput.KeyEsc, "space": winput.KeySpace,
 	"pageup": winput.KeyPageUp, "pgup": winput.KeyPageUp,
 	"pagedown": winput.KeyPageDown, "pgdn": winput.KeyPageDown,

@@ -147,7 +147,7 @@ jobs:
         run: |
           wails3 generate syso -arch amd64 -icon build/windows/icon.ico -manifest build/windows/wails.exe.manifest -out backend/wails_windows_amd64.syso
 
-      - name: Build Wails application (MSVC Clang CGo)
+      - name: Build Wails application (pure Go)
         shell: powershell
         run: |
           New-Item -ItemType Directory -Force bin | Out-Null
