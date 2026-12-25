@@ -11,26 +11,26 @@ if ([string]::IsNullOrWhiteSpace($branch)) {
     throw "A named branch must be checked out before creating a release."
 }
 
-if (-not [string]::IsNullOrWhiteSpace((git status --porcelain))) {
-    throw "Commit or stash all working-tree changes before creating a release."
+# Mirror origin's tags locally. --prune removes tags deleted from origin,
+# and the force refspec also updates tags that were moved or recreated remotely.
+git fetch --prune origin "+refs/tags/*:refs/tags/*"
+if ($LASTEXITCODE -ne 0) {
+    throw "Could not synchronize tags from origin."
 }
 
-# Fetch remote tags into a separate namespace so conflicting local tags are
-# never overwritten or allowed to block the release process.
-git fetch --prune origin "+refs/tags/*:refs/remotes/origin/tags/*"
-if ($LASTEXITCODE -ne 0) {
-    throw "Could not fetch the latest tags from origin."
+if (-not [string]::IsNullOrWhiteSpace((git status --porcelain))) {
+    throw "Commit or stash all working-tree changes before creating a release."
 }
 
 $latest = $null
 $previousTag = $null
 $previousTagRef = $null
-$remoteTags = @(git for-each-ref --sort=-version:refname --format="%(refname:strip=4)" refs/remotes/origin/tags)
+$tags = @(git for-each-ref --sort=-version:refname --format="%(refname:strip=2)" refs/tags)
 if ($LASTEXITCODE -ne 0) {
-    throw "Could not read the fetched tags from origin."
+    throw "Could not read the synchronized tags."
 }
 
-foreach ($tag in $remoteTags) {
+foreach ($tag in $tags) {
     if ($tag -match '^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$') {
         $latest = @{
             Major = [int]$Matches[1]
@@ -38,7 +38,7 @@ foreach ($tag in $remoteTags) {
             Patch = [int]$Matches[3]
         }
         $previousTag = $tag
-        $previousTagRef = "refs/remotes/origin/tags/$tag"
+        $previousTagRef = "refs/tags/$tag"
         break
     }
 }
@@ -56,10 +56,7 @@ switch ($Bump) {
 $version = "$($latest.Major).$($latest.Minor).$($latest.Patch)"
 $tagName = "v$version"
 if (git show-ref --verify --quiet "refs/tags/$tagName") {
-    throw "Local tag $tagName already exists. Inspect it before creating this release."
-}
-if (git show-ref --verify --quiet "refs/remotes/origin/tags/$tagName") {
-    throw "Remote tag $tagName already exists. Refresh the release version before continuing."
+    throw "Tag $tagName already exists after synchronizing tags from origin."
 }
 
 if ($null -ne $previousTag) {
