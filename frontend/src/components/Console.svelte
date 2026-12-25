@@ -4,9 +4,9 @@
   import languageJson from "svelte-highlight/languages/json";
   import languagePlaintext from "svelte-highlight/languages/plaintext";
   import "svelte-highlight/styles/github.css";
-  import { dateToLocale } from "$libs/functions/dateToLocale";
-  import { eConsole } from "$stores/console";
-  import config from "$stores/config";
+  import { dateToLocale } from "#libs/functions/dateToLocale.js";
+  import { eConsole } from "#stores/console.js";
+  import config from "#stores/config.js";
 
   let consoleWrapper: HTMLDivElement;
   $: isHungarian = $config.feedback?.language === "hu";

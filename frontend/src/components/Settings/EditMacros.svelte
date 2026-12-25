@@ -1,10 +1,10 @@
 <script lang="ts">
-  import Button from "$components/Modal/Button.svelte";
-  import Input from "$components/Modal/Input.svelte";
-  import Modal from "$components/Modal/Modal.svelte";
-  import Textarea from "$components/Modal/Textarea.svelte";
-  import macros from "$stores/macros";
-  import translations from "$stores/translations";
+  import Button from "#components/Modal/Button.svelte";
+  import Input from "#components/Modal/Input.svelte";
+  import Modal from "#components/Modal/Modal.svelte";
+  import Textarea from "#components/Modal/Textarea.svelte";
+  import macros from "#stores/macros.js";
+  import translations from "#stores/translations.js";
 
   export let actionMode: "add-macro" | "edit-macro" | "remove-macro" | "none";
   export let indexToModify: number;

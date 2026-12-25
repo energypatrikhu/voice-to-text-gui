@@ -1,11 +1,11 @@
 <script lang="ts">
-  import Console from "$components/Console.svelte";
-  import Header from "$components/Header.svelte";
-  import Layout from "$components/Layout.svelte";
-  import TextInput from "$components/TextInput.svelte";
-  import config from "$stores/config";
-  import translations from "$stores/translations";
-  import { eConsole } from "$stores/console";
+  import Console from "#components/Console.svelte";
+  import Header from "#components/Header.svelte";
+  import Layout from "#components/Layout.svelte";
+  import TextInput from "#components/TextInput.svelte";
+  import config from "#stores/config.js";
+  import translations from "#stores/translations.js";
+  import { eConsole } from "#stores/console.js";
 
   $: isHungarian = $config.feedback.language === "hu";
   $: shortcut = $config.input.keyboardShortcuts?.[0]?.shortcut?.join(" + ") ?? "—";

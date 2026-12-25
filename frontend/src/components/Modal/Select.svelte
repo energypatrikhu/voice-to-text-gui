@@ -16,7 +16,7 @@
   {name}
   class="{size === undefined ? 'py-1 px-3' : (
     ''
-  )} pr-8 text-white border rounded-md border-neutral-500 w-full flex-grow outline-none bg-transparent appearance-none"
+  )} pr-8 text-white border rounded-md border-neutral-500 w-full grow outline-hidden bg-transparent appearance-none"
   {size}
   {required}
   {disabled}

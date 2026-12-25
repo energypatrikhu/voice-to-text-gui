@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Icon } from "$types/Mdi";
+  import type { Icon } from "#types/Mdi.js";
   import * as icons from "@mdi/js";
 
   let className: string = "";

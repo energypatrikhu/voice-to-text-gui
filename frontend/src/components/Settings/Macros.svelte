@@ -1,9 +1,9 @@
 <script lang="ts">
-  import Button from "$components/Modal/Button.svelte";
-  import EditMacros from "$components/Settings/EditMacros.svelte";
-  import Svg from "$components/Svg.svelte";
-  import translations from "$stores/translations";
-  import type { Macro } from "$types/Macro";
+  import Button from "#components/Modal/Button.svelte";
+  import EditMacros from "#components/Settings/EditMacros.svelte";
+  import Svg from "#components/Svg.svelte";
+  import translations from "#stores/translations.js";
+  import type { Macro } from "#types/Macro.js";
 
   export let macros: Array<Macro>;
 

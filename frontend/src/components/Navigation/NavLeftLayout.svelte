@@ -1,8 +1,9 @@
+<svelte:options runes={true} />
 <script lang="ts">
   import { page } from "$app/state";
-  import NavButton from "$components/Navigation/NavButton.svelte";
-  import { webPaths } from "$libs/webPaths";
-  import translations from "$stores/translations";
+  import NavButton from "#components/Navigation/NavButton.svelte";
+  import { webPaths } from "#libs/webPaths.js";
+  import translations from "#stores/translations.js";
 
   let pathname = $derived(page.url.pathname);
 </script>

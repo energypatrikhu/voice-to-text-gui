@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { debugLog } from "$libs/functions/debugLog";
-  import { invokeDesktop } from "$libs/backend";
-  import translations from "$stores/translations";
-  import config from "$stores/config";
+  import { debugLog } from "#libs/functions/debugLog.js";
+  import { invokeDesktop } from "#libs/backend.js";
+  import translations from "#stores/translations.js";
+  import config from "#stores/config.js";
 
   let textInput = "";
   $: isHungarian = $config.feedback.language === "hu";

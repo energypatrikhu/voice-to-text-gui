@@ -1,8 +1,40 @@
-@import url("https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;600;700&display=swap");
+@import url('https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;600;700&display=swap')
+layer(base);
 
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import 'tailwindcss';
+@theme {
+  --animate-resetScale: 1000ms resetScale calc(250ms + (var(--reval-delay) * 100ms)) forwards;
+  --animate-rotate: 1000ms rotate forwards infinite linear;
+
+  @keyframes resetScale {
+    from { transform: scale(0); }
+    to { transform: scale(1); }
+  }
+
+  @keyframes rotate {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+  }
+}
+
+
+/*
+  The default border color has changed to `currentcolor` in Tailwind CSS v4,
+  so we've added these compatibility styles to make sure everything still
+  looks the same as it did with Tailwind CSS v3.
+
+  If we ever want to remove these styles, we need to add an explicit border
+  color utility to any element that depends on these defaults.
+*/
+@layer base {
+  *,
+  ::after,
+  ::before,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: var(--color-gray-200, currentcolor);
+  }
+}
 
 :root {
   color-scheme: dark;
@@ -1174,3 +1206,19 @@ button.rounded-lg { border-radius: 6px; }
 /* A list row is selected by executable, not by window title. */
 .window-picker-field select { min-width: 0; }
 .backend-selector .backend-choice-group { max-width: 100%; }
+
+@utility all-initial {
+  all: initial;
+}
+
+@utility all-inherit {
+  all: inherit;
+}
+
+@utility all-revert {
+  all: revert;
+}
+
+@utility all-unset {
+  all: unset;
+}

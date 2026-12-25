@@ -1,4 +1,4 @@
-import type { KeyboardShortcut } from "$types/KeyboardShortcut";
+import type { KeyboardShortcut } from "#types/KeyboardShortcut.js";
 
 export interface ConfigOptions {
   logs: {

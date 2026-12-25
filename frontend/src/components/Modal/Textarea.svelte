@@ -12,7 +12,7 @@
 </script>
 
 <textarea
-  class="{_class} text-white border rounded-md border-neutral-500 w-full py-1 px-3 flex-grow outline-none bg-transparent resize-none"
+  class="{_class} text-white border rounded-md border-neutral-500 w-full py-1 px-3 grow outline-hidden bg-transparent resize-none"
   {name}
   {cols}
   {rows}

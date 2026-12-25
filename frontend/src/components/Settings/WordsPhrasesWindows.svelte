@@ -1,13 +1,13 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import Button from "$components/Modal/Button.svelte";
-  import EditItem from "$components/Settings/EditWordsPhrasesWindows.svelte";
-  import Svg from "$components/Svg.svelte";
-  import translations from "$stores/translations";
-  import config from "$stores/config";
-  import { callDesktop } from "$libs/backend";
-  import type { ConfigOptions } from "$types/ConfigOptions";
-  import type { AvailableWindow } from "$types/AvailableWindow";
+  import Button from "#components/Modal/Button.svelte";
+  import EditItem from "#components/Settings/EditWordsPhrasesWindows.svelte";
+  import Svg from "#components/Svg.svelte";
+  import translations from "#stores/translations.js";
+  import config from "#stores/config.js";
+  import { callDesktop } from "#libs/backend.js";
+  import type { ConfigOptions } from "#types/ConfigOptions.js";
+  import type { AvailableWindow } from "#types/AvailableWindow.js";
 
   export let items:
     | ConfigOptions["speechRecognition"]["customWordsAndPhrases"]

@@ -1,6 +1,6 @@
 <script lang="ts">
-  import Svg from "$components/Svg.svelte";
-  import type { Icon } from "$types/Mdi";
+  import Svg from "#components/Svg.svelte";
+  import type { Icon } from "#types/Mdi.js";
 
   export let title: string;
   export let active: boolean;

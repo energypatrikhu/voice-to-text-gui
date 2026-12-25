@@ -1,9 +1,9 @@
-import { dateToLocale } from "$libs/functions/dateToLocale";
-import app from "$stores/app";
-import config from "$stores/config";
-import { cDebugLog, cError, cLog } from "$stores/console";
+import { dateToLocale } from "#libs/functions/dateToLocale.js";
+import app from "#stores/app.js";
+import config from "#stores/config.js";
+import { cDebugLog, cError, cLog } from "#stores/console.js";
 import { get } from "svelte/store";
-import { invokeDesktop } from "$libs/backend";
+import { invokeDesktop } from "#libs/backend.js";
 
 export function saveToLogFile(
   type: "::debug::" | "::normal::",

@@ -1,9 +1,9 @@
 <script lang="ts">
-  import Button from "$components/Modal/Button.svelte";
-  import EditShortcut from "$components/Settings/EditShortcut.svelte";
-  import Svg from "$components/Svg.svelte";
-  import translations from "$stores/translations";
-  import type { ConfigOptions } from "$types/ConfigOptions";
+  import Button from "#components/Modal/Button.svelte";
+  import EditShortcut from "#components/Settings/EditShortcut.svelte";
+  import Svg from "#components/Svg.svelte";
+  import translations from "#stores/translations.js";
+  import type { ConfigOptions } from "#types/ConfigOptions.js";
 
   export let keyboardShortcuts: ConfigOptions["input"]["keyboardShortcuts"];
 

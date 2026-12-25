@@ -1,5 +1,5 @@
 <script lang="ts">
-  import Svg from "$components/Svg.svelte";
+  import Svg from "#components/Svg.svelte";
   import { scale } from "svelte/transition";
 
   export let header: string = "";
@@ -10,7 +10,7 @@
 </script>
 
 <form
-  class="modal-surface {_class} relative max-h-full max-w-full w-[30rem] p-2"
+  class="modal-surface {_class} relative max-h-full max-w-full w-120 p-2"
   on:submit|preventDefault
 >
   {#if header !== ""}

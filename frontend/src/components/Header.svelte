@@ -1,8 +1,9 @@
+<svelte:options runes={true} />
 <script lang="ts">
   import { page } from "$app/state";
-  import app from "$stores/app";
-  import translations from "$stores/translations";
-  import { webPaths } from "$libs/webPaths";
+  import app from "#stores/app.js";
+  import translations from "#stores/translations.js";
+  import { webPaths } from "#libs/webPaths.js";
 
   let {
     title = null,

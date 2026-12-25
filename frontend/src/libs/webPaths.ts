@@ -1,4 +1,4 @@
-import type { Icon } from "$types/Mdi";
+import type { Icon } from "#types/Mdi.js";
 
 type WebPath = {
   href: string;

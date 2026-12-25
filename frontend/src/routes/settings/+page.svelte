@@ -1,21 +1,21 @@
 <script lang="ts">
-  import Header from "$components/Header.svelte";
-  import Layout from "$components/Layout.svelte";
-  import Button from "$components/Modal/Button.svelte";
-  import Input from "$components/Modal/Input.svelte";
-  import Option from "$components/Modal/Option.svelte";
-  import Select from "$components/Modal/Select.svelte";
-  import KeyboardShortcuts from "$components/Settings/KeyboardShortcuts.svelte";
-  import Macros from "$components/Settings/Macros.svelte";
-  import Section from "$components/Settings/Section.svelte";
-  import SubSection from "$components/Settings/SubSection.svelte";
-  import WordsPhrasesWindows from "$components/Settings/WordsPhrasesWindows.svelte";
-  import app from "$stores/app";
-  import config from "$stores/config";
-  import macros from "$stores/macros";
-  import translations from "$stores/translations";
-  import { callDesktop, invokeDesktop } from "$libs/backend";
-  import type { KeyboardBackendStatus } from "$types/App";
+  import Header from "#components/Header.svelte";
+  import Layout from "#components/Layout.svelte";
+  import Button from "#components/Modal/Button.svelte";
+  import Input from "#components/Modal/Input.svelte";
+  import Option from "#components/Modal/Option.svelte";
+  import Select from "#components/Modal/Select.svelte";
+  import KeyboardShortcuts from "#components/Settings/KeyboardShortcuts.svelte";
+  import Macros from "#components/Settings/Macros.svelte";
+  import Section from "#components/Settings/Section.svelte";
+  import SubSection from "#components/Settings/SubSection.svelte";
+  import WordsPhrasesWindows from "#components/Settings/WordsPhrasesWindows.svelte";
+  import app from "#stores/app.js";
+  import config from "#stores/config.js";
+  import macros from "#stores/macros.js";
+  import translations from "#stores/translations.js";
+  import { callDesktop, invokeDesktop } from "#libs/backend.js";
+  import type { KeyboardBackendStatus } from "#types/App.js";
 
   type KeyboardBackend = "winapi" | "interception";
 

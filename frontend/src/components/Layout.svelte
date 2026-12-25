@@ -5,7 +5,7 @@
     clientWidth,
     offsetHeight,
     offsetWidth,
-  } from "$stores/windowSizes";
+  } from "#stores/windowSizes.js";
   import { afterUpdate, onDestroy, onMount } from "svelte";
   import { fade } from "svelte/transition";
 
@@ -13,14 +13,19 @@
 
   let loading = true;
 
-  onMount(() => (loading = false));
-  afterNavigate(() => (loading = false));
+  onMount(() => loading = false);
+
+  afterNavigate(({ shallow, type }) => {
+    if (shallow && type === 'goto') return;
+
+    return loading = false;
+  });
 
   afterUpdate(() => {
     if (loading) loading = false;
   });
 
-  onDestroy(() => (loading = true));
+  onDestroy(() => loading = true);
 </script>
 
 <main
@@ -32,13 +37,12 @@
 >
   {#if transition}
     {#if !loading}
-      <div class="app-main-inner" transition:fade={{ duration: 120 }}>
-        <slot />
-      </div>
+      <div
+        class="app-main-inner"
+        transition:fade={{ duration: 120 }}
+      ><slot></slot></div>
     {/if}
   {:else}
-    <div class="app-main-inner">
-      <slot />
-    </div>
+    <div class="app-main-inner"><slot></slot></div>
   {/if}
 </main>

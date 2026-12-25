@@ -1,7 +1,7 @@
-import type { ConfigOptions } from "$types/ConfigOptions";
-import type { Macro } from "$types/Macro";
-import type { Translations } from "$types/Translations";
-import type { KeyboardBackendStatus } from "$types/App";
+import type { ConfigOptions } from "#types/ConfigOptions.js";
+import type { Macro } from "#types/Macro.js";
+import type { Translations } from "#types/Translations.js";
+import type { KeyboardBackendStatus } from "#types/App.js";
 
 export interface BootstrapData {
   config: ConfigOptions;

@@ -1,8 +1,8 @@
-import { convertTextArray } from "$libs/functions/convertTextArray";
-import { getLocaleTime } from "$libs/functions/getLocaleTime";
+import { convertTextArray } from "#libs/functions/convertTextArray.js";
+import { getLocaleTime } from "#libs/functions/getLocaleTime.js";
 import { writable } from "svelte/store";
 
-import type { Console } from "$types/Console";
+import type { Console } from "#types/Console.js";
 import type { Writable } from "svelte/store";
 
 export const eConsole = <Writable<Array<Console>>>writable([]);

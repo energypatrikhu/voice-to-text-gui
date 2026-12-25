@@ -1,9 +1,9 @@
-import { browser } from "$app/environment";
-import app from "$stores/app";
-import { invokeDesktop } from "$libs/backend";
+import { browser } from "$app/env";
+import app from "#stores/app.js";
+import { invokeDesktop } from "#libs/backend.js";
 import { get, writable } from "svelte/store";
 
-import type { ConfigOptions } from "$types/ConfigOptions";
+import type { ConfigOptions } from "#types/ConfigOptions.js";
 import type { Writable } from "svelte/store";
 
 const config = <Writable<ConfigOptions>>writable({});

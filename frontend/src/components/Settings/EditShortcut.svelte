@@ -1,12 +1,12 @@
 <script lang="ts">
   import { Events } from "@wailsio/runtime";
   import { onMount } from "svelte";
-  import Button from "$components/Modal/Button.svelte";
-  import Input from "$components/Modal/Input.svelte";
-  import Modal from "$components/Modal/Modal.svelte";
-  import config from "$stores/config";
-  import translations from "$stores/translations";
-  import { invokeDesktop } from "$libs/backend";
+  import Button from "#components/Modal/Button.svelte";
+  import Input from "#components/Modal/Input.svelte";
+  import Modal from "#components/Modal/Modal.svelte";
+  import config from "#stores/config.js";
+  import translations from "#stores/translations.js";
+  import { invokeDesktop } from "#libs/backend.js";
 
   export let actionMode:
     | "add-shortcut"
