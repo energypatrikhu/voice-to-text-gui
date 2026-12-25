@@ -26,6 +26,7 @@ function Write-Utf8File {
 Push-Location $repoRoot
 try {
     # Update every module used by the Go packages, then normalize the module graph.
+    # The workflow gates all generated lockfiles on backend and native Go tests.
     Invoke-Checked "go" @("get", "-u", "./...")
     Invoke-Checked "go" @("mod", "tidy")
 
