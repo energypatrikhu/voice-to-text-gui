@@ -131,9 +131,9 @@ func pressMappedRune(target *winput.WindowInput, mapping keyboardRuneMapping, in
 			return err
 		}
 		pressed = append(pressed, modifier)
-		if inputDelay > 0 {
-			time.Sleep(inputDelay)
-		}
+	}
+	if len(mapping.modifiers) > 0 && inputDelay > 0 {
+		time.Sleep(inputDelay)
 	}
 
 	if err := target.KeyDown(mapping.key); err != nil {
