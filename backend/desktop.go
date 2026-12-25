@@ -39,6 +39,15 @@ type AvailableWindow struct {
 	ExecutablePath string `json:"executablePath"`
 }
 
+type SpeechEngineStatus struct {
+	RecognitionEngine string `json:"recognitionEngine"`
+	RecognitionReady  bool   `json:"recognitionReady"`
+	SynthesisEngine   string `json:"synthesisEngine"`
+	SynthesisEnabled  bool   `json:"synthesisEnabled"`
+	SynthesisReady    bool   `json:"synthesisReady"`
+	SynthesisVoice    string `json:"synthesisVoice"`
+}
+
 type platformRuntime interface {
 	Start() error
 	Close()
@@ -47,6 +56,7 @@ type platformRuntime interface {
 	SendKey(key string) error
 	ActiveWindowName() string
 	KeyboardBackendStatus() KeyboardBackendStatus
+	SpeechEngineStatus() SpeechEngineStatus
 	SetKeyboardBackend(backend string) error
 	SetShortcutRecording(enabled bool)
 	ListAvailableWindows() ([]AvailableWindow, error)
@@ -69,6 +79,7 @@ type BootstrapData struct {
 	StartupDate           string                `json:"startupDate"`
 	Mode                  string                `json:"mode"`
 	KeyboardBackendStatus KeyboardBackendStatus `json:"keyboardBackendStatus"`
+	SpeechEngineStatus    SpeechEngineStatus    `json:"speechEngineStatus"`
 }
 
 
@@ -769,6 +780,7 @@ func (s *DesktopService) Initialize() (BootstrapData, error) {
 	}
 	s.mu.RUnlock()
 	data.KeyboardBackendStatus = s.keyboardBackendStatus()
+	data.SpeechEngineStatus = s.GetSpeechEngineStatus()
 	return data, nil
 }
 
@@ -786,6 +798,14 @@ func (s *DesktopService) keyboardBackendStatus() KeyboardBackendStatus {
 
 func (s *DesktopService) GetKeyboardBackendStatus() KeyboardBackendStatus {
 	return s.keyboardBackendStatus()
+}
+
+func (s *DesktopService) GetSpeechEngineStatus() SpeechEngineStatus {
+	return s.platform.SpeechEngineStatus()
+}
+
+func (s *DesktopService) emitSpeechEngineStatus() {
+	s.emit("speech-engines:updated", s.GetSpeechEngineStatus())
 }
 
 // SelectKeyboardBackend activates a backend before saving it. A backend that
