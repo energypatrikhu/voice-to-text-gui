@@ -1,3 +1,4 @@
+<svelte:options runes={true} />
 <script lang="ts">
   import Console from "#components/Console.svelte";
   import Header from "#components/Header.svelte";
@@ -7,11 +8,13 @@
   import translations from "#stores/translations.js";
   import { eConsole } from "#stores/console.js";
 
-  $: isHungarian = $config.feedback.language === "hu";
-  $: shortcut = $config.input.keyboardShortcuts?.[0]?.shortcut?.join(" + ") ?? "—";
-  $: backendLabel = $config.others.keyboardBackend === "interception"
-    ? $translations.settings.others.keyboardBackend.interception
-    : $translations.settings.others.keyboardBackend.winapi;
+  let isHungarian = $derived($config.feedback.language === "hu");
+  let shortcut = $derived($config.input.keyboardShortcuts?.[0]?.shortcut?.join(" + ") ?? "—");
+  let backendLabel = $derived(
+    $config.others.keyboardBackend === "interception"
+      ? $translations.settings.others.keyboardBackend.interception
+      : $translations.settings.others.keyboardBackend.winapi,
+  );
 </script>
 
 <Header />

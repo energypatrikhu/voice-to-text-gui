@@ -1,3 +1,4 @@
+<svelte:options runes={true} />
 <script lang="ts">
   import { onMount, tick } from "svelte";
   import Highlight from "svelte-highlight";
@@ -9,7 +10,7 @@
   import config from "#stores/config.js";
 
   let consoleWrapper: HTMLDivElement;
-  $: isHungarian = $config.feedback?.language === "hu";
+  let isHungarian = $derived($config.feedback?.language === "hu");
 
   onMount(() => {
     let scrollQueued = false;
@@ -39,9 +40,10 @@
   {:else}
     {#each $eConsole as { type, severity, timestamp, lang, textArray }}
       <article
-        class="activity-entry"
-        class:error={severity === "Error"}
-        class:warning={severity === "Warning"}
+        class={["activity-entry", {
+          error: severity === "Error",
+          warning: severity === "Warning",
+        }]}
       >
         <span class="activity-entry-mark" aria-hidden="true"></span>
         <div class="activity-entry-body">

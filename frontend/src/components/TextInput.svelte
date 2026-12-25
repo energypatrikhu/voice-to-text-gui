@@ -1,13 +1,15 @@
+<svelte:options runes={true} />
 <script lang="ts">
   import { debugLog } from "#libs/functions/debugLog.js";
   import { invokeDesktop } from "#libs/backend.js";
   import translations from "#stores/translations.js";
   import config from "#stores/config.js";
 
-  let textInput = "";
-  $: isHungarian = $config.feedback.language === "hu";
+  let textInput = $state("");
+  let isHungarian = $derived($config.feedback.language === "hu");
 
-  function submit() {
+  function submit(event: SubmitEvent) {
+    event.preventDefault();
     if (!textInput.trim()) return;
     const value = textInput;
     invokeDesktop("SubmitText", value);
@@ -17,7 +19,7 @@
 </script>
 
 <div class="flex flex-col gap-2">
-  <form class="manual-entry" on:submit|preventDefault={submit}>
+  <form class="manual-entry" onsubmit={submit}>
     <span class="manual-entry-icon" aria-hidden="true">⌨</span>
     <input
       bind:value={textInput}

@@ -1,4 +1,6 @@
+<svelte:options runes={true} />
 <script lang="ts">
+  import type { Snippet } from "svelte";
   import { afterNavigate } from "$app/navigation";
   import {
     clientHeight,
@@ -6,26 +8,32 @@
     offsetHeight,
     offsetWidth,
   } from "#stores/windowSizes.js";
-  import { afterUpdate, onDestroy, onMount } from "svelte";
+  import { onDestroy, onMount } from "svelte";
   import { fade } from "svelte/transition";
 
-  export let transition = true;
+  let {
+    transition = true,
+    children,
+  }: {
+    transition?: boolean;
+    children: Snippet;
+  } = $props();
 
-  let loading = true;
+  let loading = $state(true);
 
-  onMount(() => loading = false);
+  onMount(() => {
+    loading = false;
+  });
 
   afterNavigate(({ shallow, type }) => {
-    if (shallow && type === 'goto') return;
+    if (shallow && type === "goto") return;
 
-    return loading = false;
+    loading = false;
   });
 
-  afterUpdate(() => {
-    if (loading) loading = false;
+  onDestroy(() => {
+    loading = true;
   });
-
-  onDestroy(() => loading = true);
 </script>
 
 <main
@@ -40,9 +48,9 @@
       <div
         class="app-main-inner"
         transition:fade={{ duration: 120 }}
-      ><slot></slot></div>
+      >{@render children()}</div>
     {/if}
   {:else}
-    <div class="app-main-inner"><slot></slot></div>
+    <div class="app-main-inner">{@render children()}</div>
   {/if}
 </main>

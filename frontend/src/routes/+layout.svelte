@@ -1,4 +1,6 @@
+<svelte:options runes={true} />
 <script lang="ts">
+  import type { Snippet } from "svelte";
   import { Events } from "@wailsio/runtime";
   import { onMount } from "svelte";
   import { fade } from "svelte/transition";
@@ -16,9 +18,11 @@
   import type { Translations } from "#types/Translations.js";
   import "../app.css";
 
-  let ready = false;
-  let initializing = true;
-  let initializationError = "";
+  let { children }: { children: Snippet } = $props();
+
+  let ready = $state(false);
+  let initializing = $state(true);
+  let initializationError = $state("");
 
   onMount(() => {
     window.audioPlayback = new Audio();
@@ -129,7 +133,7 @@
 
 {#if ready}
   <div class="ready-screen" in:fade={{ duration: 300 }}>
-    <slot />
+    {@render children()}
   </div>
 {:else}
   <main class="startup-screen" out:fade={{ duration: 260 }}>
@@ -138,7 +142,7 @@
         <span class="brand-icon" aria-hidden="true">V</span>
         <strong>Voice to Text</strong>
       </div>
-      <span class="startup-not-ready" class:failed={!initializing}>
+      <span class={["startup-not-ready", { failed: !initializing }]}>
         <span class="startup-status-dot"></span>
         {initializing ? "Loading · Not ready" : "Not ready"}
       </span>
@@ -158,7 +162,7 @@
             : "The app is not ready. Review the startup log and retry initialization."}
         </p>
         {#if !initializing}
-          <button class="startup-retry" type="button" on:click={() => void initialize()}>
+          <button class="startup-retry" type="button" onclick={() => void initialize()}>
             Retry initialization
           </button>
         {/if}

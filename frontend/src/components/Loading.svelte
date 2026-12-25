@@ -1,15 +1,15 @@
+<svelte:options runes={true} />
 <script lang="ts">
-  export { _class as class };
-  let _class = "";
-
-  export { _style as style };
-  let _style = "";
+  let {
+    class: className = "",
+    style: inlineStyle = "",
+  }: {
+    class?: string;
+    style?: string;
+  } = $props();
 </script>
 
-<div
-  class="spinner {_class}"
-  style="{_style}"
->
+<div class="spinner {className}" style={inlineStyle}>
   <div></div>
   <div></div>
   <div></div>
@@ -114,21 +114,21 @@
   }
   .spinner div:nth-child(10) {
     -webkit-transform: rotate(270deg);
-    -ms-transform: rotate(270deg);
+    -ms-transform: rotate(-90deg);
     transform: rotate(270deg);
     -webkit-animation-delay: -0.2s;
     animation-delay: -0.2s;
   }
   .spinner div:nth-child(11) {
     -webkit-transform: rotate(300deg);
-    -ms-transform: rotate(300deg);
+    -ms-transform: rotate(-60deg);
     transform: rotate(300deg);
     -webkit-animation-delay: -0.1s;
     animation-delay: -0.1s;
   }
   .spinner div:nth-child(12) {
     -webkit-transform: rotate(330deg);
-    -ms-transform: rotate(330deg);
+    -ms-transform: rotate(-30deg);
     transform: rotate(330deg);
     -webkit-animation-delay: 0s;
     animation-delay: 0s;

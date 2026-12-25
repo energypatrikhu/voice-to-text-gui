@@ -39,7 +39,7 @@
         {#each webPaths.filter((item) => item.enabled) as navElement}
           <a
             href={navElement.href}
-            class:active={activePage.href === navElement.href}
+            class={{ active: activePage.href === navElement.href }}
             aria-current={activePage.href === navElement.href ? "page" : undefined}
           >
             {$translations.navigation[navElement.title]}
@@ -48,7 +48,7 @@
       </nav>
 
       <div class="header-runtime" aria-label={$app.ready ? "Application ready" : "Application starting"}>
-        <span class="runtime-indicator" class:starting={!$app.ready}></span>
+        <span class="runtime-indicator" class={{ starting: !$app.ready }}></span>
         <span>{$app.ready ? "Ready" : "Starting"}</span>
         {#if $app.appVersion}
           <span class="runtime-version">v{$app.appVersion}</span>
