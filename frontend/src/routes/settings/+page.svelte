@@ -142,10 +142,10 @@
 
           {#snippet content()}
 <Select
-            bind:value="{$config.logs.debug}"
+            bind:value={$config.logs.debug}
           >
-            <Option value="{true}">{$translations.states.enable}</Option>
-            <Option value="{false}">{$translations.states.disable}</Option>
+            <Option value={true}>{$translations.states.enable}</Option>
+            <Option value={false}>{$translations.states.disable}</Option>
           </Select>
           {/snippet}
         </SubSection>
@@ -163,10 +163,10 @@
 
           {#snippet content()}
 <Select
-            bind:value="{$config.logs.saveToFile}"
+            bind:value={$config.logs.saveToFile}
           >
-            <Option value="{true}">{$translations.states.enable}</Option>
-            <Option value="{false}">{$translations.states.disable}</Option>
+            <Option value={true}>{$translations.states.enable}</Option>
+            <Option value={false}>{$translations.states.disable}</Option>
           </Select>
           {/snippet}
         </SubSection>
@@ -200,10 +200,10 @@
 
           {#snippet content()}
 <Select
-            bind:value="{$config.input.holdToActivate}"
+            bind:value={$config.input.holdToActivate}
           >
-            <Option value="{true}">{$translations.states.enable}</Option>
-            <Option value="{false}">{$translations.states.disable}</Option>
+            <Option value={true}>{$translations.states.enable}</Option>
+            <Option value={false}>{$translations.states.disable}</Option>
           </Select>
           {/snippet}
         </SubSection>
@@ -217,9 +217,9 @@
           {/snippet}
           {#snippet content()}
 <Input
-            bind:value="{$config.input.delay}"
+            bind:value={$config.input.delay}
             type="number"
-            text="{$translations.time.normal.ms}"
+            text={$translations.time.normal.ms}
             textPos="after"
           />
           {/snippet}
@@ -239,7 +239,7 @@
 
           {#snippet content()}
 <KeyboardShortcuts
-            bind:keyboardShortcuts="{$config.input.keyboardShortcuts}"
+            bind:keyboardShortcuts={$config.input.keyboardShortcuts}
           />
           {/snippet}
         </SubSection>
@@ -258,10 +258,10 @@
 
           {#snippet content()}
 <Select
-            bind:value="{$config.input.autoRelease.enabled}"
+            bind:value={$config.input.autoRelease.enabled}
           >
-            <Option value="{true}">{$translations.states.enable}</Option>
-            <Option value="{false}">{$translations.states.disable}</Option>
+            <Option value={true}>{$translations.states.enable}</Option>
+            <Option value={false}>{$translations.states.disable}</Option>
           </Select>
           {/snippet}
         </SubSection>
@@ -280,11 +280,11 @@
 
           {#snippet content()}
 <Input
-            bind:value="{$config.input.autoRelease.releaseTime}"
+            bind:value={$config.input.autoRelease.releaseTime}
             type="number"
-            text="{$translations.time.normal.s}"
+            text={$translations.time.normal.s}
             textPos="after"
-            disabled="{!$config.input.autoRelease.enabled}"
+            disabled={!$config.input.autoRelease.enabled}
           />
           {/snippet}
         </SubSection>
@@ -316,7 +316,7 @@
 
           {#snippet content()}
 <Select
-            bind:value="{$config.output.textMode}"
+            bind:value={$config.output.textMode}
           >
             <Option value="typed">{$translations.settings.output.textMode.typed}</Option>
             <Option value="pasted">{$translations.settings.output.textMode.pasted}</Option>
@@ -333,11 +333,11 @@
           {/snippet}
           {#snippet content()}
 <Input
-            bind:value="{$config.output.typingDelay}"
+            bind:value={$config.output.typingDelay}
             type="number"
-            text="{$translations.time.normal.ms}"
+            text={$translations.time.normal.ms}
             textPos="after"
-            disabled="{$config.output.textMode !== 'typed'}"
+            disabled={$config.output.textMode !== 'typed'}
           />
           {/snippet}
         </SubSection>
@@ -370,9 +370,9 @@
 
           {#snippet content()}
 <div>
-            <Select bind:value="{$config.feedback.sounds.enabled}">
-              <Option value="{true}">{$translations.states.enable}</Option>
-              <Option value="{false}">{$translations.states.disable}</Option>
+            <Select bind:value={$config.feedback.sounds.enabled}>
+              <Option value={true}>{$translations.states.enable}</Option>
+              <Option value={false}>{$translations.states.disable}</Option>
             </Select>
           </div>
           {/snippet}
@@ -394,8 +394,8 @@
           {#snippet content()}
 <div>
             <Select
-              bind:value="{$config.feedback.sounds.mode}"
-              disabled="{!$config.feedback.sounds.enabled}"
+              bind:value={$config.feedback.sounds.mode}
+              disabled={!$config.feedback.sounds.enabled}
             >
               <Option value="default">{$translations.states.default}</Option>
               <Option value="custom">{$translations.states.custom}</Option>
@@ -426,8 +426,8 @@
                 min="0"
                 max="1"
                 step="0.01"
-                bind:value="{$config.feedback.sounds.volume}"
-                disabled="{!$config.feedback.sounds.enabled}"
+                bind:value={$config.feedback.sounds.volume}
+                disabled={!$config.feedback.sounds.enabled}
               />
               <span>{Math.round($config.feedback.sounds.volume * 100)}%</span>
             </div>
@@ -454,30 +454,30 @@
 <div>
               <div class="flex gap-1">
                 <Button
-                  onclick="{function () {
+                  onclick={function () {
                     invokeDesktop("SelectAudioFile");
-                  }}"
+                  }}
                 >
                   {$translations.settings.feedback.sounds.customAudioFile
                     .select}
                 </Button>
                 {#if $config.feedback.sounds.file.filepath !== null}
                   <Button
-                    onclick="{function () {
+                    onclick={function () {
                       $config.feedback.sounds.file = {
                         filepath: null,
                         basepath: null,
                         basename: null,
                       };
-                    }}"
+                    }}
                     btnType="cancel"
                   >
                     {$translations.buttons.reset}
                   </Button>
                   <Button
-                    onclick="{function () {
+                    onclick={function () {
                       invokeDesktop("PlayTest");
-                    }}"
+                    }}
                   >
                     Test
                   </Button>
@@ -510,10 +510,10 @@
 
           {#snippet content()}
 <Select
-            bind:value="{$config.feedback.speech.enabled}"
+            bind:value={$config.feedback.speech.enabled}
           >
-            <Option value="{true}">{$translations.states.enable}</Option>
-            <Option value="{false}">{$translations.states.disable}</Option>
+            <Option value={true}>{$translations.states.enable}</Option>
+            <Option value={false}>{$translations.states.disable}</Option>
           </Select>
           {/snippet}
         </SubSection>
@@ -539,8 +539,8 @@
               min="0"
               max="1"
               step="0.01"
-              bind:value="{$config.feedback.speech.volume}"
-              disabled="{!$config.feedback.speech.enabled}"
+              bind:value={$config.feedback.speech.volume}
+              disabled={!$config.feedback.speech.enabled}
             />
             <span>{Math.round($config.feedback.speech.volume * 100)}%</span>
           </div>
@@ -561,7 +561,7 @@
 
           {#snippet content()}
 <Select
-            bind:value="{$config.feedback.language}"
+            bind:value={$config.feedback.language}
           >
             <Option value="hu">Hungarian</Option>
             <Option value="en">English</Option>
@@ -601,7 +601,7 @@
 
           {#snippet content()}
 <Select
-            bind:value="{$config.speechRecognition.language}"
+            bind:value={$config.speechRecognition.language}
           >
             <Option value="hu-HU">Hungarian</Option>
           </Select>
@@ -624,7 +624,7 @@
 
           {#snippet content()}
 <WordsPhrasesWindows
-            bind:items="{$config.speechRecognition.customWordsAndPhrases}"
+            bind:items={$config.speechRecognition.customWordsAndPhrases}
             itemName="customWordsAndPhrases"
           />
           {/snippet}
@@ -661,10 +661,10 @@
 
           {#snippet content()}
 <Select
-            bind:value="{$config.replacers.punctuationMarks}"
+            bind:value={$config.replacers.punctuationMarks}
           >
-            <Option value="{true}">{$translations.states.enable}</Option>
-            <Option value="{false}">{$translations.states.disable}</Option>
+            <Option value={true}>{$translations.states.enable}</Option>
+            <Option value={false}>{$translations.states.disable}</Option>
           </Select>
           {/snippet}
         </SubSection>
@@ -684,10 +684,10 @@
 
           {#snippet content()}
 <Select
-            bind:value="{$config.replacers.gameChatPrefixes}"
+            bind:value={$config.replacers.gameChatPrefixes}
           >
-            <Option value="{true}">{$translations.states.enable}</Option>
-            <Option value="{false}">{$translations.states.disable}</Option>
+            <Option value={true}>{$translations.states.enable}</Option>
+            <Option value={false}>{$translations.states.disable}</Option>
           </Select>
           {/snippet}
         </SubSection>
@@ -708,13 +708,13 @@
       {/snippet}
       {#snippet extra()}
 <div>
-        <SubSection connectedSubSection="{true}">
+        <SubSection connectedSubSection={true}>
           {#snippet content()}
 <Select
-            bind:value="{$config.windowAllowList.enabled}"
+            bind:value={$config.windowAllowList.enabled}
           >
-            <Option value="{true}">{$translations.states.enable}</Option>
-            <Option value="{false}">{$translations.states.disable}</Option>
+            <Option value={true}>{$translations.states.enable}</Option>
+            <Option value={false}>{$translations.states.disable}</Option>
           </Select>
           {/snippet}
         </SubSection>
@@ -737,13 +737,13 @@
 
           {#snippet content()}
 <WordsPhrasesWindows
-            disabled="{!$config.windowAllowList.enabled}"
-            disabledText="{'(' +
+            disabled={!$config.windowAllowList.enabled}
+            disabledText={'(' +
               $translations.settings.windowAllowList.this.name +
               ' ' +
               $translations.states.disabled.toLowerCase() +
-              ')'}"
-            bind:items="{$config.windowAllowList.windows}"
+              ')'}
+            bind:items={$config.windowAllowList.windows}
             itemName="windows"
           />
           {/snippet}
@@ -763,13 +763,13 @@
       {/snippet}
       {#snippet extra()}
 <div>
-        <SubSection connectedSubSection="{true}">
+        <SubSection connectedSubSection={true}>
           {#snippet content()}
 <Select
-            bind:value="{$config.commands.enabled}"
+            bind:value={$config.commands.enabled}
           >
-            <Option value="{true}">{$translations.states.enable}</Option>
-            <Option value="{false}">{$translations.states.disable}</Option>
+            <Option value={true}>{$translations.states.enable}</Option>
+            <Option value={false}>{$translations.states.disable}</Option>
           </Select>
           {/snippet}
         </SubSection>
@@ -793,8 +793,8 @@
 
           {#snippet content()}
 <Input
-            bind:value="{$config.commands.prefix}"
-            disabled="{!$config.commands.enabled}"
+            bind:value={$config.commands.prefix}
+            disabled={!$config.commands.enabled}
           />
           {/snippet}
         </SubSection>
@@ -813,8 +813,8 @@
 
           {#snippet content()}
 <Input
-            bind:value="{$config.commands.splitter}"
-            disabled="{!$config.commands.enabled}"
+            bind:value={$config.commands.splitter}
+            disabled={!$config.commands.enabled}
           />
           {/snippet}
         </SubSection>
@@ -833,13 +833,13 @@
       {/snippet}
       {#snippet extra()}
 <div>
-        <SubSection connectedSubSection="{true}">
+        <SubSection connectedSubSection={true}>
           {#snippet content()}
 <Select
-            bind:value="{$config.macros.enabled}"
+            bind:value={$config.macros.enabled}
           >
-            <Option value="{true}">{$translations.states.enable}</Option>
-            <Option value="{false}">{$translations.states.disable}</Option>
+            <Option value={true}>{$translations.states.enable}</Option>
+            <Option value={false}>{$translations.states.disable}</Option>
           </Select>
           {/snippet}
         </SubSection>
@@ -862,7 +862,7 @@
 
           {#snippet content()}
 <Macros
-            bind:macros="{$macros}"
+            bind:macros={$macros}
           />
           {/snippet}
         </SubSection>
@@ -870,7 +870,7 @@
       {/snippet}
     </Section>
 
-    <Section id="others" useSplitterLine="{false}">
+    <Section id="others" useSplitterLine={false}>
       {#snippet title()}
 <span>{$translations.settings.others.this.name}</span>
       {/snippet}
@@ -897,11 +897,11 @@
 
           {#snippet content()}
 <Select
-            bind:value="{$config.others.mtaConsoleInputMode}"
-            disabled="{!$config.replacers.gameChatPrefixes}"
+            bind:value={$config.others.mtaConsoleInputMode}
+            disabled={!$config.replacers.gameChatPrefixes}
           >
-            <Option value="{true}">{$translations.states.enable}</Option>
-            <Option value="{false}">{$translations.states.disable}</Option>
+            <Option value={true}>{$translations.states.enable}</Option>
+            <Option value={false}>{$translations.states.disable}</Option>
           </Select>
           {/snippet}
         </SubSection>
@@ -920,10 +920,10 @@
 
           {#snippet content()}
 <Select
-            bind:value="{$config.others.showActiveButtons}"
+            bind:value={$config.others.showActiveButtons}
           >
-            <Option value="{true}">{$translations.states.enable}</Option>
-            <Option value="{false}">{$translations.states.disable}</Option>
+            <Option value={true}>{$translations.states.enable}</Option>
+            <Option value={false}>{$translations.states.disable}</Option>
           </Select>
           {/snippet}
         </SubSection>

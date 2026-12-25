@@ -74,7 +74,7 @@
   {/if}
 
   {#if type === "checkbox"}
-    <!-- svelte-ignore a11y-autofocus -->
+    <!-- svelte-ignore a11y_autofocus -->
     <input
       class="input-cmn {disabled ? 'input-cmn-disabled' : ''} {className}"
       {name}
@@ -88,7 +88,7 @@
       {onfocus}
     />
   {:else if type === "file"}
-    <!-- svelte-ignore a11y-autofocus -->
+    <!-- svelte-ignore a11y_autofocus -->
     <input
       class="input-cmn {disabled ? 'input-cmn-disabled' : ''} {className}"
       {name}
@@ -104,7 +104,7 @@
       {onfocus}
     />
   {:else}
-    <!-- svelte-ignore a11y-autofocus -->
+    <!-- svelte-ignore a11y_autofocus -->
     <input
       class="input-cmn {disabled ? 'input-cmn-disabled' : ''} {className}"
       {name}
