@@ -184,7 +184,7 @@ func defaultConfig() map[string]any {
 		"speechRecognition": map[string]any{
 			"customWordsAndPhrases": []any{},
 		},
-		"replacers": map[string]any{"punctuationMarks": true, "gameChatPrefixes": false},
+		"replacers": map[string]any{"gameChatPrefixes": false},
 		"windowAllowList": map[string]any{"enabled": false, "windows": []any{}},
 		"macros": map[string]any{"enabled": true},
 		"commands": map[string]any{"enabled": true, "prefix": "!", "splitter": ":"},
@@ -226,6 +226,7 @@ func (s *DesktopService) loadState() {
 			savedConfig["others"] = savedOthers
 		}
 		s.config = mergeDefaults(defaultConfig(), savedConfig)
+		delete(nestedMap(s.config, "replacers"), "punctuationMarks")
 	}
 	normalizeKeyboardTimingConfig(s.config)
 	output := nestedMap(s.config, "output")
@@ -715,6 +716,7 @@ func (s *DesktopService) updateConfig(value any) error {
 	oldSpeechEnabled := boolValue(nestedMap(nestedMap(s.config, "feedback"), "speech")["enabled"])
 	oldKeyboardBackend := normalizeKeyboardBackend(nestedMap(s.config, "others")["keyboardBackend"])
 	s.config = mergeDefaults(defaultConfig(), next)
+	delete(nestedMap(s.config, "replacers"), "punctuationMarks")
 	speechRecognition := nestedMap(s.config, "speechRecognition")
 	delete(speechRecognition, "language")
 	s.config["speechRecognition"] = speechRecognition
@@ -957,9 +959,6 @@ func (s *DesktopService) handleTextInput(input string) {
 }
 
 func prepareTranscriptOutput(transcript, outputPrefix string, config map[string]any) (string, bool) {
-	if boolValue(nestedMap(config, "replacers")["punctuationMarks"]) {
-		transcript = replacePunctuation(transcript)
-	}
 	if outputPrefix != "" {
 		transcript = strings.TrimSpace(outputPrefix + " " + transcript)
 	}
@@ -1009,49 +1008,6 @@ func normalizeTranscriptOutput(text string, mtaMode bool) string {
 	return text
 }
 
-func replacePunctuation(text string) string {
-	replacements := map[string]string{
-		"felkiáltójel": "!", "kérdőjel": "?", "pontosvessző": ";",
-		"kettőspont": ":", "vessző": ",", "pont": ".", "perjel": "/",
-		"per": "/", "csillag": "*", "alsó kötőjel": "_", "kötőjel": "-",
-		"plusz": "+", "space": " ", "szóköz": " ",
-		"szögletes zárójel nyitás": "[", "szögletes zárójel nyit": "[",
-		"szögletes zárójel zárás": "]", "szögletes zárójel zár": "]",
-		"dupla szögletes zárójel": "[[]]", "szögletes zárójel": "[]",
-		"kapcsos zárójel nyitás": "{", "kapcsos zárójel nyit": "{",
-		"kapcsos zárójel zárás": "}", "kapcsos zárójel zár": "}",
-		"dupla kapcsos zárójel": "{{}}", "kapcsos zárójel": "{}",
-		"zárójel nyitás": "(", "zárójel nyit": "(",
-		"zárójel zárás": ")", "zárójel zár": ")",
-		"dupla zárójel": "(())", "zárójel": "()",
-	}
-	keys := make([]string, 0, len(replacements))
-	for key := range replacements {
-		keys = append(keys, key)
-	}
-	for i := 0; i < len(keys); i++ {
-		for j := i + 1; j < len(keys); j++ {
-			if len(keys[j]) > len(keys[i]) {
-				keys[i], keys[j] = keys[j], keys[i]
-			}
-		}
-	}
-
-	// Go's \\b word boundary is ASCII-oriented. These speech commands contain
-	// Hungarian accented letters, so use Unicode letter/number boundaries.
-	for _, key := range keys {
-		pattern := `(?i)(^|[^\p{L}\p{N}_])` + regexp.QuoteMeta(key) + `($|[^\p{L}\p{N}_])`
-		re := regexp.MustCompile(pattern)
-		text = re.ReplaceAllStringFunc(text, func(match string) string {
-			parts := re.FindStringSubmatch(match)
-			if len(parts) != 3 {
-				return match
-			}
-			return parts[1] + replacements[key] + parts[2]
-		})
-	}
-	return text
-}
 
 func replaceGameChatPrefix(text string, mtaMode bool) string {
 	mapping := []struct {

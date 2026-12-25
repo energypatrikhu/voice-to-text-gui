@@ -85,7 +85,6 @@
 				"loaded": "Config loaded!",
 				"error": {
 					"partialHoldToActivate": "Config error! 'output.partial' cannot be 'true' while 'input.holdToActivate' is 'true'!",
-					"punctuationMarksPartial": "Config error! 'replacers.punctuationMarks' cannot be 'true' while 'output.partial' is 'true'!",
 					"gameChatPrefixesPartial": "Config error! 'replacers.gameChatPrefixes' cannot be 'true' while 'output.partial' is 'true'!",
 					"commandsPartial": "Config error! 'commands.enabled' cannot be 'true' while 'output.partial' is 'true'!"
 				}
@@ -394,10 +393,6 @@
 			"this": {
 				"name": "Replacers",
 				"description": "Replacer settings"
-			},
-			"punctuationMarks": {
-				"name": "Punctuation marks",
-				"description": "Using punctuation placeholders such as [ ! , . ? ]"
 			},
 			"gameChatPrefixes": {
 				"name": "Game chat prefixes for SeeMTA",

@@ -39,7 +39,6 @@ export interface ConfigOptions {
     customWordsAndPhrases: Array<string>;
   };
   replacers: {
-    punctuationMarks: boolean;
     gameChatPrefixes: boolean;
   };
   windowAllowList: {

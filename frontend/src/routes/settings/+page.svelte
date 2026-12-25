@@ -628,29 +628,6 @@
         <SubSection>
           {#snippet title()}
 <span
-            >{$translations.settings.replacers.punctuationMarks.name}</span
-          >
-          {/snippet}
-          {#snippet description()}
-<span
-            >{$translations.settings.replacers.punctuationMarks
-              .description}</span
-          >
-          {/snippet}
-
-          {#snippet content()}
-<Select
-            bind:value={$config.replacers.punctuationMarks}
-          >
-            <Option value={true}>{$translations.states.enable}</Option>
-            <Option value={false}>{$translations.states.disable}</Option>
-          </Select>
-          {/snippet}
-        </SubSection>
-
-        <SubSection>
-          {#snippet title()}
-<span
             >{$translations.settings.replacers.gameChatPrefixes.name}</span
           >
           {/snippet}

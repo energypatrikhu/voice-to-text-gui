@@ -85,7 +85,6 @@
 				"loaded": "Konfiguráció betöltve!",
 				"error": {
 					"partialHoldToActivate": "Konfigurációs hiba! Az „output.partial” nem lehet „true”, míg az „input.holdToActivate” „true”!",
-					"punctuationMarksPartial": "Konfigurációs hiba! A „replacers.punctuationMarks” nem lehet „true”, míg az „output.partial” értéke „igaz”!",
 					"gameChatPrefixesPartial": "Konfigurációs hiba! A „replacers.gameChatPrefixes” nem lehet „true”, míg az „output.partial” „true”!",
 					"commandsPartial": "Konfigurációs hiba! A „commands.enabled” nem lehet „true”, míg az „output.partial” értéke „igaz”!"
 				}
@@ -394,10 +393,6 @@
 			"this": {
 				"name": "Helyettesítők",
 				"description": "Helyettesítő beállítások"
-			},
-			"punctuationMarks": {
-				"name": "Írásjelek",
-				"description": "Írásjel helyettesítők használata, mint például [ ! , . ? ]"
 			},
 			"gameChatPrefixes": {
 				"name": "Játék chat előtagok SeeMTA számára",

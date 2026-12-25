@@ -210,7 +210,6 @@ export interface OutputTextMode extends Prefix {
 
 export interface Replacers {
   this: Prefix;
-  punctuationMarks: Prefix;
   gameChatPrefixes: Prefix;
 }
 
@@ -462,7 +461,6 @@ export interface ConfigConfig {
 
 export interface Error {
   partialHoldToActivate: string;
-  punctuationMarksPartial: string;
   gameChatPrefixesPartial: string;
   commandsPartial: string;
 }
