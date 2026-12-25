@@ -980,7 +980,7 @@ func prepareTranscriptOutput(transcript, outputPrefix string, config map[string]
 	if boolValue(nestedMap(config, "replacers")["gameChatPrefixes"]) {
 		transcript = replaceGameChatPrefix(transcript, mtaMode)
 	}
-	return normalizeTranscriptOutput(transcript, mtaMode), false
+	return formatTranscriptForMTA(transcript, mtaMode), false
 }
 
 func (s *DesktopService) processTranscript(transcript, outputPrefix string) {
@@ -1000,8 +1000,7 @@ func (s *DesktopService) processTranscript(transcript, outputPrefix string) {
 		s.log("Text injection failed: "+err.Error(), "Error", false)
 	}
 }
-func normalizeTranscriptOutput(text string, mtaMode bool) string {
-	text = regexp.MustCompile(`\shogy\s`).ReplaceAllString(text, ", hogy ")
+func formatTranscriptForMTA(text string, mtaMode bool) string {
 	if mtaMode && !strings.HasPrefix(text, "/") {
 		text = regexp.MustCompile(`(.*?)(,) `).ReplaceAllString(text, "$1 ")
 	}

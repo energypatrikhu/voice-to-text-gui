@@ -267,14 +267,14 @@ func TestPrepareTranscriptOutputStillAddsMtaSayPrefixToOrdinarySpeech(t *testing
 	}
 }
 
-func TestNormalizeTranscriptOutput(t *testing.T) {
-	if got := normalizeTranscriptOutput("ez hogy legyen", false); got != "ez, hogy legyen" {
-		t.Fatalf("Hungarian hogy correction = %q", got)
+func TestFormatTranscriptForMTA(t *testing.T) {
+	if got := formatTranscriptForMTA("ez hogy legyen", false); got != "ez hogy legyen" {
+		t.Fatalf("non-MTA transcript should preserve Whisper punctuation = %q", got)
 	}
-	if got := normalizeTranscriptOutput("say valami, de jó", true); got != "say valami de jó" {
+	if got := formatTranscriptForMTA("say valami, de jó", true); got != "say valami de jó" {
 		t.Fatalf("MTA console comma cleanup = %q", got)
 	}
-	if got := normalizeTranscriptOutput("/me ezt, hagyja", true); got != "/me ezt, hagyja" {
+	if got := formatTranscriptForMTA("/me ezt, hagyja", true); got != "/me ezt, hagyja" {
 		t.Fatalf("slash commands must not be modified = %q", got)
 	}
 }
