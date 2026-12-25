@@ -6,6 +6,7 @@ on:
       - wails3-port
     paths:
       - "scripts/refresh-dependencies.ps1"
+      - ".github/workflows/dependency-refresh.yml"
   workflow_dispatch:
 
 permissions:
@@ -139,6 +140,14 @@ jobs:
             git commit -m "Update dependencies and migrate frontend tooling"
             if ($LASTEXITCODE -ne 0) {
               throw "Could not commit the verified dependency migration."
+            }
+            git fetch origin wails3-port
+            if ($LASTEXITCODE -ne 0) {
+              throw "Could not fetch the latest wails3-port branch before pushing."
+            }
+            git rebase origin/wails3-port
+            if ($LASTEXITCODE -ne 0) {
+              throw "Could not rebase the verified dependency migration onto the latest branch."
             }
             git push origin HEAD:refs/heads/wails3-port
             if ($LASTEXITCODE -ne 0) {
