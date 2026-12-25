@@ -116,7 +116,7 @@ jobs:
           }
           foreach ($required in @("interception.dll", "install-interception.exe", "interception-version.txt")) {
             if ($embeddedFiles -notmatch [regex]::Escape($required)) {
-              throw "The embedded Interception runtime is missing $required: $embeddedFiles"
+              throw "The embedded Interception runtime is missing ${required}: $embeddedFiles"
             }
           }
           Write-Host "The Interception DLL, driver installer, and version marker are embedded."
