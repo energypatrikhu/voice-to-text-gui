@@ -96,6 +96,14 @@ jobs:
           }
           Write-Host "CGo compiles the vendored upstream source: $sourceFiles"
 
+      - name: Install frontend dependencies
+        run: bun install --frozen-lockfile
+        working-directory: frontend
+
+      - name: Build static frontend
+        run: bun run build:frontend
+        working-directory: frontend
+
       - name: Verify Interception embeds only the driver installer (no DLL)
         shell: powershell
         run: |
@@ -110,14 +118,6 @@ jobs:
             throw "The embedded Interception driver installer or version marker is missing: $embeddedFiles"
           }
           Write-Host "Interception embeds only its driver installer and version marker; no interception.dll is bundled."
-
-      - name: Install frontend dependencies
-        run: bun install --frozen-lockfile
-        working-directory: frontend
-
-      - name: Build static frontend
-        run: bun run build:frontend
-        working-directory: frontend
 
       - name: Check Svelte and TypeScript
         run: bun run check
