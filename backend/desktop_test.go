@@ -290,6 +290,62 @@ func TestPrepareTranscriptOutputStillAddsMtaSayPrefixToOrdinarySpeech(t *testing
 	}
 }
 
+func TestPrepareTranscriptOutputKeepsMTASettingsIndependent(t *testing.T) {
+	tests := []struct {
+		name             string
+		gameChatPrefixes bool
+		mtaConsoleMode   bool
+		input            string
+		want             string
+	}{
+		{
+			name:             "chat prefixes work without console mode",
+			gameChatPrefixes: true,
+			input:            "rádió chat hello",
+			want:             "/r hello",
+		},
+		{
+			name:           "console mode works without chat prefixes",
+			mtaConsoleMode: true,
+			input:          "hello world",
+			want:           "say hello world",
+		},
+		{
+			name:             "both settings enabled",
+			gameChatPrefixes: true,
+			mtaConsoleMode:   true,
+			input:            "rádió chat hello",
+			want:             "r hello",
+		},
+		{
+			name:   "both settings disabled",
+			input:  "rádió chat hello",
+			want:   "rádió chat hello",
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			config := defaultConfig()
+			replacers := nestedMap(config, "replacers")
+			replacers["gameChatPrefixes"] = test.gameChatPrefixes
+			config["replacers"] = replacers
+
+			others := nestedMap(config, "others")
+			others["mtaConsoleInputMode"] = test.mtaConsoleMode
+			config["others"] = others
+
+			got, isCommand := prepareTranscriptOutput(test.input, "", config)
+			if isCommand {
+				t.Fatal("speech should not be interpreted as an application command")
+			}
+			if got != test.want {
+				t.Fatalf("prepareTranscriptOutput() = %q, want %q", got, test.want)
+			}
+		})
+	}
+}
+
 func TestFormatTranscriptForMTA(t *testing.T) {
 	if got := formatTranscriptForMTA("ez hogy legyen", false); got != "ez hogy legyen" {
 		t.Fatalf("non-MTA transcript should preserve Whisper punctuation = %q", got)
