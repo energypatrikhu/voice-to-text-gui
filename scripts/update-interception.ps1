@@ -1,5 +1,8 @@
 param(
-    [string] $Version
+    [ValidateSet("Update", "PrepareRuntime")]
+    [string] $Mode = "Update",
+    [string] $Version,
+    [string] $Sha256
 )
 
 $ErrorActionPreference = "Stop"
@@ -7,8 +10,13 @@ Set-StrictMode -Version Latest
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $sourceRoot = Join-Path $repoRoot "backend/native/interception"
-$runtimeScriptPath = Join-Path $PSScriptRoot "prepare-native-runtime.ps1"
+$updaterScriptPath = $MyInvocation.MyCommand.Path
+$cacheRoot = Join-Path $repoRoot "backend/cache/native/windows/amd64"
 $noticePath = Join-Path $repoRoot "backend/resources/licenses/Interception-NOTICE.txt"
+$defaultInterceptionVersion = "v1.0.1"
+$interceptionKnownArchiveHashes = @{
+    "v1.0.1" = "AD038963D6413055765128B0B931F6E765147C9916DBA79E65D872B261F9AF10"
+}
 $tempRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("voice-to-text-interception-" + [guid]::NewGuid().ToString("N"))
 $utf8NoBom = New-Object System.Text.UTF8Encoding -ArgumentList $false
 
