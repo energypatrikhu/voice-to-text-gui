@@ -211,7 +211,7 @@ export default defineConfig({
         # Keep TS aligned with SvelteKit 3's generated bundler resolution and types.
         $tsconfig = @'
 {
-  "extends": "./.svelte-kit/tsconfig.json",
+  "extends": "$app/tsconfig",
   "compilerOptions": {
     "allowJs": true,
     "checkJs": false,
@@ -224,11 +224,9 @@ export default defineConfig({
     "verbatimModuleSyntax": true
   },
   "include": [
-    "src/**/*.d.ts",
-    "src/**/*.ts",
-    "src/**/*.svelte",
-    "src/**/*.cjs",
-    "src/**/*.js"
+    "src",
+    "test",
+    "*"
   ],
   "exclude": [
     "node_modules/**"
