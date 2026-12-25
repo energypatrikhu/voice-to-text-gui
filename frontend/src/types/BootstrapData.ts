@@ -12,4 +12,12 @@ export interface BootstrapData {
   startupDate: string;
   mode: "development" | "production";
   keyboardBackendStatus: KeyboardBackendStatus;
+  speechEngineStatus: {
+    recognitionEngine: string;
+    recognitionReady: boolean;
+    synthesisEngine: string;
+    synthesisEnabled: boolean;
+    synthesisReady: boolean;
+    synthesisVoice: string;
+  };
 }
