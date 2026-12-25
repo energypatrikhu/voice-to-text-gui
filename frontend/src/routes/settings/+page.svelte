@@ -111,7 +111,6 @@
       <a href="#output">03 · {$translations.settings.output.this.name}</a>
       <a href="#feedback">04 · {$translations.settings.feedback.this.name}</a>
       <a href="#recognition">05 · {$translations.settings.speechRecognition.this.name}</a>
-      <a href="#replacers">06 · {$translations.settings.replacers.this.name}</a>
       <a href="#windows">07 · {$translations.settings.windowAllowList.this.name}</a>
       <a href="#commands">08 · {$translations.settings.commands.this.name}</a>
       <a href="#macros">09 · {$translations.settings.macros.this.name}</a>
@@ -209,22 +208,7 @@
           {/snippet}
         </SubSection>
 
-        <SubSection>
-          {#snippet title()}
-<span>{$translations.settings.input.delay.name}</span>
-          {/snippet}
-          {#snippet description()}
-<span>{$translations.settings.input.delay.description}</span>
-          {/snippet}
-          {#snippet content()}
-<Input
-            bind:value={$config.input.delay}
-            type="number"
-            text={$translations.time.normal.ms}
-            textPos="after"
-          />
-          {/snippet}
-        </SubSection>
+        
 
         <SubSection wide>
           {#snippet title()}
@@ -340,6 +324,112 @@
             textPos="after"
             disabled={$config.output.textMode !== 'typed'}
           />
+          {/snippet}
+        </SubSection>
+<SubSection>
+          {#snippet title()}
+<span>{$translations.settings.input.delay.name}</span>
+          {/snippet}
+          {#snippet description()}
+<span>{$translations.settings.input.delay.description}</span>
+          {/snippet}
+          {#snippet content()}
+<Input
+            bind:value={$config.input.delay}
+            type="number"
+            text={$translations.time.normal.ms}
+            textPos="after"
+          />
+          {/snippet}
+        </SubSection>
+
+<SubSection>
+          {#snippet title()}
+<span
+            >{$translations.settings.others.keyboardBackend.name}</span
+          >
+          {/snippet}
+          {#snippet description()}
+<span
+            >{$translations.settings.others.keyboardBackend.description}</span
+          >
+          {/snippet}
+
+          {#snippet content()}
+<div class="backend-selector">
+            <div class="backend-choice-group" role="group" aria-label="Keyboard output backend">
+              <button
+                type="button"
+                aria-pressed={($app.keyboardBackendStatus?.selectedBackend ?? $config.others.keyboardBackend) === "winapi"}
+                disabled={installingBackend !== null || selectingBackend !== null}
+                onclick={() => void selectKeyboardBackend("winapi")}
+                class={{ active: ($app.keyboardBackendStatus?.selectedBackend ?? $config.others.keyboardBackend) === "winapi" }}
+              >
+                {$translations.settings.others.keyboardBackend.winapi}
+              </button>
+              <button
+                type="button"
+                aria-pressed={($app.keyboardBackendStatus?.selectedBackend ?? $config.others.keyboardBackend) === "interception"}
+                disabled={installingBackend !== null || selectingBackend !== null}
+                onclick={() => void selectKeyboardBackend("interception")}
+                class={{ active: ($app.keyboardBackendStatus?.selectedBackend ?? $config.others.keyboardBackend) === "interception" }}
+              >
+                {$translations.settings.others.keyboardBackend.interception}
+              </button>
+            </div>
+
+            {#if selectingBackend}
+              <p class="backend-state pending">
+                { $config.feedback.language === "hu" ? "Billentyűzet backend aktiválása..." : "Activating keyboard backend..." }
+              </p>
+            {:else}
+              <p
+                class={["backend-state", { ready: $app.keyboardBackendStatus?.activeBackend === "winapi" || $app.keyboardBackendStatus?.activeBackend === "interception", failed: !$app.keyboardBackendStatus?.activeBackend }]}
+              >
+                <span class="backend-state-dot"></span>
+                { $config.feedback.language === "hu" ? "Aktív backend: " : "Active backend: " }
+                {#if $app.keyboardBackendStatus?.activeBackend === "interception"}
+                  Interception
+                {:else if $app.keyboardBackendStatus?.activeBackend === "winapi"}
+                  Windows API
+                {:else}
+                  { $config.feedback.language === "hu" ? "Nem aktív" : "Not active" }
+                {/if}
+              </p>
+            {/if}
+
+            {#if $app.keyboardBackendStatus?.error}
+              <p class="backend-error">{$app.keyboardBackendStatus.error}</p>
+            {/if}
+
+            <div class="backend-driver-row">
+              {#if $app.keyboardBackendStatus?.interceptionDriverInstalled}
+                <span class="backend-driver-installed">
+                  {$translations.settings.others.keyboardBackend.installed}
+                </span>
+              {:else}
+                <span class="backend-driver-missing">
+                  {$translations.settings.others.keyboardBackend.notInstalled}
+                </span>
+                <Button
+                  type="button"
+                  disabled={installingBackend !== null || selectingBackend !== null}
+                  loading={installingBackend === "interception"}
+                  onclick={() => void installKeyboardDriver("interception")}
+                >
+                  {installingBackend === "interception"
+                    ? $translations.settings.others.keyboardBackend.installing
+                    : $translations.settings.others.keyboardBackend.installDriver}
+                </Button>
+              {/if}
+            </div>
+            <p class="backend-restart-note">
+              {$translations.settings.others.keyboardBackend.restartNote}
+            </p>
+            {#if backendInstallError}
+              <p class="backend-error">{backendInstallError}</p>
+            {/if}
+          </div>
           {/snippet}
         </SubSection>
       </div>
@@ -613,44 +703,6 @@
     </Section>
 
 
-    <Section id="replacers">
-      {#snippet title()}
-<span>{$translations.settings.replacers.this.name}</span>
-      {/snippet}
-      {#snippet description()}
-<span
-        >{$translations.settings.replacers.this.description}</span
-      >
-      {/snippet}
-
-      {#snippet content()}
-<div>
-        <SubSection>
-          {#snippet title()}
-<span
-            >{$translations.settings.replacers.gameChatPrefixes.name}</span
-          >
-          {/snippet}
-          {#snippet description()}
-<span
-            >{$translations.settings.replacers.gameChatPrefixes
-              .description}</span
-          >
-          {/snippet}
-
-          {#snippet content()}
-<Select
-            bind:value={$config.replacers.gameChatPrefixes}
-          >
-            <Option value={true}>{$translations.states.enable}</Option>
-            <Option value={false}>{$translations.states.disable}</Option>
-          </Select>
-          {/snippet}
-        </SubSection>
-      </div>
-      {/snippet}
-    </Section>
-
     <Section id="windows">
       {#snippet title()}
 <span
@@ -861,6 +913,29 @@
           {/snippet}
         </SubSection>
 
+<SubSection>
+          {#snippet title()}
+<span
+            >{$translations.settings.replacers.gameChatPrefixes.name}</span
+          >
+          {/snippet}
+          {#snippet description()}
+<span
+            >{$translations.settings.replacers.gameChatPrefixes
+              .description}</span
+          >
+          {/snippet}
+
+          {#snippet content()}
+<Select
+            bind:value={$config.replacers.gameChatPrefixes}
+          >
+            <Option value={true}>{$translations.states.enable}</Option>
+            <Option value={false}>{$translations.states.disable}</Option>
+          </Select>
+          {/snippet}
+        </SubSection>
+
         <SubSection>
           {#snippet title()}
 <span
@@ -883,95 +958,7 @@
           {/snippet}
         </SubSection>
 
-        <SubSection>
-          {#snippet title()}
-<span
-            >{$translations.settings.others.keyboardBackend.name}</span
-          >
-          {/snippet}
-          {#snippet description()}
-<span
-            >{$translations.settings.others.keyboardBackend.description}</span
-          >
-          {/snippet}
-
-          {#snippet content()}
-<div class="backend-selector">
-            <div class="backend-choice-group" role="group" aria-label="Keyboard output backend">
-              <button
-                type="button"
-                aria-pressed={($app.keyboardBackendStatus?.selectedBackend ?? $config.others.keyboardBackend) === "winapi"}
-                disabled={installingBackend !== null || selectingBackend !== null}
-                onclick={() => void selectKeyboardBackend("winapi")}
-                class={{ active: ($app.keyboardBackendStatus?.selectedBackend ?? $config.others.keyboardBackend) === "winapi" }}
-              >
-                {$translations.settings.others.keyboardBackend.winapi}
-              </button>
-              <button
-                type="button"
-                aria-pressed={($app.keyboardBackendStatus?.selectedBackend ?? $config.others.keyboardBackend) === "interception"}
-                disabled={installingBackend !== null || selectingBackend !== null}
-                onclick={() => void selectKeyboardBackend("interception")}
-                class={{ active: ($app.keyboardBackendStatus?.selectedBackend ?? $config.others.keyboardBackend) === "interception" }}
-              >
-                {$translations.settings.others.keyboardBackend.interception}
-              </button>
-            </div>
-
-            {#if selectingBackend}
-              <p class="backend-state pending">
-                { $config.feedback.language === "hu" ? "Billentyűzet backend aktiválása..." : "Activating keyboard backend..." }
-              </p>
-            {:else}
-              <p
-                class={["backend-state", { ready: $app.keyboardBackendStatus?.activeBackend === "winapi" || $app.keyboardBackendStatus?.activeBackend === "interception", failed: !$app.keyboardBackendStatus?.activeBackend }]}
-              >
-                <span class="backend-state-dot"></span>
-                { $config.feedback.language === "hu" ? "Aktív backend: " : "Active backend: " }
-                {#if $app.keyboardBackendStatus?.activeBackend === "interception"}
-                  Interception
-                {:else if $app.keyboardBackendStatus?.activeBackend === "winapi"}
-                  Windows API
-                {:else}
-                  { $config.feedback.language === "hu" ? "Nem aktív" : "Not active" }
-                {/if}
-              </p>
-            {/if}
-
-            {#if $app.keyboardBackendStatus?.error}
-              <p class="backend-error">{$app.keyboardBackendStatus.error}</p>
-            {/if}
-
-            <div class="backend-driver-row">
-              {#if $app.keyboardBackendStatus?.interceptionDriverInstalled}
-                <span class="backend-driver-installed">
-                  {$translations.settings.others.keyboardBackend.installed}
-                </span>
-              {:else}
-                <span class="backend-driver-missing">
-                  {$translations.settings.others.keyboardBackend.notInstalled}
-                </span>
-                <Button
-                  type="button"
-                  disabled={installingBackend !== null || selectingBackend !== null}
-                  loading={installingBackend === "interception"}
-                  onclick={() => void installKeyboardDriver("interception")}
-                >
-                  {installingBackend === "interception"
-                    ? $translations.settings.others.keyboardBackend.installing
-                    : $translations.settings.others.keyboardBackend.installDriver}
-                </Button>
-              {/if}
-            </div>
-            <p class="backend-restart-note">
-              {$translations.settings.others.keyboardBackend.restartNote}
-            </p>
-            {#if backendInstallError}
-              <p class="backend-error">{backendInstallError}</p>
-            {/if}
-          </div>
-          {/snippet}
-        </SubSection>
+        
       </div>
       {/snippet}
     </Section>
