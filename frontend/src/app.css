@@ -1339,3 +1339,11 @@ button.rounded-lg { border-radius: 6px; }
 @media (max-width: 480px) {
   .shortcut-list { justify-content: flex-start; }
 }
+
+@media (max-width: 560px) {
+  .dictation-details { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dictation-detail strong.engine-value { align-items: flex-start; flex-wrap: wrap; }
+}
+@media (max-width: 360px) {
+  .dictation-details { grid-template-columns: minmax(0, 1fr); }
+}
