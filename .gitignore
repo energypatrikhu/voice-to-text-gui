@@ -3,6 +3,7 @@ node_modules
 .vscode
 
 dist
+bin/
 build
 package
 logs
