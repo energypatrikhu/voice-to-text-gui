@@ -73,11 +73,22 @@ try {
         if (Test-Path -LiteralPath $migrationTasksPath) {
             $migrationTasks = [System.IO.File]::ReadAllText($migrationTasksPath)
             $knownTasks = @(
-                "Migrate remaining `$app/stores` usage",
-                "Copy `page.url` before mutating it",
-                "CORS for static assets in development is handled by Vite"
+                'Migrate remaining $app/stores usage',
+                'Copy page.url before mutating it',
+                'CORS for static assets in development is handled by Vite'
             )
-            $taskHeadings = [regex]::Matches($migrationTasks, '(?m)^### (.+)
+            $taskHeadings = [regex]::Matches($migrationTasks, '(?m)^### (.+)$')
+            foreach ($heading in $taskHeadings) {
+                $taskName = ($heading.Groups[1].Value -replace ([char]0x60), '').Trim()
+                if ($knownTasks -notcontains $taskName) {
+                    throw "SvelteKit generated an unreviewed migration task: $taskName"
+                }
+            }
+
+            # The page.url finding is read-only in this app; the CORS finding is
+            # irrelevant because Vite serves the frontend and its assets on one origin.
+            Remove-Item -LiteralPath $migrationTasksPath -Force
+        }
 
         # Wails framework and runtime must always use the exact same release.
         Invoke-Checked "bun" @("add", "--exact", "@wailsio/runtime@$wailsRuntimeVersion")
