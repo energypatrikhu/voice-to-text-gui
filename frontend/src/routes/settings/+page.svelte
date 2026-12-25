@@ -102,10 +102,6 @@
   <div class="settings-page">
     <header class="settings-page-heading">
       <div>
-        <p class="eyebrow">
-          <span class="eyebrow-index">SETUP</span>
-          { $config.feedback.language === "hu" ? "RENDSZERBEÁLLÍTÁSOK" : "SYSTEM PREFERENCES" }
-        </p>
         <h1 class="page-title">{$translations.navigation.settings}</h1>
         <p class="page-description">
           {$config.feedback.language === "hu"
