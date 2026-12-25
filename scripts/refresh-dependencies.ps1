@@ -45,6 +45,7 @@ try {
         Invoke-Checked "bun" @("install")
         Invoke-Checked "bun" @("update", "--latest")
         Invoke-Checked "bun" @("add", "--dev", "--exact", "@tailwindcss/vite@latest")
+        Invoke-Checked "bun" @("add", "--dev", "--exact", "@sveltejs/ts-content-mapper@latest")
 
         # SvelteKit 3 migration (config relocation, API migrations and automated source fixes).
         Invoke-Checked "npx" @("--yes", "sv", "migrate", "sveltekit-3", "--tasks", "all", "--confirm", "--no-git-check")
@@ -248,6 +249,12 @@ export default defineConfig({
         $tsconfig = @'
 {
   "extends": "$app/tsconfig",
+  "contentMappers": [
+    {
+      "package": "@sveltejs/ts-content-mapper",
+      "include": ["src/**/*"]
+    }
+  ],
   "compilerOptions": {
     "allowJs": true,
     "checkJs": false,
