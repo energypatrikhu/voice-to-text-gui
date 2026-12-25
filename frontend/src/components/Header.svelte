@@ -1,19 +1,25 @@
 <script lang="ts">
-  import { page } from "$app/stores";
+  import { page } from "$app/state";
   import app from "$stores/app";
   import translations from "$stores/translations";
   import { webPaths } from "$libs/webPaths";
 
-  export let title: string | null = null;
-  export let enabled = true;
+  let {
+    title = null,
+    enabled = true,
+  }: {
+    title?: string | null;
+    enabled?: boolean;
+  } = $props();
 
-  $: activePage =
+  const activePage = $derived(
     webPaths.find((item) =>
       item.href === "/"
-        ? $page.url.pathname === "/"
-        : $page.url.pathname.startsWith(item.href),
-    ) ?? webPaths[0];
-  $: activeTitle = title ?? $translations.navigation[activePage.title];
+        ? page.url.pathname === "/"
+        : page.url.pathname.startsWith(item.href),
+    ) ?? webPaths[0],
+  );
+  const activeTitle = $derived(title ?? $translations.navigation[activePage.title]);
 </script>
 
 <svelte:head>
