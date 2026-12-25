@@ -7,7 +7,7 @@ $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
 
 if ($env:OS -ne "Windows_NT") {
-    throw "The Interception CGo build requires Windows."
+    throw "The Interception native DLL build requires Windows."
 }
 
 $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
@@ -48,10 +48,7 @@ if ($LASTEXITCODE -ne 0 -or $target -notmatch '^x86_64.*windows.*msvc$') {
     throw "Clang must target Windows x64 MSVC; detected: $target"
 }
 
-$env:CC = "clang"
-$env:CGO_ENABLED = "1"
-
-Write-Host "CGo enabled with $(& clang.exe --version | Select-Object -First 1)"
+Write-Host "Clang x64 MSVC environment prepared with $(& clang.exe --version | Select-Object -First 1)"
 $scriptBlock = [ScriptBlock]::Create($Command)
 & $scriptBlock
 $exitCode = $LASTEXITCODE

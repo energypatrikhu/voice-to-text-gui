@@ -116,6 +116,7 @@
       <a href="#commands">08 · {$translations.settings.commands.this.name}</a>
       <a href="#macros">09 · {$translations.settings.macros.this.name}</a>
       <a href="#others">10 · {$translations.settings.others.this.name}</a>
+      <a href="#updates">11 · { $config.feedback.language === "hu" ? "Frissítések" : "Updates" }</a>
     </nav>
       <div class="settings-content">
     <Section id="logs">
@@ -586,28 +587,6 @@
 
       {#snippet content()}
 <div>
-        <SubSection>
-          {#snippet title()}
-<span
-            >{$translations.settings.speechRecognition.language.name}</span
-          >
-          {/snippet}
-          {#snippet description()}
-<span
-            >{$translations.settings.speechRecognition.language
-              .description}</span
-          >
-          {/snippet}
-
-          {#snippet content()}
-<Select
-            bind:value={$config.speechRecognition.language}
-          >
-            <Option value="hu-HU">Hungarian</Option>
-          </Select>
-          {/snippet}
-        </SubSection>
-
         <SubSection wide>
           {#snippet title()}
 <span
@@ -1020,6 +999,23 @@
       </div>
       {/snippet}
     </Section>
+        <Section id="updates" useSplitterLine={false}>
+          {#snippet title()}
+            <span>{ $config.feedback.language === "hu" ? "Frissítések" : "Updates" }</span>
+          {/snippet}
+          {#snippet description()}
+            <span>
+              { $config.feedback.language === "hu"
+                ? "Frissítések keresése a GitHub kiadások között."
+                : "Check GitHub Releases for an available update." }
+            </span>
+          {/snippet}
+          {#snippet content()}
+            <Button onclick={() => invokeDesktop("CheckForUpdates")}>
+              { $config.feedback.language === "hu" ? "Frissítések keresése" : "Check for updates" }
+            </Button>
+          {/snippet}
+        </Section>
       </div>
     </div>
   </div>

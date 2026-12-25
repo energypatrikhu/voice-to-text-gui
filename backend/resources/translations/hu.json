@@ -373,10 +373,6 @@
 				"name": "Beszédfelismerés",
 				"description": "Hangfelismeréssel kapcsolatos beállítások"
 			},
-			"language": {
-				"name": "Nyelv",
-				"description": "Ez a magyarra finomhangolt offline modell magyar beszédet ismer fel."
-			},
 			"customWordsAndPhrases": {
 				"name": "Egyedi szavak/mondatok",
 				"description": "Egyedi szavak és mondatok listája a hangfelismeréshez",

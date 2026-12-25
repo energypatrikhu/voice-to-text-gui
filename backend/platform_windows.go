@@ -778,8 +778,7 @@ func (p *windowsPlatform) transcribe(audio []float32, prefix string) {
 		return
 	}
 	audioDuration := time.Duration(len(audio)) * time.Second / whisperASRSampleRate
-	recognitionConfig := nestedMap(p.service.configSnapshot(), "speechRecognition")
-	language := whisperASRLanguageCode(stringValue(recognitionConfig["language"]))
+	language := whisperASRLanguageCode("")
 	transcriptionStarted := time.Now()
 	transcript, err := p.transcribeWithWhisper(audio, language)
 	if err != nil {

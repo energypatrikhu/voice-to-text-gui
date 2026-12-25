@@ -6,10 +6,14 @@ import (
 	"net/http"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/updater"
+	"github.com/wailsapp/wails/v3/pkg/updater/providers/github"
 )
 
 //go:embed all:frontend/dist
 var assets embed.FS
+
+var appVersion = "1.4.13"
 
 func main() {
 	desktop := NewDesktopService()
@@ -34,6 +38,21 @@ func main() {
 		},
 	})
 
+	githubProvider, err := github.New(github.Config{
+		Repository:    "energypatrikhu/voice-to-text-gui",
+		Prerelease:    boolValue(nestedMap(desktop.configSnapshot(), "update")["allowPrerelease"]),
+		ChecksumAsset: "SHA256SUMS",
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	if err := app.Updater.Init(updater.Config{
+		CurrentVersion: appVersion,
+		Providers:      []updater.Provider{githubProvider},
+	}); err != nil {
+		log.Fatal(err)
+	}
+
 	desktop.SetApplication(app)
 	app.OnShutdown(desktop.Close)
 
@@ -44,6 +63,11 @@ func main() {
 		MinWidth:  720,
 		MinHeight: 520,
 		URL:       "/",
+		DefaultContextMenuDisabled: true,
+		KeyBindings: map[string]func(application.Window){
+			"alt+left":  func(application.Window) {},
+			"alt+right": func(application.Window) {},
+		},
 	})
 
 	if err := app.Run(); err != nil {

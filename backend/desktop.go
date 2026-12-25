@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"embed"
 	"encoding/json"
 	"errors"
@@ -70,6 +71,7 @@ type BootstrapData struct {
 
 
 type DesktopService struct {
+	updateCheckMu sync.Mutex
 	mu                      sync.RWMutex
 	initializeMu            sync.Mutex
 
@@ -116,6 +118,35 @@ func (s *DesktopService) SetApplication(app *application.App) {
 	s.mu.Unlock()
 }
 
+func (s *DesktopService) CheckForUpdates() error {
+	s.mu.RLock()
+	app := s.app
+	s.mu.RUnlock()
+	if app == nil {
+		return errors.New("application is not ready")
+	}
+	if !s.updateCheckMu.TryLock() {
+		return nil
+	}
+	go func() {
+		defer s.updateCheckMu.Unlock()
+		ctx := context.Background()
+		release, err := app.Updater.Check(ctx)
+		if err != nil {
+			s.log("Update check failed: "+err.Error(), "Warning", false)
+			return
+		}
+		if release == nil {
+			s.log("The application is up to date.", "Info", false)
+			return
+		}
+		if err := app.Updater.CheckAndInstall(ctx); err != nil {
+			s.log("Update installation failed: "+err.Error(), "Warning", false)
+		}
+	}()
+	return nil
+}
+
 func (s *DesktopService) Close() {
 	if s.platform != nil {
 		s.platform.Close()
@@ -151,7 +182,7 @@ func defaultConfig() map[string]any {
 			"language": "en",
 		},
 		"speechRecognition": map[string]any{
-			"language": "hu-HU", "customWordsAndPhrases": []any{},
+			"customWordsAndPhrases": []any{},
 		},
 		"replacers": map[string]any{"punctuationMarks": true, "gameChatPrefixes": false},
 		"windowAllowList": map[string]any{"enabled": false, "windows": []any{}},
@@ -206,10 +237,9 @@ func (s *DesktopService) loadState() {
 	delete(others, "useInterception")
 	deleteRemovedOutputOptions(s.config)
 	s.config["others"] = others
-	// Whisper ASR is a Hungarian-specific fine-tune. Migrate older saved
-	// English recognition selections so the UI and decoder stay consistent.
+	// Recognition uses a fixed Hungarian model; discard the obsolete setting.
 	speechRecognition := nestedMap(s.config, "speechRecognition")
-	speechRecognition["language"] = "hu-HU"
+	delete(speechRecognition, "language")
 	s.config["speechRecognition"] = speechRecognition
 	_ = writeJSON(filepath.Join(s.dataDir, "config.json"), s.config)
 
@@ -565,7 +595,7 @@ func (s *DesktopService) Initialize() (BootstrapData, error) {
 		Config:       jsonClone(s.config),
 		Macros:       append([]Macro(nil), s.macros...),
 		Translations: jsonClone(s.translations),
-		AppVersion:   "1.4.13-wails3",
+		AppVersion:  appVersion,
 		WailsVersion: "3.1.0",
 		StartupDate:  s.startupDate,
 		Mode:         "production",
@@ -683,16 +713,17 @@ func (s *DesktopService) updateConfig(value any) error {
 
 	s.mu.Lock()
 	oldLanguage := languageFromConfig(s.config)
-	oldRecognitionLanguage := stringValue(nestedMap(s.config, "speechRecognition")["language"])
 	oldSpeechEnabled := boolValue(nestedMap(nestedMap(s.config, "feedback"), "speech")["enabled"])
 	oldKeyboardBackend := normalizeKeyboardBackend(nestedMap(s.config, "others")["keyboardBackend"])
 	s.config = mergeDefaults(defaultConfig(), next)
+	speechRecognition := nestedMap(s.config, "speechRecognition")
+	delete(speechRecognition, "language")
+	s.config["speechRecognition"] = speechRecognition
 	normalizeKeyboardTimingConfig(s.config)
 	output := nestedMap(s.config, "output")
 	output["textMode"] = normalizeTextInputMode(output["textMode"])
 	s.config["output"] = output
 	newLanguage := languageFromConfig(s.config)
-	newRecognitionLanguage := stringValue(nestedMap(s.config, "speechRecognition")["language"])
 	newSpeechEnabled := boolValue(nestedMap(nestedMap(s.config, "feedback"), "speech")["enabled"])
 	others := nestedMap(s.config, "others")
 	newKeyboardBackend := normalizeKeyboardBackend(others["keyboardBackend"])
@@ -728,7 +759,7 @@ func (s *DesktopService) updateConfig(value any) error {
 	if oldLanguage != newLanguage {
 		s.emit("translations:updated", translations)
 	}
-	if oldRecognitionLanguage != newRecognitionLanguage || oldLanguage != newLanguage || oldSpeechEnabled != newSpeechEnabled {
+	if oldLanguage != newLanguage || oldSpeechEnabled != newSpeechEnabled {
 		s.platform.RefreshSpeechModels()
 	}
 	return nil

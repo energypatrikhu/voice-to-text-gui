@@ -3,6 +3,8 @@ version: "3"
 tasks:
   dev:
     desc: Start the Wails 3 application without forcing UAC elevation
+    env:
+      CGO_ENABLED: "0"
     deps: [icons, native-runtime]
     cmds:
       - wails3 generate syso -arch amd64 -icon build/windows/icon.ico -manifest build/windows/wails-dev.manifest -out backend/wails_windows_amd64.syso
@@ -49,10 +51,12 @@ tasks:
   prepare-interception-runtime:
     desc: Build the pinned Interception DLL required by winput and cache its driver installer
     cmds:
-      - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/with-cgo.ps1 -Command "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/prepare-interception-runtime.ps1"
+      - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/with-clang.ps1 -Command "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/prepare-interception-runtime.ps1"
 
   build:
     desc: Build the Windows amd64 Wails application with prebuilt Whisper and Sherpa-ONNX speech engines
+    env:
+      CGO_ENABLED: "0"
     deps: [frontend, icons, native-runtime]
     cmds:
       - wails3 generate syso -arch amd64 -icon build/windows/icon.ico -manifest build/windows/wails.exe.manifest -out backend/wails_windows_amd64.syso
@@ -61,7 +65,9 @@ tasks:
       - go build -tags production -trimpath -buildvcs=false -ldflags="-w -s -H windowsgui" -o bin/voice-to-text.exe ./backend
 
   test:
-    desc: Run Go tests
+    desc: Run Go tests with CGO disabled
+    env:
+      CGO_ENABLED: "0"
     deps: [native-runtime]
     cmds:
       - go test ./...

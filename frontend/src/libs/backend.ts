@@ -12,7 +12,8 @@ export type DesktopMethod =
   | "AppendLog"
   | "SubmitText"
   | "SelectAudioFile"
-  | "PlayTest";
+  | "PlayTest"
+  | "CheckForUpdates";
 
 export function callDesktop<T>(
   method:

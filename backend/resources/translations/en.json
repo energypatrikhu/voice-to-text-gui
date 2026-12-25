@@ -373,10 +373,6 @@
 				"name": "Speech recognition",
 				"description": "Voice recognition related settings"
 			},
-			"language": {
-				"name": "Language",
-				"description": "This fine-tuned offline model recognizes Hungarian speech."
-			},
 			"customWordsAndPhrases": {
 				"name": "Custom words/phrases",
 				"description": "List of custom words and phrases for voice recognition",

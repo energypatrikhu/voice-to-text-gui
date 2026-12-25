@@ -23,6 +23,7 @@
   let ready = $state(false);
   let initializing = $state(true);
   let initializationError = $state("");
+  let updateCheckStarted = false;
 
   onMount(() => {
     window.audioPlayback = new Audio();
@@ -49,8 +50,13 @@
     window.addEventListener("pointerdown", blockMouseHistoryNavigation, true);
     window.addEventListener("mousedown", blockMouseHistoryNavigation, true);
     window.addEventListener("mouseup", blockMouseHistoryNavigation, true);
+    window.addEventListener("pointerup", blockMouseHistoryNavigation, true);
     window.addEventListener("auxclick", blockMouseHistoryNavigation, true);
     window.addEventListener("keydown", blockKeyboardHistoryNavigation, true);
+    window.addEventListener("contextmenu", (event) => {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }, true);
 
     Events.On("app:log", (event) => {
       const entry = event.data as Record<string, unknown>;
@@ -116,6 +122,10 @@
         ready: true,
       };
       ready = true;
+      if (!updateCheckStarted && data.config.update?.checkOnStartup) {
+        updateCheckStarted = true;
+        invokeDesktop("CheckForUpdates");
+      }
     } catch (error) {
       initializationError = error instanceof Error ? error.message : String(error);
       updateConsoleStore({

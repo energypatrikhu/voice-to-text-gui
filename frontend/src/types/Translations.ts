@@ -216,7 +216,6 @@ export interface Replacers {
 
 export interface SettingsSpeechRecognition {
   this: Prefix;
-  language: Prefix;
   customWordsAndPhrases: CustomWordsAndPhrases;
 }
 
