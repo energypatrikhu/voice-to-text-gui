@@ -1,7 +1,9 @@
 param(
     [Parameter(Mandatory = $true)]
     [ValidateSet("major", "minor", "patch")]
-    [string]$Bump
+    [string]$Bump,
+
+    [string]$Notes
 )
 
 $ErrorActionPreference = "Stop"
@@ -48,19 +50,49 @@ if (git tag --list $tagName) {
     throw "Tag $tagName already exists."
 }
 
-git push origin HEAD
-if ($LASTEXITCODE -ne 0) {
-    throw "Could not push the current branch."
+if ([string]::IsNullOrWhiteSpace($Notes)) {
+    Write-Host "Enter the release description (Markdown is supported)."
+    Write-Host "Add bullet points or paragraphs; submit an empty line to finish."
+    $noteLines = [System.Collections.Generic.List[string]]::new()
+    while ($true) {
+        $line = Read-Host
+        if ([string]::IsNullOrWhiteSpace($line)) {
+            break
+        }
+        $noteLines.Add($line)
+    }
+    $Notes = $noteLines -join [Environment]::NewLine
 }
 
-git tag -a $tagName -m "Release $tagName"
-if ($LASTEXITCODE -ne 0) {
-    throw "Could not create tag $tagName."
+if ([string]::IsNullOrWhiteSpace($Notes)) {
+    throw "A non-empty release description is required. No branch or tag was pushed."
 }
 
-git push origin $tagName
-if ($LASTEXITCODE -ne 0) {
-    throw "Could not push tag $tagName."
+$notesPath = [System.IO.Path]::GetTempFileName()
+try {
+    [System.IO.File]::WriteAllText(
+        $notesPath,
+        $Notes.Trim() + [Environment]::NewLine,
+        [System.Text.UTF8Encoding]::new($false)
+    )
+
+    git push origin HEAD
+    if ($LASTEXITCODE -ne 0) {
+        throw "Could not push the current branch."
+    }
+
+    git tag -a $tagName -F $notesPath
+    if ($LASTEXITCODE -ne 0) {
+        throw "Could not create tag $tagName."
+    }
+
+    git push origin $tagName
+    if ($LASTEXITCODE -ne 0) {
+        throw "Could not push tag $tagName."
+    }
+}
+finally {
+    Remove-Item -LiteralPath $notesPath -Force -ErrorAction SilentlyContinue
 }
 
-Write-Host "Pushed $tagName. GitHub Actions will build and publish the portable update."
+Write-Host "Pushed $tagName with release notes. GitHub Actions will build and publish the portable update."
