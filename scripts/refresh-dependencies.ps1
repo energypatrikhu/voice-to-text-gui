@@ -118,6 +118,50 @@ try {
         foreach ($file in $sourceFiles) {
             $content = [System.IO.File]::ReadAllText($file.FullName)
             $updated = $aliasPattern.Replace($content, $aliasEvaluator)
+
+            if ($file.Name -in @("Header.svelte", "SideNavBar.svelte", "NavLeftLayout.svelte")) {
+                $updated = $updated.Replace('import { page } from "$app/stores";', 'import { page } from "$app/state";')
+                $updated = $updated.Replace('$page.url.pathname', 'page.url.pathname')
+
+                if ($file.Name -eq "Header.svelte") {
+                    $headerPattern = '(?s)  export let title: string \| null = null;\s*  export let enabled = true;\s*\s*  \$: activePage =.*?  \$: activeTitle = title \?\? \$translations\.navigation\[activePage\.title\];'
+                    $headerReplacement = @'
+  let { title = null, enabled = true }: {
+    title?: string | null;
+    enabled?: boolean;
+  } = $props();
+
+  const activePage = $derived(
+    webPaths.find((item) =>
+      item.href === "/"
+        ? page.url.pathname === "/"
+        : page.url.pathname.startsWith(item.href),
+    ) ?? webPaths[0],
+  );
+  const activeTitle = $derived(title ?? $translations.navigation[activePage.title]);
+'@
+                    $converted = [regex]::Replace($updated, $headerPattern, $headerReplacement, 1)
+                    if ($converted -ceq $updated) {
+                        throw "Could not migrate Header.svelte to SvelteKit 3 page state and Svelte runes."
+                    }
+                    $updated = $converted
+                    $updated = '<svelte:options runes={true} />' + [Environment]::NewLine + $updated
+                }
+                elseif ($file.Name -eq "SideNavBar.svelte") {
+                    $updated = $updated.Replace(
+                        '  export let open: boolean = false;',
+                        '  let { open = $bindable(false) }: { open?: boolean } = $props();'
+                    )
+                    if (-not $updated.Contains('$bindable(false)')) {
+                        throw "Could not migrate SideNavBar.svelte open prop to a bindable rune."
+                    }
+                    $updated = '<svelte:options runes={true} />' + [Environment]::NewLine + $updated
+                }
+                else {
+                    $updated = '<svelte:options runes={true} />' + [Environment]::NewLine + $updated
+                }
+            }
+
             if ($updated -cne $content) {
                 Write-Utf8File $file.FullName $updated
             }
