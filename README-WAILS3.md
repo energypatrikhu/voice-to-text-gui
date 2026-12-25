@@ -5,7 +5,7 @@ A native Windows desktop application built with Wails 3, Go, and Svelte 5.
 ## Project layout
 
 - **backend/** — Wails entry point, Go service, Windows input/audio integration, speech asset provisioning, tests, translations, and license notices.
-- **backend/cache/** — ignored build-time cache containing fetched Interception and prebuilt Whisper runtime archives. Generated automatically; never committed.
+- **backend/cache/** — ignored build-time cache containing fetched Whisper and Interception source/runtime assets. Generated automatically; never committed.
 - **frontend/** — SvelteKit application, components, routes, stores, static assets, and Bun/Vite tooling.
 - **build/** — Wails configuration, application icon, Windows manifests, and ignored native build output.
 - **go.mod / go.sum** — Go module definition at the repository root.
@@ -21,7 +21,7 @@ The frontend build is emitted to backend/frontend/dist, where the Wails entry po
 - Bun
 - Microsoft WebView2 Runtime
 
-The native runtime cache uses pinned prebuilt Windows x64 releases: whisper.cpp Vulkan server v1.9.6 and the Interception v1.0.1 driver installer. The Interception API itself is compiled statically from the vendored upstream C source and header. Update checks run during build/runtime preparation and print notices when newer stable releases exist. The running application does not check for runtime updates or switch runtime versions. Windows builds require the Visual Studio C++ Build Tools Clang component, LLD, and Windows SDK for cgo; no MinGW/GCC toolchain or Vulkan SDK is needed. Vulkan acceleration requires a supported GPU driver; the prebuilt Whisper package also includes runtime-dispatched CPU backends. The x64 Microsoft Visual C++ 2015–2022 Redistributable is required by the prebuilt Whisper binaries.
+The native runtime cache uses pinned Windows x64 releases: whisper.cpp Vulkan server v1.9.6 and the Interception v1.0.1 driver installer. The Interception user-mode API is built as an x64 DLL from the exact upstream C source revision required by `winput`; the Go application calls the `winput` package and no longer compiles or calls the C API itself. The DLL, installer, archive, and version marker live under the ignored `backend/cache/` directory and are embedded during the build. Windows runtime preparation needs Visual Studio C++ Build Tools Clang and LLD to build this DLL; the Go application itself no longer requires cgo. No MinGW/GCC toolchain or Vulkan SDK is needed. Vulkan acceleration requires a supported GPU driver; the prebuilt Whisper package also includes runtime-dispatched CPU backends. The x64 Microsoft Visual C++ 2015–2022 Redistributable is required by the prebuilt Whisper binaries.
 
 ## Development
 
@@ -33,7 +33,7 @@ From the repository root:
     Pop-Location
     task dev
 
-The Wails development configuration runs scripts/prepare-native-runtime.ps1 before starting the Go process. Use task dev to launch Wails with the required MSVC Clang cgo environment configured automatically. Direct wails3 dev launches must use the same environment; run them through scripts/with-cgo.ps1. The preparation script checks upstream stable release metadata, reports newer versions without changing the pins, resolves the exact pinned Interception v1.0.1 and whisper.cpp Windows x64 Vulkan v1.9.6 releases, verifies release checksums, and caches the selected archives and embedded files under the ignored backend/cache/native/windows/amd64 directory. Only the Interception command-line driver installer and version are extracted and embedded; the C API is compiled from source.
+The Wails development configuration runs the pinned Whisper and Interception runtime preparation tasks before starting the Go process. Use `task dev` to prepare the runtimes and launch Wails; only the runtime preparation step invokes the MSVC Clang environment, to build the winput-compatible Interception DLL. Direct `wails3 dev` launches do not need cgo. The preparation scripts use fixed release pins and cache verified assets under the ignored `backend/cache/native/windows/amd64` directory. The application embeds the Interception DLL, driver installer, and version marker.
 
 **Pinned versions are the default.** The script always resolves exact release tags and reuses a local archive only when its checksum matches the selected release. The current pins are Whisper v1.9.6 and Interception v1.0.1. You can override either pin for a test build without editing the script:
 
@@ -47,17 +47,17 @@ Or pass exact versions directly to the script:
 
 The special `latest` selector is deliberately rejected. The preparation script prints whether a newer stable release exists. The app itself performs no runtime update checks; updating a runtime requires deliberately changing its pin and rebuilding.
 
-To refresh the vendored Interception C API and the matching driver-installer pin from the latest published stable upstream release, run:
+To prepare the pinned `winput` Interception runtime, run:
 
-    task update-interception
+    task prepare-interception-runtime
 
-This maintenance task resolves the release tag to its exact Git commit, downloads `library/interception.c` and `library/interception.h` from that commit, checks the required API symbols, downloads and validates the matching installer archive, and updates the version, SHA-256 pin, and source revision notice. It does not run as part of ordinary builds: review and commit the resulting changes before building. If upstream does not publish an archive checksum, the task computes a SHA-256 from the HTTPS-downloaded archive and warns that this is a first-use pin; subsequent builds verify against the committed digest. An exact release can also be selected with `-Version vX.Y.Z` by invoking the script directly.
+The task downloads and verifies the exact Interception release archive, extracts the driver installer, resolves the corresponding source commit, builds `interception.dll` from the upstream C source with `INTERCEPTION_EXPORT`, and writes the version marker. Runtime assets are kept in the ignored cache and embedded into the app; no C source is maintained in this repository. The default v1.0.1 archive hash and source commit are pinned in `scripts/prepare-interception-runtime.ps1`. Updating to another release requires an explicit `-Version` and a verified `-Sha256` when upstream does not publish one.
 
 The pinned Interception v1.0.1 and Whisper v1.9.6 archives use direct GitHub release URLs and locally pinned SHA-256 digests, so ordinary builds do not need the GitHub REST API to resolve those assets. The Interception v1.0.1 release does not publish a checksum alongside its archive; its independently recorded SHA-256 is pinned in the preparation script. The Whisper v1.9.6 digest is pinned from the upstream release asset metadata. For custom runtime versions, the script resolves GitHub release metadata and uses its asset digest or `SHA256SUMS.txt`; set `$env:GH_TOKEN` or `$env:GITHUB_TOKEN` to authenticate those API requests. If a custom Interception release has no upstream checksum, supply its verified archive digest using `$env:INTERCEPTION_SHA256` or `-InterceptionSha256`; the script fails closed instead of downloading an unverified archive.
 
 Sherpa-ONNX TTS remains pinned to v1.13.8 because newer 2.x releases changed the Piper VITS espeak-ng data_dir path used by the current voice integration.
 
-The task dev command generates a development resource file using build/windows/wails-dev.manifest (asInvoker) before starting Wails. This prevents Windows error 740 when Wails invokes go run ./backend. It does not change the release manifest. Interception is compiled from its upstream C source using cgo, so Windows development and build commands use Go 1.27.5 with Visual Studio C++ Build Tools, the MSVC-targeted Clang tools, LLD, and the Windows SDK. The task dev/test/build commands locate and configure that toolchain automatically. To test Interception from development mode, start the terminal elevated.
+The task dev command generates a development resource file using build/windows/wails-dev.manifest (asInvoker) before starting Wails. This prevents Windows error 740 when Wails invokes go run ./backend. It does not change the release manifest. Only the runtime-preparation script uses the Visual Studio C++ Build Tools Clang and LLD toolchain to compile the upstream Interception source into the DLL that `winput` loads. Go tests and the application build run without cgo. To install the Interception driver from development mode, start the terminal elevated.
 
 The Wails development configuration starts the frontend dev server, builds static assets into backend/frontend/dist, and runs the Go application from the repository root.
 
@@ -83,11 +83,11 @@ Go tests (Windows):
     powershell -NoProfile -ExecutionPolicy Bypass -File scripts/prepare-native-runtime.ps1
     task test
 
-The cgo wrapper requires Visual Studio C++ Build Tools with the **C++ Clang tools** and Windows SDK. The required Go version is 1.27.5. The task commands locate the Visual Studio installation, initialize its x64 developer environment, set `CC=clang` and `CGO_ENABLED=1`, and use LLD for external linking.
+The runtime DLL preparation step requires Visual Studio C++ Build Tools with the **C++ Clang tools**, LLD, and Windows SDK. The required Go version is 1.27.5. The task locates the Visual Studio installation and initializes its x64 developer environment for that one build step. The application itself is pure Go and does not require cgo.
 
 ## Interception keyboard output
 
-The Interception output backend compiles the upstream `library/interception.c` (vendored locally as `backend/native/interception/interception_windows.c`) and `library/interception.h` from the exact release commit recorded in `backend/resources/licenses/Interception-NOTICE.txt` into the executable using cgo. The Go layer creates an upstream `InterceptionContext`, selects a keyboard by hardware ID, and sends `InterceptionKeyStroke` structures through `interception_send()`; it does not issue Interception IOCTLs itself and does not load `interception.dll`. The app downloads and embeds only the matching command-line driver installer and version. The C API source, header, upstream notice, LGPL-3.0 text, and GPL-3.0 text are in `backend/native/interception` and `backend/resources/licenses`.
+The Interception keyboard output backend is implemented through [`github.com/rpdg/winput`](https://github.com/rpdg/winput), pinned to an exact upstream commit. The app creates a `winput.Input` with `BackendHID`, wraps the foreground HWND in a `winput.Window`, and uses `WindowInput.Type`, `Press`, and `DesktopInput.PasteByClipboard`. The library owns keyboard-key encoding, character mapping, HID operations, foreground checks, and error handling. The application-side named-key aliases use the library's `winput.Key` type and encoding; there is no separate scan-code implementation. The Interception C source is compiled as a DLL solely because that is the dynamic-library interface expected by winput. The app embeds that DLL plus the command-line driver installer and version marker. Upstream Interception license texts and notices are in `backend/resources/licenses`; the winput MIT license is included there too.
 
 ## Speech engines and models
 
@@ -103,7 +103,7 @@ The prebuilt Whisper server archive is embedded from the ignored build cache and
 
 ## Unicode keyboard output
 
-The standard Windows backend uses UTF-16 KEYEVENTF_UNICODE input. Under Settings > Output, **Type characters** sends key-down/key-up scan-code strokes through the selected backend; with Interception this is physical keyboard input mapped using the foreground window's keyboard layout. Characters that cannot be represented by that layout return an explicit error rather than falling back to Win32 Unicode SendInput. **Paste text** temporarily places the text on the clipboard and sends Ctrl+V through the selected backend.
+The standard Windows backend uses UTF-16 KEYEVENTF_UNICODE input. Under Settings > Output, **Type characters** uses `winput.WindowInput.Type` for Interception and native Unicode `SendInput` for WinAPI. **Paste text** uses the clipboard and Ctrl+V through the selected backend. Important limitation: winput's current character map assumes US QWERTY and supports a limited character set; it does not automatically use the foreground window's active keyboard layout. Characters not present in the library's map (including many Hungarian accented characters) return an explicit unsupported-key error instead of silently falling back to Unicode injection.
 
 ## Current scope
 

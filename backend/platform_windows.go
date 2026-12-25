@@ -225,7 +225,7 @@ func (p *windowsPlatform) KeyboardBackendStatus() KeyboardBackendStatus {
 		InterceptionDriverInstalled: p.interceptionDriverInstalled(),
 	}
 	p.outputMu.Lock()
-	status.InterceptionActive = p.interceptionActive && p.interceptionBackend != nil
+	status.InterceptionActive = p.interceptionActive && p.interceptionInput != nil
 	status.ActiveBackend = p.keyboardBackend
 	status.Error = p.keyboardBackendError
 	p.outputMu.Unlock()
