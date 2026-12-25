@@ -3,6 +3,7 @@ import { Call } from "@wailsio/runtime";
 export type DesktopMethod =
   | "Initialize"
   | "GetKeyboardBackendStatus"
+  | "GetSpeechEngineStatus"
   | "SelectKeyboardBackend"
   | "InstallKeyboardBackendDriver"
   | "ListAvailableWindows"
@@ -20,6 +21,7 @@ export function callDesktop<T>(
   method:
     | "Initialize"
     | "GetKeyboardBackendStatus"
+    | "GetSpeechEngineStatus"
     | "SelectKeyboardBackend"
     | "InstallKeyboardBackendDriver"
     | "ListAvailableWindows"
