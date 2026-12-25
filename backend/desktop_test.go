@@ -239,6 +239,42 @@ func TestImportLegacyFile(t *testing.T) {
 	}
 }
 
+func TestPrepareTranscriptOutputKeepsMTACommandArgumentsUnmodified(t *testing.T) {
+	config := defaultConfig()
+	replacers := nestedMap(config, "replacers")
+	replacers["gameChatPrefixes"] = true
+	config["replacers"] = replacers
+	others := nestedMap(config, "others")
+	others["mtaConsoleInputMode"] = true
+	config["others"] = others
+
+	got, isCommand := prepareTranscriptOutput("Fix.", "!macro:", config)
+	if !isCommand {
+		t.Fatal("macro shortcut should be identified as a command")
+	}
+	if want := "!macro: Fix."; got != want {
+		t.Fatalf("command transcript = %q, want %q", got, want)
+	}
+}
+
+func TestPrepareTranscriptOutputStillAddsMtaSayPrefixToOrdinarySpeech(t *testing.T) {
+	config := defaultConfig()
+	replacers := nestedMap(config, "replacers")
+	replacers["gameChatPrefixes"] = true
+	config["replacers"] = replacers
+	others := nestedMap(config, "others")
+	others["mtaConsoleInputMode"] = true
+	config["others"] = others
+
+	got, isCommand := prepareTranscriptOutput("Fix.", "", config)
+	if isCommand {
+		t.Fatal("ordinary speech must not be interpreted as a command")
+	}
+	if want := "say Fix."; got != want {
+		t.Fatalf("ordinary MTA transcript = %q, want %q", got, want)
+	}
+}
+
 func TestNormalizeTranscriptOutput(t *testing.T) {
 	if got := normalizeTranscriptOutput("ez hogy legyen", false); got != "ez, hogy legyen" {
 		t.Fatalf("Hungarian hogy correction = %q", got)
