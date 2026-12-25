@@ -39,7 +39,7 @@ try {
     try {
         # The Tailwind 3-to-4 upgrader must run while the old dependency graph is installed.
         Invoke-Checked "bun" @("install", "--frozen-lockfile")
-        Invoke-Checked "npx" @("--yes", "@tailwindcss/upgrade")
+        Invoke-Checked "npx" @("--yes", "@tailwindcss/upgrade", "--force")
 
         # Refresh all declared frontend dependencies, including major versions.
         Invoke-Checked "bun" @("install")
