@@ -12,14 +12,14 @@
     enabled?: boolean;
   } = $props();
 
-  const activePage = $derived(
+  let activePage = $derived(
     webPaths.find((item) =>
       item.href === "/"
         ? page.url.pathname === "/"
         : page.url.pathname.startsWith(item.href),
     ) ?? webPaths[0],
   );
-  const activeTitle = $derived(title ?? $translations.navigation[activePage.title]);
+  let activeTitle = $derived(title ?? $translations.navigation[activePage.title]);
 </script>
 
 <svelte:head>
