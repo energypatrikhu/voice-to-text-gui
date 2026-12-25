@@ -13,7 +13,6 @@ import (
 	"unicode/utf16"
 	"unsafe"
 
-	"github.com/rpdg/winput"
 )
 
 const (
