@@ -90,6 +90,9 @@
           <span>{isHungarian ? "Beszédszintézis" : "Speech synthesis"}</span>
           <strong class="engine-value">
             <span class="engine-name">{speechStatus.synthesisEngine}</span>
+            {#if speechStatus.synthesisVoice}
+              <span class="engine-voice">{speechStatus.synthesisVoice}</span>
+            {/if}
             <span class="engine-state {speechStatus.synthesisEnabled ? (speechStatus.synthesisReady ? 'ready' : 'not-ready') : 'disabled'}">
               <i></i>{speechStatus.synthesisEnabled
                 ? (speechStatus.synthesisReady
