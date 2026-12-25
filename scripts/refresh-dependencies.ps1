@@ -66,7 +66,7 @@ try {
             }
         )
         if ($unresolvedSvelteTasks.Count -gt 0) {
-            throw "SvelteKit migration left unresolved $app/stores imports or @migration-task comments: $($unresolvedSvelteTasks -join '; ')"
+            throw "SvelteKit migration left unresolved legacy app-store imports or @migration-task comments: $($unresolvedSvelteTasks -join '; ')"
         }
 
         $migrationTasksPath = Join-Path $frontendRoot "MIGRATION_TASKS.md"
