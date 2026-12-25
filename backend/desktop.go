@@ -16,7 +16,6 @@ import (
 	"sync"
 	"time"
 	"unicode"
-	"unicode"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
