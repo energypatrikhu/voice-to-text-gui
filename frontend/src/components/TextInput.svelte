@@ -23,10 +23,10 @@
     <span class="manual-entry-icon" aria-hidden="true">⌨</span>
     <input
       bind:value={textInput}
-      aria-label={isHungarian ? "Szöveg kézi beillesztése" : "Enter text manually"}
+      aria-label={isHungarian ? "Parancs megadása" : "Enter a command"}
       placeholder={isHungarian
-        ? "Írj be szöveget kézi beillesztéshez…"
-        : "Type text here to send it to the active window…"}
+        ? "Írj be egy parancsot…"
+        : "Enter a command…"}
       autocomplete="off"
       spellcheck="false"
     />
@@ -35,9 +35,4 @@
       <span aria-hidden="true">↗</span>
     </button>
   </form>
-  <p class="manual-entry-caption">
-    {isHungarian
-      ? "A szöveg a jelenleg aktív alkalmazásba kerül."
-      : "Text is inserted into the currently focused application."}
-  </p>
 </div>
