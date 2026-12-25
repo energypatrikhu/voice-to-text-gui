@@ -6,6 +6,7 @@ on:
       - wails3-port
     paths:
       - "scripts/refresh-dependencies.ps1"
+      - "scripts/update-interception.ps1"
       - ".github/workflows/dependency-refresh.yml"
   workflow_dispatch:
 
