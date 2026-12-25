@@ -103,7 +103,7 @@ The prebuilt Whisper server archive is embedded from the ignored build cache and
 
 ## Unicode keyboard output
 
-The standard Windows backend uses UTF-16 KEYEVENTF_UNICODE input. Under Settings > Output, **Type characters** uses the foreground window's active keyboard layout with winput HID scan-code events for Interception, and native Unicode `SendInput` for WinAPI. Hungarian QWERTZ is supported, including Y/Z, Hungarian accented vowels, Shift, and AltGr. **Paste text** uses the clipboard and Ctrl+V through the selected backend. Interception typing reports an explicit error when a character is not directly available from the active layout; use Paste text for characters that require dead-key composition or are not present on that layout.
+The standard Windows backend uses UTF-16 KEYEVENTF_UNICODE input. Under Settings > Output, **Type characters** uses the foreground window's active keyboard layout with winput HID scan-code events for Interception, and native Unicode `SendInput` for WinAPI. Hungarian QWERTZ is supported, including Y/Z, Hungarian accented vowels, Shift, and AltGr. Interception uses **Key input delay** for the modifier lead-in and each character's key-down duration, and **Typing delay** for the pause between characters. **Paste text** uses the clipboard and Ctrl+V through the selected backend. Interception typing reports an explicit error when a character is not directly available from the active layout; use Paste text for characters that require dead-key composition or are not present on that layout.
 
 ## Current scope
 

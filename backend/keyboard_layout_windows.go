@@ -16,8 +16,6 @@ const (
 	keyboardShiftFlag      = 0x01
 	keyboardCtrlFlag       = 0x02
 	keyboardAltFlag        = 0x04
-	winputCharacterHold    = 30 * time.Millisecond
-	winputModifierLead     = 10 * time.Millisecond
 )
 
 var (
@@ -120,7 +118,7 @@ func keyboardRuneForLayout(r rune, layout uintptr) (keyboardRuneMapping, error) 
 // pressMappedRune sends the modifier chord and character as physical HID
 // key-down/key-up events. All successfully pressed keys are released even if
 // a later operation fails.
-func pressMappedRune(target *winput.WindowInput, mapping keyboardRuneMapping) (result error) {
+func pressMappedRune(target *winput.WindowInput, mapping keyboardRuneMapping, inputDelay time.Duration) (result error) {
 	pressed := make([]winput.Key, 0, len(mapping.modifiers)+1)
 	defer func() {
 		for i := len(pressed) - 1; i >= 0; i-- {
@@ -133,14 +131,18 @@ func pressMappedRune(target *winput.WindowInput, mapping keyboardRuneMapping) (r
 			return err
 		}
 		pressed = append(pressed, modifier)
-		time.Sleep(winputModifierLead)
+		if inputDelay > 0 {
+			time.Sleep(inputDelay)
+		}
 	}
 
 	if err := target.KeyDown(mapping.key); err != nil {
 		return err
 	}
 	pressed = append(pressed, mapping.key)
-	time.Sleep(winputCharacterHold)
+	if inputDelay > 0 {
+		time.Sleep(inputDelay)
+	}
 	return nil
 }
 
@@ -148,15 +150,15 @@ func pressMappedRune(target *winput.WindowInput, mapping keyboardRuneMapping) (r
 // types using the foreground window's active layout. This intentionally
 // bypasses winput.Type's US-QWERTY-only rune table while keeping winput's
 // HID key transport and foreground checks.
-func typeInterceptionText(target *winput.WindowInput, text string, characterGap time.Duration) error {
+func typeInterceptionText(target *winput.WindowInput, text string, inputDelay, characterGap time.Duration) error {
 	if text == "" {
 		return nil
 	}
 	if target == nil {
 		return fmt.Errorf("Interception target is unavailable")
 	}
-	if characterGap < 0 {
-		return fmt.Errorf("typing interval cannot be negative")
+	if inputDelay < 0 || characterGap < 0 {
+		return fmt.Errorf("keyboard delays cannot be negative")
 	}
 
 	// Treat Windows and Unix line endings consistently.
@@ -178,7 +180,7 @@ func typeInterceptionText(target *winput.WindowInput, text string, characterGap 
 	}
 
 	for i, mapping := range mappings {
-		if err := pressMappedRune(target, mapping); err != nil {
+		if err := pressMappedRune(target, mapping, inputDelay); err != nil {
 			return err
 		}
 		if characterGap > 0 && i < len(mappings)-1 {
