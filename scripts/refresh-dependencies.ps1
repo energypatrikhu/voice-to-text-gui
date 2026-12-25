@@ -47,7 +47,7 @@ try {
         Invoke-Checked "bun" @("add", "--dev", "--exact", "@tailwindcss/vite@latest")
 
         # SvelteKit 3 migration (config relocation, API migrations and automated source fixes).
-        Invoke-Checked "npx" @("--yes", "sv", "migrate", "sveltekit-3", "--tasks", "all", "--confirm")
+        Invoke-Checked "npx" @("--yes", "sv", "migrate", "sveltekit-3", "--tasks", "all", "--confirm", "--no-git-check")
 
         # Wails framework and runtime must always use the exact same release.
         Invoke-Checked "bun" @("add", "--exact", "@wailsio/runtime@$wailsRuntimeVersion")
