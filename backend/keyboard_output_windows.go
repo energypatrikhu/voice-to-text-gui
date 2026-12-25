@@ -12,6 +12,8 @@ import (
 	"time"
 	"unicode/utf16"
 	"unsafe"
+
+	"github.com/rpdg/winput"
 )
 
 const (
@@ -49,17 +51,27 @@ func (p *windowsPlatform) TypeText(text string) error {
 
 	switch p.keyboardBackend {
 	case "interception":
-		if !p.interceptionActive || p.interceptionBackend == nil {
-			return fmt.Errorf("Interception is selected but its driver is unavailable; install the driver and restart Windows if requested")
+		if p.interceptionInput == nil {
+			return fmt.Errorf("Interception is selected but its winput HID backend is unavailable; install the driver and restart Windows if requested")
 		}
 		if textMode == "pasted" {
-			return p.pasteTextInterception(text, inputDelay)
+			desktop, err := p.interceptionInput.Desktop()
+			if err != nil {
+				return err
+			}
+			finishSynthetic := beginApplicationSyntheticInput()
+			defer finishSynthetic()
+			return desktop.PasteByClipboard(text)
 		}
-		typer, err := p.interceptionBackend.typer(inputDelay, typingDelay)
+		target, err := p.interceptionTarget()
 		if err != nil {
 			return err
 		}
-		return typer.Text(text)
+		finishSynthetic := beginApplicationSyntheticInput()
+		defer finishSynthetic()
+		// winput owns key mapping and HID timing. The optional interval is
+		// the inter-character gap; per-key hold time remains library-defined.
+		return target.Type(text, typingDelay)
 	case "winapi":
 		if textMode == "pasted" {
 			return p.pasteTextWinAPI(text, inputDelay)
@@ -69,7 +81,6 @@ func (p *windowsPlatform) TypeText(text string) error {
 		return fmt.Errorf("unknown keyboard backend %q", p.keyboardBackend)
 	}
 }
-
 func (p *windowsPlatform) SendKey(key string) error {
 	p.outputMu.Lock()
 	defer p.outputMu.Unlock()
@@ -77,21 +88,36 @@ func (p *windowsPlatform) SendKey(key string) error {
 	inputDelay, _ := keyboardOutputDelays(p.service.configSnapshot())
 	switch p.keyboardBackend {
 	case "interception":
-		if !p.interceptionActive || p.interceptionBackend == nil {
-			return fmt.Errorf("Interception is selected but its driver is unavailable; install the driver and restart Windows if requested")
+		if p.interceptionInput == nil {
+			return fmt.Errorf("Interception is selected but its winput HID backend is unavailable; install the driver and restart Windows if requested")
 		}
-		typer, err := p.interceptionBackend.typer(inputDelay, 0)
+		target, err := p.interceptionTarget()
 		if err != nil {
 			return err
 		}
-		return typer.Key(key)
+		finishSynthetic := beginApplicationSyntheticInput()
+		defer finishSynthetic()
+
+		// For printable characters let winput.Type apply its own Shift mapping.
+		// Special keys use the library's typed Key constants.
+		if key == " " {
+			return target.Type(key)
+		}
+		trimmed := strings.TrimSpace(key)
+		if len([]rune(trimmed)) == 1 {
+			return target.Type(trimmed)
+		}
+		mapped, ok := interceptionKeyForName(trimmed)
+		if !ok {
+			return fmt.Errorf("unsupported key %q by winput", key)
+		}
+		return target.Press(mapped, inputDelay)
 	case "winapi":
 		return p.sendInputKey(key, inputDelay)
 	default:
 		return fmt.Errorf("unknown keyboard backend %q", p.keyboardBackend)
 	}
 }
-
 func (p *windowsPlatform) sendInputKey(key string, inputDelay time.Duration) error {
 	name := strings.ToLower(strings.TrimSpace(key))
 	vk, ok := map[string]uint16{

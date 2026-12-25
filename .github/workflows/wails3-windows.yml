@@ -36,7 +36,7 @@ jobs:
       - name: Validate Windows PowerShell 5.1 syntax
         shell: powershell
         run: |
-          foreach ($script in @("./scripts/prepare-native-runtime.ps1", "./scripts/update-interception.ps1", "./scripts/with-cgo.ps1")) {
+          foreach ($script in @("./scripts/prepare-native-runtime.ps1", "./scripts/prepare-interception-runtime.ps1", "./scripts/with-cgo.ps1")) {
             $tokens = $null
             $parseErrors = $null
             [System.Management.Automation.Language.Parser]::ParseFile(
@@ -67,34 +67,37 @@ jobs:
 
       - name: Prepare Interception runtime (Windows PowerShell 5.1)
         shell: powershell
-        run: ./scripts/update-interception.ps1 -Mode PrepareRuntime
+        run: ./scripts/with-cgo.ps1 -Command "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/prepare-interception-runtime.ps1" -Mode PrepareRuntime
 
       - name: Verify native runtime caches under PowerShell 7
         shell: pwsh
         run: |
           ./scripts/prepare-native-runtime.ps1
-          ./scripts/update-interception.ps1 -Mode PrepareRuntime
+          ./scripts/with-cgo.ps1 -Command "pwsh -NoProfile -File ./scripts/prepare-interception-runtime.ps1" -Mode PrepareRuntime
 
       - name: Verify exact release pin selectors (PowerShell 7)
         shell: pwsh
         run: |
           ./scripts/prepare-native-runtime.ps1 -WhisperVersion v1.9.6
-          ./scripts/update-interception.ps1 -Mode PrepareRuntime -Version v1.0.1
+          ./scripts/with-cgo.ps1 -Command "pwsh -NoProfile -File ./scripts/prepare-interception-runtime.ps1 -Version v1.0.1"
 
       - name: Download Go dependencies
         run: go mod download
 
-      - name: Verify upstream Interception C source is selected by CGo
+      - name: Verify the winput runtime DLL was generated
         shell: powershell
         run: |
-          $sourceFiles = ./scripts/with-cgo.ps1 -Command "go list -f '{{.CFiles}}' ./backend/native/interception"
-          if ($LASTEXITCODE -ne 0) {
-            throw "Could not inspect the Interception CGo package."
+          $runtime = "./backend/cache/native/windows/amd64"
+          foreach ($file in @("interception.dll", "install-interception.exe", "interception-version.txt")) {
+            if (-not (Test-Path -LiteralPath (Join-Path $runtime $file) -PathType Leaf)) {
+              throw "The Interception runtime cache is missing $file."
+            }
           }
-          if ($sourceFiles -notmatch 'interception\.c') {
-            throw "The upstream Interception C implementation was not selected by CGo: $sourceFiles"
+          $dll = [System.IO.File]::ReadAllBytes((Join-Path $runtime "interception.dll"))
+          if ($dll.Length -lt 4096 -or $dll[0] -ne 0x4D -or $dll[1] -ne 0x5A) {
+            throw "The cached interception.dll is not a valid Windows PE image."
           }
-          Write-Host "CGo compiles the vendored upstream source: $sourceFiles"
+          Write-Host "The winput-compatible Interception DLL and driver installer are ready."
 
       - name: Install frontend dependencies
         run: bun install --frozen-lockfile
@@ -104,28 +107,26 @@ jobs:
         run: bun run build:frontend
         working-directory: frontend
 
-      - name: Verify Interception embeds only the driver installer (no DLL)
+      - name: Verify the Interception runtime assets are embedded
         shell: powershell
         run: |
-          $embeddedFiles = ./scripts/with-cgo.ps1 -Command "go list -f '{{.EmbedFiles}}' ./backend"
+          $embeddedFiles = go list -f '{{.EmbedFiles}}' ./backend
           if ($LASTEXITCODE -ne 0) {
             throw "Could not inspect embedded backend assets."
           }
-          if ($embeddedFiles -match '(?i)interception\.dll') {
-            throw "The backend still embeds interception.dll: $embeddedFiles"
+          foreach ($required in @("interception.dll", "install-interception.exe", "interception-version.txt")) {
+            if ($embeddedFiles -notmatch [regex]::Escape($required)) {
+              throw "The embedded Interception runtime is missing $required: $embeddedFiles"
+            }
           }
-          if ($embeddedFiles -notmatch '(?i)install-interception\.exe' -or $embeddedFiles -notmatch '(?i)interception-version\.txt') {
-            throw "The embedded Interception driver installer or version marker is missing: $embeddedFiles"
-          }
-          Write-Host "Interception embeds only its driver installer and version marker; no interception.dll is bundled."
+          Write-Host "The Interception DLL, driver installer, and version marker are embedded."
 
       - name: Check Svelte and TypeScript
         run: bun run check
         working-directory: frontend
 
-      - name: Test Go packages (MSVC Clang CGo)
-        shell: powershell
-        run: ./scripts/with-cgo.ps1 -Command "go test -ldflags=-extldflags=-fuse-ld=lld ./..."
+      - name: Test Go packages
+        run: go test ./...
 
       - name: Install matching Wails 3 CLI
         shell: powershell
@@ -150,7 +151,7 @@ jobs:
         shell: powershell
         run: |
           New-Item -ItemType Directory -Force bin | Out-Null
-          ./scripts/with-cgo.ps1 -Command "go build -tags production -trimpath -buildvcs=false -ldflags='-w -s -H windowsgui -extldflags=-fuse-ld=lld' -o bin/voice-to-text.exe ./backend"
+          go build -tags production -trimpath -buildvcs=false -ldflags="-w -s -H windowsgui" -o bin/voice-to-text.exe ./backend
 
       - name: Upload Windows build
         uses: actions/upload-artifact@v7.0.2

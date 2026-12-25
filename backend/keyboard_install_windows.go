@@ -45,7 +45,7 @@ func (p *windowsPlatform) InstallKeyboardBackendDriver(backend string) error {
 func (p *windowsPlatform) installInterceptionDriver() error {
 	version := strings.TrimSpace(bundledInterceptionVersion)
 	if len(bundledInterceptionInstaller) == 0 {
-		return fmt.Errorf("the Interception %s driver installer is not embedded; run scripts/prepare-native-runtime.ps1 and rebuild the application", version)
+		return fmt.Errorf("the Interception %s driver installer is not embedded; run scripts/prepare-interception-runtime.ps1 and rebuild the application", version)
 	}
 
 	tempDir, err := os.MkdirTemp(p.service.dataDir, "interception-driver-*")

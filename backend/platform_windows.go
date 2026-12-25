@@ -17,6 +17,7 @@ import (
 	"unsafe"
 
 	"github.com/gen2brain/wasapi"
+	"github.com/rpdg/winput"
 	"golang.org/x/sys/windows"
 )
 
@@ -88,7 +89,7 @@ type windowsPlatform struct {
 	keyboardBackend        string
 	keyboardBackendError   string
 	interceptionActive     bool
-	interceptionBackend    *interceptionKeyboardBackend
+	interceptionInput      *winput.Input
 	shortcutCapture        bool
 	shortcutCaptureKeys    map[string]bool
 	cancel            context.CancelFunc
@@ -162,8 +163,8 @@ func (p *windowsPlatform) Start() error {
 		p.service.log(fmt.Sprintf("%s keyboard backend is selected but unavailable: %s", keyboardBackendLabel(backend), err), "Error", false)
 	} else {
 		p.service.log(fmt.Sprintf("%s keyboard backend initialized", keyboardBackendLabel(backend)), "Info", false)
-		if backend == "interception" && p.interceptionBackend != nil {
-			p.service.log(fmt.Sprintf("Interception keyboard device selected (slot=%d, id=%s)", p.interceptionBackend.DeviceSlot(), p.interceptionBackend.DeviceHardwareID()), "Info", false)
+		if backend == "interception" && p.interceptionInput != nil {
+			p.service.log("Interception keyboard input initialized through winput", "Info", false)
 		}
 	}
 	p.service.log("Global keyboard and mouse hooks installed", "Info", false)
@@ -238,23 +239,16 @@ func (p *windowsPlatform) SetKeyboardBackend(backend string) error {
 
 	switch backend {
 	case "winapi":
-		var closeErr error
-		if p.interceptionBackend != nil {
-			closeErr = p.interceptionBackend.Close()
-			p.interceptionBackend = nil
-		}
+		// winput has no public HID-context close method. Drop the fixed executor;
+		// the process-owned driver context is released when the application exits.
+		p.interceptionInput = nil
 		p.interceptionActive = false
 		p.keyboardBackend = "winapi"
 		p.keyboardBackendError = ""
-		if closeErr != nil {
-			// SendInput remains available even if an old Interception handle
-			// reports a close error.
-			p.keyboardBackendError = closeErr.Error()
-		}
 		return nil
 
 	case "interception":
-		if p.interceptionActive && p.interceptionBackend != nil {
+		if p.interceptionActive && p.interceptionInput != nil {
 			p.keyboardBackend = "interception"
 			p.keyboardBackendError = ""
 			return nil
@@ -264,12 +258,12 @@ func (p *windowsPlatform) SetKeyboardBackend(backend string) error {
 			p.keyboardBackendError = err.Error()
 			return err
 		}
-		backendInstance, err := newInterceptionKeyboardBackend()
+		input, err := p.newInterceptionInput()
 		if err != nil {
 			p.keyboardBackendError = err.Error()
 			return err
 		}
-		p.interceptionBackend = backendInstance
+		p.interceptionInput = input
 		p.interceptionActive = true
 		p.keyboardBackend = "interception"
 		p.keyboardBackendError = ""

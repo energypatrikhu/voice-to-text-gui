@@ -7,8 +7,6 @@ import (
 	"time"
 )
 
-// The target reads the clipboard after it has processed Ctrl+V, so restoring
-// the previous content too early would paste that instead.
 const pasteSettle = 300 * time.Millisecond
 
 func (p *windowsPlatform) withClipboardText(text string, paste func() error) error {
@@ -18,7 +16,6 @@ func (p *windowsPlatform) withClipboardText(text string, paste func() error) err
 	if app == nil {
 		return fmt.Errorf("clipboard is not available yet")
 	}
-
 	previous, hadText := app.Clipboard.Text()
 	if !app.Clipboard.SetText(text) {
 		return fmt.Errorf("could not write to the clipboard")
@@ -33,14 +30,6 @@ func (p *windowsPlatform) withClipboardText(text string, paste func() error) err
 		}
 	}()
 	return paste()
-}
-
-func (p *windowsPlatform) pasteTextInterception(text string, inputDelay time.Duration) error {
-	typer, err := p.interceptionBackend.typer(inputDelay, 0)
-	if err != nil {
-		return err
-	}
-	return p.withClipboardText(text, typer.Paste)
 }
 
 func (p *windowsPlatform) pasteTextWinAPI(text string, inputDelay time.Duration) error {

@@ -7,6 +7,7 @@ toolchain go1.27.5
 require (
 	github.com/ebitengine/purego v0.11.3
 	github.com/gen2brain/wasapi v0.1.1
+	github.com/rpdg/winput v0.0.0-20261126065905-659fa4b8eb0b
 	github.com/wailsapp/wails/v3 v3.2.0
 	golang.org/x/sys v0.51.0
 )

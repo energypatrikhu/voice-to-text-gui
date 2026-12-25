@@ -9,3 +9,6 @@ var bundledInterceptionInstaller []byte
 
 //go:embed cache/native/windows/amd64/interception-version.txt
 var bundledInterceptionVersion string
+
+//go:embed cache/native/windows/amd64/interception.dll
+var bundledInterceptionDLL []byte

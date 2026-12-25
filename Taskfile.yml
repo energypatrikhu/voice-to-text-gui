@@ -6,7 +6,7 @@ tasks:
     deps: [icons, native-runtime]
     cmds:
       - wails3 generate syso -arch amd64 -icon build/windows/icon.ico -manifest build/windows/wails-dev.manifest -out backend/wails_windows_amd64.syso
-      - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/with-cgo.ps1 -Command "wails3 dev -config ./build/config.yml -port 9245"
+      - wails3 dev -config ./build/config.yml -port 9245
 
   install:
     desc: Install frontend dependencies
@@ -39,20 +39,17 @@ tasks:
     desc: Prepare all pinned native runtime assets
     deps:
       - prepare-whisper-runtime
-      - task: update-interception
-        vars: { MODE: PrepareRuntime }
+      - prepare-interception-runtime
 
   prepare-whisper-runtime:
     desc: Prepare the pinned Whisper runtime and model metadata
     cmds:
       - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/prepare-native-runtime.ps1
 
-  update-interception:
-    desc: Update vendored Interception sources and pins to the latest stable upstream release
-    vars:
-      MODE: '{{.MODE | default "Update"}}'
+  prepare-interception-runtime:
+    desc: Build the pinned Interception DLL required by winput and cache its driver installer
     cmds:
-      - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/update-interception.ps1 -Mode "{{.MODE}}"
+      - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/with-cgo.ps1 -Command "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/prepare-interception-runtime.ps1"
 
   build:
     desc: Build the Windows amd64 Wails application with prebuilt Whisper and Sherpa-ONNX speech engines
@@ -61,10 +58,10 @@ tasks:
       - wails3 generate syso -arch amd64 -icon build/windows/icon.ico -manifest build/windows/wails.exe.manifest -out backend/wails_windows_amd64.syso
       - cmd: mkdir bin 2>NUL
         platforms: [windows]
-      - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/with-cgo.ps1 -Command "go build -tags production -trimpath -buildvcs=false -ldflags='-w -s -H windowsgui -extldflags=-fuse-ld=lld' -o bin/voice-to-text.exe ./backend"
+      - go build -tags production -trimpath -buildvcs=false -ldflags="-w -s -H windowsgui" -o bin/voice-to-text.exe ./backend
 
   test:
-    desc: Run Go tests with the upstream Interception C API enabled
+    desc: Run Go tests
     deps: [native-runtime]
     cmds:
-      - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/with-cgo.ps1 -Command "go test -ldflags=-extldflags=-fuse-ld=lld ./..."
+      - go test ./...

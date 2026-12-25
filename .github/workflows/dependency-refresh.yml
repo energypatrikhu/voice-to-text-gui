@@ -6,7 +6,7 @@ on:
       - wails3-port
     paths:
       - "scripts/refresh-dependencies.ps1"
-      - "scripts/update-interception.ps1"
+      - "scripts/prepare-interception-runtime.ps1"
       - ".github/workflows/dependency-refresh.yml"
   workflow_dispatch:
 
@@ -53,7 +53,7 @@ jobs:
         shell: powershell
         run: |
           ./scripts/prepare-native-runtime.ps1
-          ./scripts/update-interception.ps1 -Mode PrepareRuntime
+          ./scripts/with-cgo.ps1 -Command "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/prepare-interception-runtime.ps1"
 
       - name: Build static frontend
         shell: powershell
@@ -65,20 +65,18 @@ jobs:
         working-directory: frontend
         run: bun run check
 
-      - name: Verify the upstream Interception C source is selected by CGo
+      - name: Verify the winput Interception runtime is present
         shell: powershell
         run: |
-          $sourceFiles = ./scripts/with-cgo.ps1 -Command "go list -f '{{.CFiles}}' ./backend/native/interception"
-          if ($LASTEXITCODE -ne 0) {
-            throw "Could not inspect the Interception CGo package."
-          }
-          if ($sourceFiles -notmatch 'interception\.c') {
-            throw "The upstream Interception C implementation was not selected by CGo: $sourceFiles"
+          foreach ($file in @("interception.dll", "install-interception.exe", "interception-version.txt")) {
+            if (-not (Test-Path -LiteralPath (Join-Path "./backend/cache/native/windows/amd64" $file) -PathType Leaf)) {
+              throw "The Interception runtime cache is missing $file."
+            }
           }
 
       - name: Test Go packages
         shell: powershell
-        run: ./scripts/with-cgo.ps1 -Command "go test -ldflags=-extldflags=-fuse-ld=lld ./..."
+        run: go test ./...
 
       - name: Install matching Wails 3 CLI
         shell: powershell
@@ -104,7 +102,7 @@ jobs:
         shell: powershell
         run: |
           New-Item -ItemType Directory -Force bin | Out-Null
-          ./scripts/with-cgo.ps1 -Command "go build -tags production -trimpath -buildvcs=false -ldflags='-w -s -H windowsgui -extldflags=-fuse-ld=lld' -o bin/voice-to-text.exe ./backend"
+          go build -tags production -trimpath -buildvcs=false -ldflags="-w -s -H windowsgui" -o bin/voice-to-text.exe ./backend
 
       - name: Capture migration diff for diagnostics
         if: always()
