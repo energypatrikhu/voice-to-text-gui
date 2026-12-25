@@ -5,6 +5,7 @@ package main
 import (
 	"encoding/binary"
 	"math"
+	"strings"
 	"testing"
 )
 
@@ -106,5 +107,28 @@ whisper_model_load:       CPU total size = 512.28 MB`,
 				t.Fatalf("whisperServerBackend() = %q, want CPU", got)
 			}
 		})
+	}
+}
+
+func TestWhisperInitialPromptUsesConfiguredPhrases(t *testing.T) {
+	got := whisperInitialPrompt([]string{"  Patrik  ", "Voice to Text", "Patrik"})
+	if !strings.Contains(got, "Patrik") || !strings.Contains(got, "Voice to Text") {
+		t.Fatalf("prompt does not contain configured phrases: %q", got)
+	}
+	if strings.Count(got, "Patrik") != 1 {
+		t.Fatalf("duplicate phrase was not removed: %q", got)
+	}
+}
+
+func TestWhisperInitialPromptIgnoresEmptyAndControlOnlyPhrases(t *testing.T) {
+	if got := whisperInitialPrompt([]string{"", "  ", "\n\t"}); got != "" {
+		t.Fatalf("empty phrases should not produce a prompt, got %q", got)
+	}
+}
+
+func TestWhisperInitialPromptIsBounded(t *testing.T) {
+	got := whisperInitialPrompt([]string{strings.Repeat("á", 1200)})
+	if len([]rune(got)) > 800 {
+		t.Fatalf("prompt has %d runes, want at most 800", len([]rune(got)))
 	}
 }
