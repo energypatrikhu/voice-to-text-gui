@@ -427,7 +427,8 @@ func launchUpdatedApplication(path, cleanupOld string) error {
 	if err := cmd.Start(); err != nil {
 		return err
 	}
-	return cmd.Process.Release()
+	_ = cmd.Process.Release()
+	return nil
 }
 
 func updateApplicationEnvironment(cleanupOld string) []string {
