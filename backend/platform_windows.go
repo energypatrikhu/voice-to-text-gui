@@ -490,6 +490,9 @@ func (p *windowsPlatform) SpeechEngineStatus() SpeechEngineStatus {
 	}
 	p.asrMu.Lock()
 	status.RecognitionReady = p.asrEngine != nil
+	if p.asrEngine != nil {
+		status.RecognitionBackend = p.asrEngine.provider
+	}
 	p.asrMu.Unlock()
 
 	p.ttsMu.Lock()
