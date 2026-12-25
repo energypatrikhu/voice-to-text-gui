@@ -361,10 +361,14 @@ func normalizeKeyboardBackend(value any) string {
 }
 
 func normalizeTextInputMode(value any) string {
-	if stringValue(value) == "pasted" {
+	switch stringValue(value) {
+	case "typed":
+		return "typed"
+	case "pasted":
+		return "pasted"
+	default:
 		return "pasted"
 	}
-	return "pasted"
 }
 
 func keyboardBackendActive(status KeyboardBackendStatus, backend string) bool {
