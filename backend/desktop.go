@@ -79,7 +79,6 @@ type BootstrapData struct {
 	StartupDate           string                `json:"startupDate"`
 	Mode                  string                `json:"mode"`
 	KeyboardBackendStatus KeyboardBackendStatus `json:"keyboardBackendStatus"`
-	SpeechEngineStatus    SpeechEngineStatus    `json:"speechEngineStatus"`
 }
 
 
@@ -780,7 +779,6 @@ func (s *DesktopService) Initialize() (BootstrapData, error) {
 	}
 	s.mu.RUnlock()
 	data.KeyboardBackendStatus = s.keyboardBackendStatus()
-	data.SpeechEngineStatus = s.GetSpeechEngineStatus()
 	return data, nil
 }
 
