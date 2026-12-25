@@ -1,5 +1,8 @@
 param(
-    [string] $Version
+    [ValidateSet("Update", "PrepareRuntime")]
+    [string] $Mode = "Update",
+    [string] $Version,
+    [string] $Sha256
 )
 
 $ErrorActionPreference = "Stop"
@@ -7,8 +10,13 @@ Set-StrictMode -Version Latest
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $sourceRoot = Join-Path $repoRoot "backend/native/interception"
-$runtimeScriptPath = Join-Path $PSScriptRoot "prepare-native-runtime.ps1"
+$updaterScriptPath = $MyInvocation.MyCommand.Path
+$cacheRoot = Join-Path $repoRoot "backend/cache/native/windows/amd64"
 $noticePath = Join-Path $repoRoot "backend/resources/licenses/Interception-NOTICE.txt"
+$defaultInterceptionVersion = "v1.0.1"
+$interceptionKnownArchiveHashes = @{
+    "v1.0.1" = "AD038963D6413055765128B0B931F6E765147C9916DBA79E65D872B261F9AF10"
+}
 $tempRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("voice-to-text-interception-" + [guid]::NewGuid().ToString("N"))
 $utf8NoBom = New-Object System.Text.UTF8Encoding -ArgumentList $false
 
@@ -121,6 +129,103 @@ function Get-AssetChecksum($Release, $Asset, [string] $ArchivePath) {
     # all normal builds then verify against this committed digest.
     Write-Warning "Upstream did not publish a SHA-256 digest for $($Asset.name). Pinning the locally computed digest from this HTTPS download; review it before committing."
     return (Get-Sha256 $ArchivePath)
+}
+
+function Get-PinnedAssetChecksum($Release, $Asset, [string] $Override) {
+    if (-not [string]::IsNullOrWhiteSpace($Override)) {
+        if ($Override -notmatch '^[0-9a-fA-F]{64}$') {
+            throw "A SHA-256 override must contain exactly 64 hexadecimal characters."
+        }
+        return $Override.ToLowerInvariant()
+    }
+    $digestProperty = $Asset.PSObject.Properties["digest"]
+    if ($null -ne $digestProperty -and $digestProperty.Value -match '^sha256:([0-9a-fA-F]{64})$') {
+        return $Matches[1].ToLowerInvariant()
+    }
+    if ($interceptionKnownArchiveHashes.ContainsKey($Release.tag_name)) {
+        return $interceptionKnownArchiveHashes[$Release.tag_name].ToLowerInvariant()
+    }
+    throw "No trusted SHA-256 pin is available for Interception $($Release.tag_name). Supply -Sha256 or add a verified checksum pin."
+}
+
+function Download-VerifiedAsset($Asset, [string] $Destination, [string] $ExpectedSha256) {
+    if ((Test-Path -LiteralPath $Destination -PathType Leaf) -and (Get-Sha256 $Destination) -eq $ExpectedSha256) {
+        return
+    }
+    $temporary = $Destination + ".download"
+    try {
+        Write-Host "Downloading and verifying $($Asset.name)..."
+        Invoke-WebRequest -Uri $Asset.browser_download_url -OutFile $temporary -UseBasicParsing -TimeoutSec 120
+        $actual = Get-Sha256 $temporary
+        if ($actual -ne $ExpectedSha256) {
+            throw "SHA-256 verification failed for $($Asset.name): got $actual, expected $ExpectedSha256."
+        }
+        Move-Item -LiteralPath $temporary -Destination $Destination -Force
+    }
+    finally {
+        Remove-Item -LiteralPath $temporary -Force -ErrorAction SilentlyContinue
+    }
+}
+
+function Copy-ZipEntryToFile($Entry, [string] $Destination) {
+    $input = $null
+    $output = $null
+    try {
+        $input = $Entry.Open()
+        $output = [System.IO.File]::Open($Destination, [System.IO.FileMode]::Create, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
+        $input.CopyTo($output)
+    }
+    finally {
+        if ($null -ne $output) { $output.Dispose() }
+        if ($null -ne $input) { $input.Dispose() }
+    }
+}
+
+function Ensure-InterceptionRuntime {
+    $selectedVersion = $Version
+    if ([string]::IsNullOrWhiteSpace($selectedVersion)) { $selectedVersion = $env:INTERCEPTION_VERSION }
+    if ([string]::IsNullOrWhiteSpace($selectedVersion)) { $selectedVersion = $defaultInterceptionVersion }
+    $tag = $selectedVersion.Trim()
+    if (-not $tag.StartsWith("v", [System.StringComparison]::OrdinalIgnoreCase)) { $tag = "v$tag" }
+
+    $release = Get-GitHubRelease "oblitum" "Interception" $tag
+    if ($release.tag_name -ne $tag) { throw "GitHub returned unexpected Interception release '$($release.tag_name)' for '$tag'." }
+    $asset = Get-ReleaseAsset $release "Interception.zip"
+    $shaOverride = $Sha256
+    if ([string]::IsNullOrWhiteSpace($shaOverride)) { $shaOverride = $env:INTERCEPTION_SHA256 }
+    $expectedHash = Get-PinnedAssetChecksum $release $asset $shaOverride
+
+    New-Item -ItemType Directory -Force -Path $cacheRoot | Out-Null
+    $archivePath = Join-Path $cacheRoot "interception-runtime.zip"
+    $versionPath = Join-Path $cacheRoot "interception-version.txt"
+    $installerPath = Join-Path $cacheRoot "install-interception.exe"
+    Remove-Item -LiteralPath (Join-Path $cacheRoot "interception.dll") -Force -ErrorAction SilentlyContinue
+    Download-VerifiedAsset $asset $archivePath $expectedHash
+
+    Add-Type -AssemblyName System.IO.Compression
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $archive = [System.IO.Compression.ZipFile]::OpenRead($archivePath)
+    $temporaryInstaller = $installerPath + ".tmp"
+    try {
+        $installerEntries = @($archive.Entries | Where-Object {
+            $_.FullName.Replace("\", "/") -match '(?i)(^|/)command line installer/install-interception\.exe$'
+        })
+        if ($installerEntries.Count -ne 1 -or $installerEntries[0].Length -le 0 -or $installerEntries[0].Length -gt 32MB) {
+            throw "Interception $tag must contain exactly one valid command-line installer."
+        }
+        Copy-ZipEntryToFile $installerEntries[0] $temporaryInstaller
+        Move-Item -LiteralPath $temporaryInstaller -Destination $installerPath -Force
+        [System.IO.File]::WriteAllText($versionPath, "oblitum/Interception@$tag", $utf8NoBom)
+    }
+    finally {
+        $archive.Dispose()
+        Remove-Item -LiteralPath $temporaryInstaller -Force -ErrorAction SilentlyContinue
+    }
+
+    if (-not (Test-Path -LiteralPath $installerPath -PathType Leaf) -or -not (Test-Path -LiteralPath $versionPath -PathType Leaf)) {
+        throw "Interception runtime preparation did not produce the installer and version marker."
+    }
+    Write-Host "Verified Interception runtime cache is ready ($tag)."
 }
 
 function Update-RequiredText([string] $Path, [string] $Content) {
