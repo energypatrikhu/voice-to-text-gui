@@ -241,6 +241,11 @@ function Update-RequiredText([string] $Path, [string] $Content) {
 
 New-Item -ItemType Directory -Force -Path $tempRoot | Out-Null
 try {
+    if ($Mode -eq "PrepareRuntime") {
+        Ensure-InterceptionRuntime
+        return
+    }
+
     if ([string]::IsNullOrWhiteSpace($Version)) {
         $release = Get-LatestStableRelease
     }
@@ -308,17 +313,17 @@ try {
         $archive.Dispose()
     }
 
-    $runtimeScript = [System.IO.File]::ReadAllText($runtimeScriptPath)
+    $updaterScript = [System.IO.File]::ReadAllText($updaterScriptPath)
     $versionPattern = '\$defaultInterceptionVersion\s*=\s*"[^"]+"'
-    if ([regex]::Matches($runtimeScript, $versionPattern).Count -ne 1) {
-        throw "Could not uniquely locate defaultInterceptionVersion in prepare-native-runtime.ps1."
+    if ([regex]::Matches($updaterScript, $versionPattern).Count -ne 1) {
+        throw "Could not uniquely locate defaultInterceptionVersion in update-interception.ps1."
     }
-    $runtimeScript = [regex]::Replace($runtimeScript, $versionPattern, ('$defaultInterceptionVersion = "' + $tag + '"'))
+    $updaterScript = [regex]::Replace($updaterScript, $versionPattern, ('$defaultInterceptionVersion = "' + $tag + '"'))
 
     $tablePattern = '(?ms)\$interceptionKnownArchiveHashes\s*=\s*@\{(?<body>.*?)\}'
-    $tableMatch = [regex]::Match($runtimeScript, $tablePattern)
+    $tableMatch = [regex]::Match($updaterScript, $tablePattern)
     if (-not $tableMatch.Success) {
-        throw "Could not locate interceptionKnownArchiveHashes in prepare-native-runtime.ps1."
+        throw "Could not locate interceptionKnownArchiveHashes in update-interception.ps1."
     }
     $hashes = @{}
     foreach ($entry in [regex]::Matches($tableMatch.Groups["body"].Value, '"(?<version>[^"]+)"\s*=\s*"(?<hash>[0-9a-fA-F]{64})"')) {
@@ -328,8 +333,9 @@ try {
     $hashLines = @($hashes.Keys | Sort-Object | ForEach-Object {
         '    "' + $_ + '" = "' + $hashes[$_] + '"'
     })
-    $newTable = '$interceptionKnownArchiveHashes = @{' + "`n" + ($hashLines -join "`n") + "`n}"
-    $runtimeScript = $runtimeScript.Substring(0, $tableMatch.Index) + $newTable + $runtimeScript.Substring($tableMatch.Index + $tableMatch.Length)
+    $newline = [System.Environment]::NewLine
+    $newTable = '$interceptionKnownArchiveHashes = {' + $newline + ($hashLines -join $newline) + $newline + '}'
+    $updaterScript = $updaterScript.Substring(0, $tableMatch.Index) + $newTable + $updaterScript.Substring($tableMatch.Index + $tableMatch.Length)
 
     $notice = [System.IO.File]::ReadAllText($noticePath)
     # Remove an older release line first so rerunning this task never duplicates it.
@@ -343,7 +349,7 @@ try {
     # All downloads, format checks, and pin calculations succeeded; now update the tracked files.
     Update-RequiredText (Join-Path $sourceRoot "interception.c") ([System.IO.File]::ReadAllText($cPath))
     Update-RequiredText (Join-Path $sourceRoot "interception.h") ([System.IO.File]::ReadAllText($hPath))
-    Update-RequiredText $runtimeScriptPath $runtimeScript
+    Update-RequiredText $updaterScriptPath $updaterScript
     Update-RequiredText $noticePath $notice
 
     Write-Host "[UPDATED] Vendored Interception C API: $tag ($commit)"
