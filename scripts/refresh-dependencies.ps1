@@ -167,7 +167,9 @@ try {
                     }
                 }
                 else {
-                    $updated = '<svelte:options runes={true} />' + [Environment]::NewLine + $updated
+                    if ($updated -notmatch '<svelte:options\s+runes=') {
+                        $updated = '<svelte:options runes={true} />' + [Environment]::NewLine + $updated
+                    }
                 }
             }
 
