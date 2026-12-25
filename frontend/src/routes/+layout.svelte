@@ -66,9 +66,30 @@
     }, true);
 
     Events.On("app:update-status", (event) => {
-      const status = event.data as { state?: string; version?: string; error?: string };
-      $updateStatus = { ...$updateStatus, state: (status.state as typeof $updateStatus.state) ?? "idle", version: status.version ?? "", error: status.error ?? "", written: 0, total: 0 };
-      updateProgress = { stage: status.state ?? "", version: status.version ?? "", written: 0, total: 0, error: status.error ?? "" };
+      const status = event.data as {
+        state?: string;
+        version?: string;
+        error?: string;
+        written?: number;
+        total?: number;
+      };
+      const written = status.written ?? 0;
+      const total = status.total ?? 0;
+      $updateStatus = {
+        ...$updateStatus,
+        state: (status.state as typeof $updateStatus.state) ?? "idle",
+        version: status.version ?? "",
+        error: status.error ?? "",
+        written,
+        total,
+      };
+      updateProgress = {
+        stage: status.state ?? "",
+        version: status.version ?? "",
+        written,
+        total,
+        error: status.error ?? "",
+      };
     });
 
     Events.On("wails:updater:check-started", () => {
