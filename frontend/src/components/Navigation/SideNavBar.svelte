@@ -6,7 +6,7 @@
   import { fly } from "svelte/transition";
 
   let { open = $bindable(false) }: { open?: boolean } = $props();
-  const pathname = $derived(page.url.pathname);
+  let pathname = $derived(page.url.pathname);
 </script>
 
 <div
