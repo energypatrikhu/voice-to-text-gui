@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
@@ -72,6 +73,12 @@ type BootstrapData struct {
 
 type DesktopService struct {
 	updateCheckMu sync.Mutex
+	updateProvider *configurableGitHubProvider
+	updaterEnabled bool
+	updateScheduleChanged chan struct{}
+	updateSchedulerStop chan struct{}
+	updateSchedulerOnce sync.Once
+	updateSchedulerStopOnce sync.Once
 	mu                      sync.RWMutex
 	initializeMu            sync.Mutex
 
@@ -105,6 +112,8 @@ func NewDesktopService() *DesktopService {
 		},
 		startupDate: localeStartupDate(),
 		config:      defaultConfig(),
+		updateScheduleChanged: make(chan struct{}, 1),
+		updateSchedulerStop: make(chan struct{}),
 		macros:      defaultMacros(),
 	}
 	s.loadState()
@@ -112,45 +121,146 @@ func NewDesktopService() *DesktopService {
 	return s
 }
 
-func (s *DesktopService) SetApplication(app *application.App) {
+func (s *DesktopService) SetApplication(app *application.App, provider *configurableGitHubProvider, updaterEnabled bool) {
 	s.mu.Lock()
 	s.app = app
+	s.updateProvider = provider
+	s.updaterEnabled = updaterEnabled
+	if provider != nil {
+		provider.SetPrerelease(boolValue(nestedMap(s.config, "update")["allowPrerelease"]))
+	}
 	s.mu.Unlock()
 }
 
 func (s *DesktopService) CheckForUpdates() error {
 	s.mu.RLock()
-	app := s.app
+	updaterEnabled := s.updaterEnabled
 	s.mu.RUnlock()
-	if app == nil {
-		return errors.New("application is not ready")
-	}
-	if !s.updateCheckMu.TryLock() {
-		return nil
+	if !updaterEnabled {
+		return errors.New("updates are unavailable in development builds")
 	}
 	go func() {
-		defer s.updateCheckMu.Unlock()
-		ctx := context.Background()
-		release, err := app.Updater.Check(ctx)
-		if err != nil {
-			s.log("Update check failed: "+err.Error(), "Warning", false)
-			return
-		}
-		if release == nil {
-			s.log("The application is up to date.", "Info", false)
-			return
-		}
-		if err := app.Updater.CheckAndInstall(ctx); err != nil {
-			s.log("Update installation failed: "+err.Error(), "Warning", false)
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+		defer cancel()
+		if err := s.performUpdate(ctx, true); err != nil {
+			s.log("Update failed: "+err.Error(), "Warning", false)
 		}
 	}()
 	return nil
 }
 
+func (s *DesktopService) performUpdate(ctx context.Context, restartWhenReady bool) error {
+	if !s.updateCheckMu.TryLock() {
+		return nil
+	}
+	defer s.updateCheckMu.Unlock()
+
+	s.mu.RLock()
+	app := s.app
+	updaterEnabled := s.updaterEnabled
+	s.mu.RUnlock()
+	if app == nil || !updaterEnabled {
+		return errors.New("updater is not available")
+	}
+
+	release, err := app.Updater.Check(ctx)
+	if err != nil {
+		return fmt.Errorf("check GitHub Releases: %w", err)
+	}
+	if release == nil {
+		s.log("The application is up to date.", "Info", false)
+		return nil
+	}
+
+	s.log("Update "+release.Version+" is available; downloading it.", "Info", false)
+	if err := app.Updater.DownloadAndInstall(ctx); err != nil {
+		return fmt.Errorf("download and stage update: %w", err)
+	}
+	s.log("Update "+release.Version+" is ready.", "Info", false)
+	if restartWhenReady {
+		return app.Updater.Restart(ctx)
+	}
+	return nil
+}
+
+func (s *DesktopService) startUpdateScheduler() {
+	s.mu.RLock()
+	updaterEnabled := s.updaterEnabled
+	s.mu.RUnlock()
+	if !updaterEnabled {
+		return
+	}
+	s.updateSchedulerOnce.Do(func() {
+		go s.runUpdateScheduler()
+	})
+}
+
+func (s *DesktopService) signalUpdateScheduleChanged() {
+	select {
+	case s.updateScheduleChanged <- struct{}{}:
+	default:
+	}
+}
+
+func (s *DesktopService) runUpdateScheduler() {
+	for {
+		update := nestedMap(s.configSnapshot(), "update")
+		if !boolValue(update["autoCheck"]) {
+			select {
+			case <-s.updateScheduleChanged:
+				continue
+			case <-s.updateSchedulerStop:
+				return
+			}
+		}
+
+		intervalMinutes := numberValue(update["checkInterval"], 60)
+		if intervalMinutes < 1 {
+			intervalMinutes = 1
+		}
+		if intervalMinutes > 10080 {
+			intervalMinutes = 10080
+		}
+		timer := time.NewTimer(time.Duration(intervalMinutes) * time.Minute)
+		select {
+		case <-timer.C:
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+			if err := s.performUpdate(ctx, true); err != nil {
+				s.log("Automatic update check failed: "+err.Error(), "Warning", false)
+			}
+			cancel()
+		case <-s.updateScheduleChanged:
+			if !timer.Stop() {
+				select {
+				case <-timer.C:
+				default:
+				}
+			}
+		case <-s.updateSchedulerStop:
+			timer.Stop()
+			return
+		}
+	}
+}
+
 func (s *DesktopService) Close() {
+	s.updateSchedulerStopOnce.Do(func() { close(s.updateSchedulerStop) })
 	if s.platform != nil {
 		s.platform.Close()
 	}
+}
+
+func wailsFrameworkVersion() string {
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return "unknown"
+	}
+	for _, dependency := range info.Deps {
+		if dependency.Path == "github.com/wailsapp/wails/v3" {
+			return dependency.Version
+		}
+	}
+	return "unknown"
 }
 
 func localeStartupDate() string {
@@ -229,6 +339,7 @@ func (s *DesktopService) loadState() {
 		delete(nestedMap(s.config, "replacers"), "punctuationMarks")
 	}
 	normalizeKeyboardTimingConfig(s.config)
+	normalizeUpdateConfig(s.config)
 	output := nestedMap(s.config, "output")
 	output["textMode"] = normalizeTextInputMode(output["textMode"])
 	s.config["output"] = output
@@ -469,6 +580,19 @@ func normalizeDelayMS(value any, fallback float64) float64 {
 	return delay
 }
 
+func normalizeUpdateConfig(config map[string]any) {
+	update := nestedMap(config, "update")
+	interval := numberValue(update["checkInterval"], 60)
+	if interval < 1 {
+		interval = 1
+	}
+	if interval > 10080 {
+		interval = 10080
+	}
+	update["checkInterval"] = int(interval)
+	config["update"] = update
+}
+
 func normalizeKeyboardTimingConfig(config map[string]any) {
 	input := nestedMap(config, "input")
 	input["delay"] = normalizeDelayMS(input["delay"], 30)
@@ -588,6 +712,20 @@ func (s *DesktopService) Initialize() (BootstrapData, error) {
 			s.log("Imported existing settings and macros from the previous user-data folder.", "Info", false)
 		}
 		s.log("Wails 3 desktop backend ready", "Info", false)
+
+		config := s.configSnapshot()
+		update := nestedMap(config, "update")
+		s.mu.RLock()
+		updaterEnabled := s.updaterEnabled
+		s.mu.RUnlock()
+		if updaterEnabled && boolValue(update["checkOnStartup"]) {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+			if err := s.performUpdate(ctx, true); err != nil {
+				s.log("Startup update check failed: "+err.Error(), "Warning", false)
+			}
+			cancel()
+		}
+		s.startUpdateScheduler()
 	}
 
 	s.mu.RLock()
@@ -596,7 +734,7 @@ func (s *DesktopService) Initialize() (BootstrapData, error) {
 		Macros:       append([]Macro(nil), s.macros...),
 		Translations: jsonClone(s.translations),
 		AppVersion:  appVersion,
-		WailsVersion: "3.1.0",
+		WailsVersion: wailsFrameworkVersion(),
 		StartupDate:  s.startupDate,
 		Mode:         "production",
 	}
@@ -715,12 +853,17 @@ func (s *DesktopService) updateConfig(value any) error {
 	oldLanguage := languageFromConfig(s.config)
 	oldSpeechEnabled := boolValue(nestedMap(nestedMap(s.config, "feedback"), "speech")["enabled"])
 	oldKeyboardBackend := normalizeKeyboardBackend(nestedMap(s.config, "others")["keyboardBackend"])
+	oldUpdate := nestedMap(s.config, "update")
+	oldAllowPrerelease := boolValue(oldUpdate["allowPrerelease"])
+	oldAutoCheck := boolValue(oldUpdate["autoCheck"])
+	oldCheckInterval := numberValue(oldUpdate["checkInterval"], 60)
 	s.config = mergeDefaults(defaultConfig(), next)
 	delete(nestedMap(s.config, "replacers"), "punctuationMarks")
 	speechRecognition := nestedMap(s.config, "speechRecognition")
 	delete(speechRecognition, "language")
 	s.config["speechRecognition"] = speechRecognition
 	normalizeKeyboardTimingConfig(s.config)
+	normalizeUpdateConfig(s.config)
 	output := nestedMap(s.config, "output")
 	output["textMode"] = normalizeTextInputMode(output["textMode"])
 	s.config["output"] = output
@@ -736,7 +879,19 @@ func (s *DesktopService) updateConfig(value any) error {
 	s.translations = loadTranslation(newLanguage)
 	config := jsonClone(s.config)
 	translations := jsonClone(s.translations)
+	newUpdate := nestedMap(s.config, "update")
+	newAllowPrerelease := boolValue(newUpdate["allowPrerelease"])
+	newAutoCheck := boolValue(newUpdate["autoCheck"])
+	newCheckInterval := numberValue(newUpdate["checkInterval"], 60)
+	provider := s.updateProvider
 	s.mu.Unlock()
+
+	if provider != nil && oldAllowPrerelease != newAllowPrerelease {
+		provider.SetPrerelease(newAllowPrerelease)
+	}
+	if oldAutoCheck != newAutoCheck || oldCheckInterval != newCheckInterval {
+		s.signalUpdateScheduleChanged()
+	}
 
 	if oldKeyboardBackend != newKeyboardBackend || !keyboardBackendActive(s.platform.KeyboardBackendStatus(), newKeyboardBackend) {
 		if err := s.platform.SetKeyboardBackend(newKeyboardBackend); err != nil {

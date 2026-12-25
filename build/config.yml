@@ -6,7 +6,6 @@ info:
   productIdentifier: "com.energypatrikhu.voice-to-text"
   description: "System-wide Hungarian and English speech-to-text"
   copyright: "(c) EnergyPatrikHU"
-  version: "1.4.13"
 
 dev_mode:
   root_path: .

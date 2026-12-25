@@ -7,13 +7,12 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/updater"
-	"github.com/wailsapp/wails/v3/pkg/updater/providers/github"
 )
 
 //go:embed all:frontend/dist
 var assets embed.FS
 
-var appVersion = "1.4.13"
+var appVersion = "dev"
 
 func main() {
 	desktop := NewDesktopService()
@@ -38,22 +37,20 @@ func main() {
 		},
 	})
 
-	githubProvider, err := github.New(github.Config{
-		Repository:    "energypatrikhu/voice-to-text-gui",
-		Prerelease:    boolValue(nestedMap(desktop.configSnapshot(), "update")["allowPrerelease"]),
-		ChecksumAsset: "SHA256SUMS",
-	})
-	if err != nil {
-		log.Fatal(err)
-	}
-	if err := app.Updater.Init(updater.Config{
-		CurrentVersion: appVersion,
-		Providers:      []updater.Provider{githubProvider},
-	}); err != nil {
-		log.Fatal(err)
+	var releaseProvider *configurableGitHubProvider
+	updaterEnabled := isReleaseVersion(appVersion)
+	if updaterEnabled {
+		releaseProvider = newConfigurableGitHubProvider("energypatrikhu/voice-to-text-gui", "SHA256SUMS")
+		if err := app.Updater.Init(updater.Config{
+			CurrentVersion: appVersion,
+			Providers:      []updater.Provider{releaseProvider},
+			Window:         updater.WindowNone,
+		}); err != nil {
+			log.Fatal(err)
+		}
 	}
 
-	desktop.SetApplication(app)
+	desktop.SetApplication(app, releaseProvider, updaterEnabled)
 	app.OnShutdown(desktop.Close)
 
 	app.Window.NewWithOptions(application.WebviewWindowOptions{

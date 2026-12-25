@@ -62,7 +62,7 @@ tasks:
       - wails3 generate syso -arch amd64 -icon build/windows/icon.ico -manifest build/windows/wails.exe.manifest -out backend/wails_windows_amd64.syso
       - cmd: mkdir bin 2>NUL
         platforms: [windows]
-      - go build -tags production -trimpath -buildvcs=false -ldflags="-w -s -H windowsgui" -o bin/voice-to-text.exe ./backend
+      - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows.ps1 -Output bin/voice-to-text.exe
 
   test:
     desc: Run Go tests with CGO disabled
@@ -71,3 +71,8 @@ tasks:
     deps: [native-runtime]
     cmds:
       - go test ./...
+
+  release:
+    desc: Create and push the next semantic version release (major, minor, or patch)
+    cmds:
+      - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/release.ps1 -Bump "{{.CLI_ARGS}}"

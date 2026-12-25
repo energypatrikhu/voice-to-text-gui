@@ -983,14 +983,75 @@
           {#snippet description()}
             <span>
               { $config.feedback.language === "hu"
-                ? "Frissítések keresése a GitHub kiadások között."
-                : "Check GitHub Releases for an available update." }
+                ? "Automatikus frissítések keresése és telepítése a GitHub kiadásokból."
+                : "Automatically check for and install updates from GitHub Releases." }
             </span>
           {/snippet}
           {#snippet content()}
-            <Button onclick={() => invokeDesktop("CheckForUpdates")}>
-              { $config.feedback.language === "hu" ? "Frissítések keresése" : "Check for updates" }
-            </Button>
+            <div>
+              <SubSection>
+                {#snippet title()}
+                  <span>{ $config.feedback.language === "hu" ? "Keresés indításkor" : "Check on startup" }</span>
+                {/snippet}
+                {#snippet description()}
+                  <span>{ $config.feedback.language === "hu" ? "Frissítések keresése az alkalmazás indításakor." : "Check for updates while the application is starting." }</span>
+                {/snippet}
+                {#snippet content()}
+                  <Select bind:value={$config.update.checkOnStartup}>
+                    <Option value={true}>{$translations.states.enable}</Option>
+                    <Option value={false}>{$translations.states.disable}</Option>
+                  </Select>
+                {/snippet}
+              </SubSection>
+              <SubSection>
+                {#snippet title()}
+                  <span>{ $config.feedback.language === "hu" ? "Automatikus keresés" : "Automatic checks" }</span>
+                {/snippet}
+                {#snippet description()}
+                  <span>{ $config.feedback.language === "hu" ? "Rendszeres háttérben történő frissítéskeresés és telepítés." : "Periodically check for and install updates in the background." }</span>
+                {/snippet}
+                {#snippet content()}
+                  <Select bind:value={$config.update.autoCheck}>
+                    <Option value={true}>{$translations.states.enable}</Option>
+                    <Option value={false}>{$translations.states.disable}</Option>
+                  </Select>
+                {/snippet}
+              </SubSection>
+              {#if $config.update.autoCheck}
+                <SubSection>
+                  {#snippet title()}
+                    <span>{ $config.feedback.language === "hu" ? "Keresési időköz" : "Check interval" }</span>
+                  {/snippet}
+                  {#snippet description()}
+                    <span>{ $config.feedback.language === "hu" ? "Percekben megadva (legalább 1, legfeljebb 10080)." : "In minutes (minimum 1, maximum 10080)." }</span>
+                  {/snippet}
+                  {#snippet content()}
+                    <Input type="number" bind:value={$config.update.checkInterval} />
+                  {/snippet}
+                </SubSection>
+              {/if}
+              <SubSection>
+                {#snippet title()}
+                  <span>{ $config.feedback.language === "hu" ? "Előzetes kiadások" : "Prerelease versions" }</span>
+                {/snippet}
+                {#snippet description()}
+                  <span>{ $config.feedback.language === "hu" ? "A stabil kiadások mellett a GitHub előzetes kiadásait is figyelembe veszi." : "Include GitHub prereleases as well as stable releases." }</span>
+                {/snippet}
+                {#snippet content()}
+                  <Select bind:value={$config.update.allowPrerelease}>
+                    <Option value={true}>{$translations.states.enable}</Option>
+                    <Option value={false}>{$translations.states.disable}</Option>
+                  </Select>
+                {/snippet}
+              </SubSection>
+              <SubSection>
+                {#snippet content()}
+                  <Button onclick={() => invokeDesktop("CheckForUpdates")}>
+                    { $config.feedback.language === "hu" ? "Frissítések keresése most" : "Check for updates now" }
+                  </Button>
+                {/snippet}
+              </SubSection>
+            </div>
           {/snippet}
         </Section>
       </div>

@@ -23,7 +23,13 @@
   let ready = $state(false);
   let initializing = $state(true);
   let initializationError = $state("");
-  let updateCheckStarted = false;
+  let updateProgress = $state({
+    stage: "",
+    version: "",
+    written: 0,
+    total: 0,
+    error: "",
+  });
 
   onMount(() => {
     window.audioPlayback = new Audio();
@@ -57,6 +63,37 @@
       event.preventDefault();
       event.stopImmediatePropagation();
     }, true);
+
+    Events.On("wails:updater:check-started", () => {
+      updateProgress = { stage: "checking", version: "", written: 0, total: 0, error: "" };
+    });
+    Events.On("wails:updater:update-available", (event) => {
+      const release = event.data as { version?: string };
+      updateProgress = { stage: "available", version: release.version ?? "", written: 0, total: 0, error: "" };
+    });
+    Events.On("wails:updater:download-started", () => {
+      updateProgress = { ...updateProgress, stage: "downloading" };
+    });
+    Events.On("wails:updater:download-progress", (event) => {
+      const progress = event.data as { written?: number; total?: number };
+      updateProgress = { ...updateProgress, stage: "downloading", written: progress.written ?? 0, total: progress.total ?? 0 };
+    });
+    Events.On("wails:updater:verifying", () => {
+      updateProgress = { ...updateProgress, stage: "verifying" };
+    });
+    Events.On("wails:updater:installing", () => {
+      updateProgress = { ...updateProgress, stage: "installing" };
+    });
+    Events.On("wails:updater:update-ready", () => {
+      updateProgress = { ...updateProgress, stage: "ready" };
+    });
+    Events.On("wails:updater:no-update", () => {
+      updateProgress = { ...updateProgress, stage: "up-to-date" };
+    });
+    Events.On("wails:updater:error", (event) => {
+      const info = event.data as { message?: string };
+      updateProgress = { ...updateProgress, stage: "error", error: info.message ?? "Update failed" };
+    });
 
     Events.On("app:log", (event) => {
       const entry = event.data as Record<string, unknown>;
@@ -122,10 +159,6 @@
         ready: true,
       };
       ready = true;
-      if (!updateCheckStarted && data.config.update?.checkOnStartup) {
-        updateCheckStarted = true;
-        invokeDesktop("CheckForUpdates");
-      }
     } catch (error) {
       initializationError = error instanceof Error ? error.message : String(error);
       updateConsoleStore({
@@ -168,9 +201,42 @@
         <h1>{initializing ? "Preparing the speech engine" : "Initialization failed"}</h1>
         <p>
           {initializing
-            ? "Loading and warming up the offline speech recognition and speech output components. The app will open when everything is ready."
+            ? updateProgress.stage === "checking"
+              ? "Checking GitHub for updates…"
+              : updateProgress.stage === "downloading"
+                ? "Downloading the latest update…"
+                : updateProgress.stage === "verifying"
+                  ? "Verifying the downloaded update…"
+                  : updateProgress.stage === "installing"
+                    ? "Preparing the update…"
+                    : "Loading and warming up the offline speech recognition and speech output components."
             : "The app is not ready. Review the startup log and retry initialization."}
         </p>
+        {#if updateProgress.stage !== ""}
+          <div class="startup-update-progress">
+            <div class="startup-update-heading">
+              <strong>
+                {updateProgress.stage === "checking" ? "Checking for updates"
+                  : updateProgress.stage === "available" ? ("Update " + updateProgress.version + " found")
+                  : updateProgress.stage === "downloading" ? "Downloading update"
+                  : updateProgress.stage === "verifying" ? "Verifying update"
+                  : updateProgress.stage === "installing" ? "Preparing update"
+                  : updateProgress.stage === "ready" ? "Update ready"
+                  : updateProgress.stage === "up-to-date" ? "Application is up to date"
+                  : updateProgress.stage === "error" ? "Update check failed"
+                  : "Update"}
+              </strong>
+              {#if updateProgress.stage === "downloading" && updateProgress.total > 0}
+                <span>{Math.min(100, Math.round((updateProgress.written / updateProgress.total) * 100))}%</span>
+              {/if}
+            </div>
+            {#if updateProgress.stage === "downloading"}
+              <progress max={updateProgress.total || 1} value={updateProgress.written}></progress>
+            {:else if updateProgress.stage === "error"}
+              <p>{updateProgress.error}</p>
+            {/if}
+          </div>
+        {/if}
         {#if !initializing}
           <button class="startup-retry" type="button" onclick={() => void initialize()}>
             Retry initialization
