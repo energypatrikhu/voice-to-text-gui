@@ -480,7 +480,28 @@ func (p *windowsPlatform) RefreshSpeechModels() {
 		if err := p.prepareSpeechAssets(false); err != nil {
 			p.service.log("Speech model refresh failed: "+err.Error(), "Error", false)
 		}
+		p.service.emitSpeechEngineStatus()
 	}()
+}
+
+func (p *windowsPlatform) SpeechEngineStatus() SpeechEngineStatus {
+	status := SpeechEngineStatus{
+		RecognitionEngine: "whisper.cpp",
+		SynthesisEngine:   "Piper (Sherpa-ONNX)",
+	}
+	p.asrMu.Lock()
+	status.RecognitionReady = p.asrEngine != nil
+	p.asrMu.Unlock()
+
+	p.ttsMu.Lock()
+	status.SynthesisReady = p.ttsEngine != nil
+	p.ttsMu.Unlock()
+
+	config := p.service.configSnapshot()
+	feedback := nestedMap(config, "feedback")
+	status.SynthesisEnabled = boolValue(nestedMap(feedback, "speech")["enabled"])
+	status.SynthesisVoice = stringValue(feedback["language"])
+	return status
 }
 
 func (p *windowsPlatform) ensureTTSEngine(language string) error {
