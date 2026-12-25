@@ -244,6 +244,7 @@ func (p *windowsPlatform) releaseASREngine() {
 }
 
 func (p *windowsPlatform) prepareSpeechAssets(announceStartup bool) error {
+	defer p.service.emitSpeechEngineStatus()
 	p.speechRefreshMu.Lock()
 	defer p.speechRefreshMu.Unlock()
 	if p.speechClosed.Load() {
