@@ -60,8 +60,6 @@ tasks:
     deps: [frontend, icons, native-runtime]
     cmds:
       - wails3 generate syso -arch amd64 -icon build/windows/icon.ico -manifest build/windows/wails.exe.manifest -out backend/wails_windows_amd64.syso
-      - cmd: mkdir bin 2>NUL
-        platforms: [windows]
       - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows.ps1 -Output bin/voice-to-text.exe
 
   test:
