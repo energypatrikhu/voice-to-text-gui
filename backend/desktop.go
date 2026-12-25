@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 	"unicode"
+	"unicode"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -1428,12 +1429,24 @@ func splitText(text string, maxRunes int) []string {
 	runes := []rune(text)
 	var result []string
 	for len(runes) > maxRunes {
-		cut := maxRunes
-		for cut > 1 && runes[cut] != ' ' {
-			cut--
+		cut := 0
+		for i := maxRunes; i > 0; i-- {
+			if unicode.IsSpace(runes[i]) {
+				cut = i
+				break
+			}
 		}
-		if cut == 1 {
-			cut = maxRunes
+		if cut == 0 {
+			for i := maxRunes; i < len(runes); i++ {
+				if unicode.IsSpace(runes[i]) {
+					cut = i
+					break
+				}
+			}
+		}
+		if cut == 0 {
+			// An unbroken word cannot be kept under the limit without splitting it.
+			return append(result, string(runes))
 		}
 
 		result = append(result, string(runes[:cut]))

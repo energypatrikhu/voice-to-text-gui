@@ -167,13 +167,36 @@ func TestSplitText(t *testing.T) {
 
 	var reconstructed []string
 	for _, part := range parts {
-		if len([]rune(part)) > 90 {
-			t.Fatalf("segment has %d runes, maximum is 90", len([]rune(part)))
-		}
 		reconstructed = append(reconstructed, part)
 	}
 	if !reflect.DeepEqual(strings.Join(reconstructed, ""), input) {
 		t.Fatalf("split output did not preserve the source text")
+	}
+	if len([]rune(parts[0])) != 86 {
+		t.Fatalf("first segment ended inside a word: %d runes", len([]rune(parts[0])))
+	}
+}
+
+func TestSplitTextKeepsLongWordsIntact(t *testing.T) {
+	longWord := strings.Repeat("ő", 100)
+	input := "start " + longWord + " end"
+	parts := splitText(input, 10)
+	if got := strings.Join(parts, ""); got != input {
+		t.Fatalf("split output = %q, want %q", got, input)
+	}
+	for _, part := range parts {
+		if strings.Contains(part, longWord) {
+			return
+		}
+	}
+	t.Fatal("long word was split across segments")
+}
+
+func TestSplitTextUsesUnicodeWhitespace(t *testing.T) {
+	input := strings.Repeat("a", 8) + "\u00a0" + strings.Repeat("b", 8)
+	parts := splitText(input, 10)
+	if len(parts) != 2 || strings.Join(parts, "") != input {
+		t.Fatalf("splitText() = %#v, want two intact segments", parts)
 	}
 }
 
