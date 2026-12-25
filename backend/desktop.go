@@ -237,7 +237,6 @@ func (s *DesktopService) loadState() {
 	delete(others, "useInterception")
 	deleteRemovedOutputOptions(s.config)
 	s.config["others"] = others
-	// Recognition uses a fixed Hungarian model; discard the obsolete setting.
 	speechRecognition := nestedMap(s.config, "speechRecognition")
 	delete(speechRecognition, "language")
 	s.config["speechRecognition"] = speechRecognition
