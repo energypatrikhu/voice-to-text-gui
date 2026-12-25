@@ -220,7 +220,16 @@ func (p *windowsPlatform) transcribeWithWhisper(samples []float32, language stri
 	if engine == nil {
 		return "", fmt.Errorf("Whisper.cpp recognizer is not initialized")
 	}
-	return engine.Transcribe(samples, language)
+	config := p.service.configSnapshot()
+	phrases := make([]string, 0)
+	if configured, ok := nestedMap(config, "speechRecognition")["customWordsAndPhrases"].([]any); ok {
+		for _, value := range configured {
+			if phrase, ok := value.(string); ok {
+				phrases = append(phrases, phrase)
+			}
+		}
+	}
+	return engine.Transcribe(samples, language, phrases)
 }
 
 func (p *windowsPlatform) releaseASREngine() {

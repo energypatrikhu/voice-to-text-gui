@@ -20,6 +20,7 @@ import (
 	"sync"
 	"syscall"
 	"time"
+	"unicode"
 )
 
 const whisperASRSampleRate = 16000
@@ -296,11 +297,44 @@ func (e *whisperASREngine) WarmUp() error {
 				0.018*math.Sin(2*math.Pi*271*timeSeconds),
 		)
 	}
-	_, err := e.Transcribe(samples, "hu")
+	_, err := e.Transcribe(samples, "hu", nil)
 	return err
 }
 
-func (e *whisperASREngine) Transcribe(samples []float32, language string) (string, error) {
+func whisperInitialPrompt(phrases []string) string {
+	seen := make(map[string]struct{}, len(phrases))
+	cleaned := make([]string, 0, len(phrases))
+	for _, phrase := range phrases {
+		phrase = strings.TrimSpace(strings.Map(func(r rune) rune {
+			if unicode.IsControl(r) {
+				return ' '
+			}
+			return r
+		}, phrase))
+		if phrase == "" {
+			continue
+		}
+		key := strings.ToLower(phrase)
+		if _, exists := seen[key]; exists {
+			continue
+		}
+		seen[key] = struct{}{}
+		cleaned = append(cleaned, phrase)
+	}
+	if len(cleaned) == 0 {
+		return ""
+	}
+
+	prompt := "A következő szavak és kifejezések írásmódja: " + strings.Join(cleaned, "; ") + "."
+	// Keep the initial prompt comfortably within Whisper's text-context budget.
+	runes := []rune(prompt)
+	if len(runes) > 800 {
+		prompt = string(runes[:800])
+	}
+	return prompt
+}
+
+func (e *whisperASREngine) Transcribe(samples []float32, language string, customWordsAndPhrases []string) (string, error) {
 	if len(samples) == 0 {
 		return "", fmt.Errorf("no audio samples were provided")
 	}
@@ -337,6 +371,12 @@ func (e *whisperASREngine) Transcribe(samples []float32, language string) (strin
 		{"temperature_inc", "0.0"},
 		{"no_speech_thold", "0.6"},
 		{"no_timestamps", "true"},
+	}
+	if prompt := whisperInitialPrompt(customWordsAndPhrases); prompt != "" {
+		fields = append(fields,
+			[2]string{"prompt", prompt},
+			[2]string{"carry_initial_prompt", "true"},
+		)
 	}
 	for _, field := range fields {
 		if err := form.WriteField(field[0], field[1]); err != nil {
