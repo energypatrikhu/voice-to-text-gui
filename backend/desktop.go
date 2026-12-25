@@ -20,6 +20,7 @@ import (
 	"unicode"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/updater"
 )
 
 //go:embed resources/translations/*.json
@@ -92,6 +93,7 @@ type DesktopService struct {
 	updateSchedulerOnce sync.Once
 	updateSchedulerStopOnce sync.Once
 	pendingUpdateVersion string
+	pendingUpdate        *updater.Release
 	mu                      sync.RWMutex
 	initializeMu            sync.Mutex
 
@@ -169,6 +171,7 @@ func (s *DesktopService) checkForUpdate(ctx context.Context) error {
 	if app == nil || !updaterEnabled { return errors.New("updater is not available") }
 	s.mu.Lock()
 	s.pendingUpdateVersion = ""
+	s.pendingUpdate = nil
 	s.mu.Unlock()
 	s.emitUpdateStatus("checking", "", "")
 	release, err := app.Updater.Check(ctx)
@@ -183,6 +186,7 @@ func (s *DesktopService) checkForUpdate(ctx context.Context) error {
 	}
 	s.mu.Lock()
 	s.pendingUpdateVersion = release.Version
+	s.pendingUpdate = release
 	s.mu.Unlock()
 	s.emitUpdateStatus("available", release.Version, "")
 	s.log("Update "+release.Version+" is available.", "Info", false)
@@ -193,35 +197,55 @@ func (s *DesktopService) checkForUpdate(ctx context.Context) error {
 func (s *DesktopService) InstallUpdate() error {
 	s.mu.RLock()
 	version := s.pendingUpdateVersion
+	release := s.pendingUpdate
+	provider := s.updateProvider
 	app := s.app
 	updaterEnabled := s.updaterEnabled
 	s.mu.RUnlock()
-	if !updaterEnabled || app == nil { return errors.New("updater is not available") }
-	if version == "" { return errors.New("there is no available update to install") }
-	if !s.updateCheckMu.TryLock() { return errors.New("another update operation is already in progress") }
+	if !updaterEnabled || app == nil || provider == nil {
+		return errors.New("updater is not available")
+	}
+	if version == "" || release == nil {
+		return errors.New("there is no available update to install")
+	}
+	if !s.updateCheckMu.TryLock() {
+		return errors.New("another update operation is already in progress")
+	}
+
 	go func() {
 		defer s.updateCheckMu.Unlock()
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 		defer cancel()
+
 		s.emitUpdateStatus("downloading", version, "")
-		s.log("Downloading update "+version+".", "Info", false)
-		if err := app.Updater.DownloadAndInstall(ctx); err != nil {
+		s.log("Downloading update "+version+" to the Windows TEMP directory.", "Info", false)
+		progress := func(written, total int64) {
+			s.emitUpdateProgress(version, written, total)
+		}
+		if err := stageAndStartUpdateHelper(ctx, provider, release, progress); err != nil {
 			s.emitUpdateStatus("error", version, err.Error())
-			s.log("Update download failed: "+err.Error(), "Warning", false)
+			s.log("Update download or staging failed: "+err.Error(), "Warning", false)
 			return
 		}
+
 		s.emitUpdateStatus("ready", version, "")
 		s.log("Update "+version+" is ready; restarting the application.", "Info", false)
-		if err := app.Updater.Restart(ctx); err != nil {
-			s.emitUpdateStatus("error", version, err.Error())
-			s.log("Could not restart to apply the update: "+err.Error(), "Warning", false)
-		}
+		app.Quit()
 	}()
 	return nil
 }
 
 func (s *DesktopService) emitUpdateStatus(state, version, message string) {
-	s.emit("app:update-status", map[string]any{"state": state, "version": version, "error": message})
+	s.emit("app:update-status", map[string]any{
+		"state": state, "version": version, "error": message, "written": int64(0), "total": int64(0),
+	})
+}
+
+func (s *DesktopService) emitUpdateProgress(version string, written, total int64) {
+	s.emit("app:update-status", map[string]any{
+		"state": "downloading", "version": version, "error": "",
+		"written": written, "total": total,
+	})
 }
 
 func (s *DesktopService) startUpdateScheduler() {
