@@ -56,21 +56,19 @@
       </div>
     </section>
 
-    <div class="home-grid">
-      <section class="panel">
-        <div class="panel-heading">
-          <h2>{isHungarian ? "Aktivitás" : "Activity"}</h2>
-          <span class="panel-count">{String($eConsole.length)} {isHungarian ? "esemény" : "events"}</span>
-        </div>
-        <Console />
-      </section>
+    <section class="panel activity-panel">
+      <div class="panel-heading">
+        <h2>{isHungarian ? "Aktivitás" : "Activity"}</h2>
+        <span class="panel-count">{String($eConsole.length)} {isHungarian ? "esemény" : "events"}</span>
+      </div>
+      <Console />
+    </section>
 
-      <section class="panel">
-        <div class="panel-heading">
-          <h2>{isHungarian ? "Kézi szövegbevitel" : "Manual text input"}</h2>
-        </div>
-        <TextInput />
-      </section>
-    </div>
+    <section class="panel manual-input-panel">
+      <div class="panel-heading">
+        <h2>{isHungarian ? "Kézi szövegbevitel" : "Manual text input"}</h2>
+      </div>
+      <TextInput />
+    </section>
   </div>
 </Layout>
