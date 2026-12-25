@@ -94,7 +94,7 @@ jobs:
 
       - name: Generate Windows application icon
         shell: powershell
-        run: wails3 generate icons -input ./build/appicon.png -windowsfilename ./build/windows/icon.ico -macfilename ""
+        run: wails3 generate icons -input ./build/appicon.png -windowsfilename ./build/windows/icon.ico -macfilename=
 
       - name: Generate Windows application resources
         shell: powershell
