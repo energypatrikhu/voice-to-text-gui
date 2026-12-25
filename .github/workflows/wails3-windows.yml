@@ -67,13 +67,13 @@ jobs:
 
       - name: Prepare Interception runtime (Windows PowerShell 5.1)
         shell: powershell
-        run: ./scripts/with-cgo.ps1 -Command "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/prepare-interception-runtime.ps1" -Mode PrepareRuntime
+        run: ./scripts/with-cgo.ps1 -Command "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/prepare-interception-runtime.ps1" 
 
       - name: Verify native runtime caches under PowerShell 7
         shell: pwsh
         run: |
           ./scripts/prepare-native-runtime.ps1
-          ./scripts/with-cgo.ps1 -Command "pwsh -NoProfile -File ./scripts/prepare-interception-runtime.ps1" -Mode PrepareRuntime
+          ./scripts/with-cgo.ps1 -Command "pwsh -NoProfile -File ./scripts/prepare-interception-runtime.ps1" 
 
       - name: Verify exact release pin selectors (PowerShell 7)
         shell: pwsh
