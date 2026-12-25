@@ -4,7 +4,7 @@
   import { webPaths } from "$libs/webPaths";
   import translations from "$stores/translations";
 
-  const pathname = $derived(page.url.pathname);
+  let pathname = $derived(page.url.pathname);
 </script>
 
 {#each webPaths as navElement}
