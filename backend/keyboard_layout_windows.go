@@ -7,14 +7,12 @@ import (
 	"fmt"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/rpdg/winput"
 )
 
 const (
 	mapVirtualKeyVKToVSCEx = 4
-	vkCapsLock             = 0x14
 	keyboardShiftFlag      = 0x01
 	keyboardCtrlFlag       = 0x02
 	keyboardAltFlag        = 0x04
@@ -25,7 +23,6 @@ const (
 var (
 	procVkKeyScanExW    = user32.NewProc("VkKeyScanExW")
 	procMapVirtualKeyEx = user32.NewProc("MapVirtualKeyExW")
-	procGetKeyState     = user32.NewProc("GetKeyState")
 )
 
 // keyboardRuneMapping is the physical key and modifier chord that produces
@@ -37,7 +34,7 @@ type keyboardRuneMapping struct {
 
 // mapKeyboardRune converts the result of VkKeyScanExW and MapVirtualKeyExW
 // into the Set 1 scan-code representation used by winput.
-func mapKeyboardRune(r rune, vkAndModifiers, scanCode uint16, capsLock bool) (keyboardRuneMapping, error) {
+func mapKeyboardRune(r rune, vkAndModifiers, scanCode uint16) (keyboardRuneMapping, error) {
 	if r > 0xFFFF {
 		return keyboardRuneMapping{}, fmt.Errorf("character %q (U+%X) is outside the Windows keyboard-layout mapping range", r, r)
 	}
@@ -59,11 +56,6 @@ func mapKeyboardRune(r rune, vkAndModifiers, scanCode uint16, capsLock bool) (ke
 	alt := modifierFlags&keyboardAltFlag != 0
 	shift := modifierFlags&keyboardShiftFlag != 0
 
-	// VkKeyScanEx reports the character's normal Shift state. Caps Lock
-	// reverses that state for letters, just as it does for physical typing.
-	if unicode.IsLetter(r) && capsLock {
-		shift = !shift
-	}
 
 	mapping := keyboardRuneMapping{key: key}
 	switch {
@@ -100,7 +92,7 @@ func foregroundKeyboardLayout() (uintptr, error) {
 	return layout, nil
 }
 
-func keyboardRuneForLayout(r rune, layout uintptr, capsLock bool) (keyboardRuneMapping, error) {
+func keyboardRuneForLayout(r rune, layout uintptr) (keyboardRuneMapping, error) {
 	switch r {
 	case '\n', '\r':
 		return keyboardRuneMapping{key: winput.KeyEnter}, nil
@@ -121,13 +113,9 @@ func keyboardRuneForLayout(r rune, layout uintptr, capsLock bool) (keyboardRuneM
 	}
 	vk := uint16(byte(vkAndModifiers))
 	scan, _, _ := procMapVirtualKeyEx.Call(uintptr(vk), mapVirtualKeyVKToVSCEx, layout)
-	return mapKeyboardRune(r, vkAndModifiers, uint16(scan), capsLock)
+	return mapKeyboardRune(r, vkAndModifiers, uint16(scan))
 }
 
-func foregroundCapsLockEnabled() bool {
-	state, _, _ := procGetKeyState.Call(vkCapsLock)
-	return uint16(state)&1 != 0
-}
 
 // pressMappedRune sends the modifier chord and character as physical HID
 // key-down/key-up events. All successfully pressed keys are released even if
@@ -179,12 +167,11 @@ func typeInterceptionText(target *winput.WindowInput, text string, characterGap 
 	if err != nil {
 		return err
 	}
-	capsLock := foregroundCapsLockEnabled()
 
 	runes := []rune(text)
 	mappings := make([]keyboardRuneMapping, len(runes))
 	for i, r := range runes {
-		mappings[i], err = keyboardRuneForLayout(r, layout, capsLock)
+		mappings[i], err = keyboardRuneForLayout(r, layout)
 		if err != nil {
 			return err
 		}

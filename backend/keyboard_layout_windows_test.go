@@ -20,7 +20,7 @@ func hasKeyboardModifier(modifiers []winput.Key, want winput.Key) bool {
 }
 
 func TestMapKeyboardRuneUsesScanCodeAndShift(t *testing.T) {
-	got, err := mapKeyboardRune('ű', 0x015B, 0x001A, false)
+	got, err := mapKeyboardRune('ű', 0x015B, 0x001A)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,7 +33,7 @@ func TestMapKeyboardRuneUsesScanCodeAndShift(t *testing.T) {
 }
 
 func TestMapKeyboardRuneMapsAltGrToRightAlt(t *testing.T) {
-	got, err := mapKeyboardRune('@', 0x0656, 0x002F, false)
+	got, err := mapKeyboardRune('@', 0x0656, 0x002F)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,21 +46,21 @@ func TestMapKeyboardRuneMapsAltGrToRightAlt(t *testing.T) {
 	}
 }
 
-func TestMapKeyboardRuneAccountsForCapsLock(t *testing.T) {
-	lowerWithCaps, err := mapKeyboardRune('a', 0x0041, 0x001E, true)
+func TestMapKeyboardRunePreservesWindowsShiftMapping(t *testing.T) {
+	lower, err := mapKeyboardRune('a', 0x0041, 0x001E)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !hasKeyboardModifier(lowerWithCaps.modifiers, winput.KeyLeftShift) {
-		t.Fatalf("lowercase with Caps Lock should require Shift, got %#v", lowerWithCaps.modifiers)
+	if hasKeyboardModifier(lower.modifiers, winput.KeyLeftShift) {
+		t.Fatalf("lowercase mapping should not require Shift, got %#v", lower.modifiers)
 	}
 
-	upperWithCaps, err := mapKeyboardRune('A', 0x0141, 0x001E, true)
+	upper, err := mapKeyboardRune('A', 0x0141, 0x001E)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if hasKeyboardModifier(upperWithCaps.modifiers, winput.KeyLeftShift) {
-		t.Fatalf("uppercase with Caps Lock should not require Shift, got %#v", upperWithCaps.modifiers)
+	if !hasKeyboardModifier(upper.modifiers, winput.KeyLeftShift) {
+		t.Fatalf("uppercase mapping should require Shift, got %#v", upper.modifiers)
 	}
 }
 
@@ -79,7 +79,7 @@ func TestMapKeyboardRuneRejectsUnsupportedMappings(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			_, err := mapKeyboardRune(test.r, test.packed, test.scan, false)
+			_, err := mapKeyboardRune(test.r, test.packed, test.scan)
 			if (err != nil) != test.wantError {
 				t.Fatalf("error = %v; wantError %t", err, test.wantError)
 			}
@@ -101,11 +101,11 @@ func TestHungarianQWERTZLayout(t *testing.T) {
 	}
 	defer unload.Call(hkl)
 
-	z, err := keyboardRuneForLayout('z', hkl, false)
+	z, err := keyboardRuneForLayout('z', hkl)
 	if err != nil {
 		t.Fatalf("map Hungarian z: %v", err)
 	}
-	y, err := keyboardRuneForLayout('y', hkl, false)
+	y, err := keyboardRuneForLayout('y', hkl)
 	if err != nil {
 		t.Fatalf("map Hungarian y: %v", err)
 	}
@@ -115,16 +115,16 @@ func TestHungarianQWERTZLayout(t *testing.T) {
 	}
 
 	for _, r := range []rune("áéíóöőúüűÁÉÍÓÖŐÚÜŰ") {
-		if _, err := keyboardRuneForLayout(r, hkl, false); err != nil {
+		if _, err := keyboardRuneForLayout(r, hkl); err != nil {
 			t.Errorf("Hungarian character %q was not mapped: %v", r, err)
 		}
 	}
 
-	lower, err := keyboardRuneForLayout('á', hkl, false)
+	lower, err := keyboardRuneForLayout('á', hkl)
 	if err != nil {
 		t.Fatal(err)
 	}
-	upper, err := keyboardRuneForLayout('Á', hkl, false)
+	upper, err := keyboardRuneForLayout('Á', hkl)
 	if err != nil {
 		t.Fatal(err)
 	}
