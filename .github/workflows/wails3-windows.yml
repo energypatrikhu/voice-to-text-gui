@@ -61,17 +61,25 @@ jobs:
         with:
           bun-version: latest
 
-      - name: Prepare embedded native runtimes (Windows PowerShell 5.1)
+      - name: Prepare Whisper runtime (Windows PowerShell 5.1)
         shell: powershell
         run: ./scripts/prepare-native-runtime.ps1
 
-      - name: Verify native runtime cache under PowerShell 7
+      - name: Prepare Interception runtime (Windows PowerShell 5.1)
+        shell: powershell
+        run: ./scripts/update-interception.ps1 -Mode PrepareRuntime
+
+      - name: Verify native runtime caches under PowerShell 7
         shell: pwsh
-        run: ./scripts/prepare-native-runtime.ps1
+        run: |
+          ./scripts/prepare-native-runtime.ps1
+          ./scripts/update-interception.ps1 -Mode PrepareRuntime
 
       - name: Verify exact release pin selectors (PowerShell 7)
         shell: pwsh
-        run: ./scripts/prepare-native-runtime.ps1 -WhisperVersion v1.9.6 -InterceptionVersion v1.0.1
+        run: |
+          ./scripts/prepare-native-runtime.ps1 -WhisperVersion v1.9.6
+          ./scripts/update-interception.ps1 -Mode PrepareRuntime -Version v1.0.1
 
       - name: Download Go dependencies
         run: go mod download
