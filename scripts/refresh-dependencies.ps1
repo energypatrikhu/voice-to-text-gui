@@ -133,7 +133,7 @@ try {
         # Move all SvelteKit configuration into the SvelteKit Vite plugin.
         $viteConfig = @'
 import adapter from "@sveltejs/adapter-static";
-import { sveltePreprocess } from "svelte-preprocess";
+import { vitePreprocess } from "@sveltejs/vite-plugin-svelte";
 import { sveltekit } from "@sveltejs/kit/vite";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "vite";
@@ -150,7 +150,7 @@ export default defineConfig({
         assets: "../backend/frontend/dist",
         fallback: "index.html",
       }),
-      preprocess: sveltePreprocess(),
+      preprocess: vitePreprocess({ script: true }),
     }),
   ],
   server: {
