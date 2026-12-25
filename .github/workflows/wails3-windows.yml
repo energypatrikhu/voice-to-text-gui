@@ -164,11 +164,27 @@ jobs:
           $digest = (Get-FileHash -LiteralPath $asset -Algorithm SHA256).Hash.ToLowerInvariant()
           Set-Content -LiteralPath "bin/SHA256SUMS" -Value "$digest  voice-to-text-windows-amd64.exe" -Encoding ascii
 
+      - name: Extract release description from annotated tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: powershell
+        run: |
+          $notes = @(git for-each-ref --format="%(contents)" "refs/tags/$env:GITHUB_REF_NAME") -join "`n"
+          if ([string]::IsNullOrWhiteSpace($notes)) {
+            throw "The annotated release tag does not contain a release description."
+          }
+          $notesPath = Join-Path $env:GITHUB_WORKSPACE "bin/release-notes.md"
+          [System.IO.File]::WriteAllText(
+            $notesPath,
+            $notes.Trim() + "`n",
+            [System.Text.UTF8Encoding]::new($false)
+          )
+
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
+          body_path: bin/release-notes.md
           fail_on_unmatched_files: true
           files: |
             bin/voice-to-text-windows-amd64.exe
