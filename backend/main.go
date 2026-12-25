@@ -15,6 +15,11 @@ var assets embed.FS
 var appVersion = "dev"
 
 func main() {
+	if runUpdateHelperMode() {
+		return
+	}
+	cleanupPreviousUpdateArtifacts()
+
 	desktop := NewDesktopService()
 
 	staticAssets := application.AssetFileServerFS(assets)
