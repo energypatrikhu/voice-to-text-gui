@@ -2,7 +2,10 @@
 <script lang="ts">
   import { page } from "$app/state";
   import app from "#stores/app.js";
+  import config from "#stores/config.js";
   import translations from "#stores/translations.js";
+  import { updateStatus } from "#stores/update.js";
+  import { invokeDesktop } from "#libs/backend.js";
   import { webPaths } from "#libs/webPaths.js";
 
   let {
@@ -46,6 +49,29 @@
           </a>
         {/each}
       </nav>
+
+      {#if $updateStatus.state === "available" || ($updateStatus.state === "error" && $updateStatus.version)}
+        <button
+          class="nav-update-button"
+          type="button"
+          onclick={() => invokeDesktop("InstallUpdate")}
+          title={ $config.feedback.language === "hu" ? "Frissítés telepítése" : "Install update" }
+        >
+          <span class="nav-update-indicator"></span>
+          {$config.feedback.language === "hu"
+            ? ($updateStatus.state === "error" ? "Újrapróbálás" : "Frissítés")
+            : ($updateStatus.state === "error" ? "Retry update" : "Update")}
+          {#if $updateStatus.version}
+            <span class="nav-update-version">v{$updateStatus.version}</span>
+          {/if}
+        </button>
+      {:else if $updateStatus.state === "downloading" || $updateStatus.state === "ready"}
+        <span class="nav-update-progress">
+          {$config.feedback.language === "hu"
+            ? ($updateStatus.state === "ready" ? "Újraindítás…" : "Frissítés…")
+            : ($updateStatus.state === "ready" ? "Restarting…" : "Updating…")}
+        </span>
+      {/if}
 
       <div class="header-runtime" aria-label={$app.ready ? "Application ready" : "Application starting"}>
         <span class={["runtime-indicator", { starting: !$app.ready }]}></span>
