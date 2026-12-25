@@ -130,6 +130,10 @@
       $app.keyboardBackendStatus = event.data as KeyboardBackendStatus;
     });
 
+    Events.On("speech-engines:updated", (event) => {
+      window.dispatchEvent(new CustomEvent("speech-engines:updated", { detail: event.data }));
+    });
+
     Events.On("audio:selected", (event) => {
       const selected = event.data as ConfigOptions["feedback"]["sounds"]["file"];
       if (selected) {
