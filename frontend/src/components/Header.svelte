@@ -48,7 +48,7 @@
       </nav>
 
       <div class="header-runtime" aria-label={$app.ready ? "Application ready" : "Application starting"}>
-        <span class="runtime-indicator" class={{ starting: !$app.ready }}></span>
+        <span class={["runtime-indicator", { starting: !$app.ready }]}></span>
         <span>{$app.ready ? "Ready" : "Starting"}</span>
         {#if $app.appVersion}
           <span class="runtime-version">v{$app.appVersion}</span>
