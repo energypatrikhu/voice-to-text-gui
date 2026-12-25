@@ -7,6 +7,37 @@
   import config from "#stores/config.js";
   import translations from "#stores/translations.js";
   import { eConsole } from "#stores/console.js";
+  import { onMount } from "svelte";
+  import { Events } from "@wailsio/runtime";
+  import { callDesktop } from "#libs/backend.js";
+
+  type SpeechEngineStatus = {
+    recognitionEngine: string;
+    recognitionReady: boolean;
+    synthesisEngine: string;
+    synthesisEnabled: boolean;
+    synthesisReady: boolean;
+    synthesisVoice: string;
+  };
+
+  let speechStatus = $state<SpeechEngineStatus>({
+    recognitionEngine: "whisper.cpp",
+    recognitionReady: false,
+    synthesisEngine: "Piper (Sherpa-ONNX)",
+    synthesisEnabled: false,
+    synthesisReady: false,
+    synthesisVoice: "",
+  });
+
+  onMount(() => {
+    const off = Events.On("speech-engines:updated", (event) => {
+      speechStatus = event.data as SpeechEngineStatus;
+    });
+    void callDesktop<SpeechEngineStatus>("GetSpeechEngineStatus")
+      .then((status) => (speechStatus = status))
+      .catch((error) => console.error("Could not read speech engine status:", error));
+    return () => off();
+  });
 
   let isHungarian = $derived($config.feedback.language === "hu");
   let backendLabel = $derived(
@@ -44,6 +75,24 @@
       </div>
 
       <div class="dictation-details">
+        <div class="dictation-detail">
+          <span>{isHungarian ? "Beszédfelismerő motor" : "Speech recognition engine"}</span>
+          <strong>
+            {speechStatus.recognitionEngine} · {speechStatus.recognitionReady
+              ? (isHungarian ? "Működik" : "Ready")
+              : (isHungarian ? "Nem működik" : "Not ready")}
+          </strong>
+        </div>
+        <div class="dictation-detail">
+          <span>{isHungarian ? "Beszédszintézis" : "Speech synthesis"}</span>
+          <strong>
+            {speechStatus.synthesisEngine} · {speechStatus.synthesisEnabled
+              ? (speechStatus.synthesisReady
+                ? (isHungarian ? "Kész" : "Ready")
+                : (isHungarian ? "Nem áll készen" : "Not ready"))
+              : (isHungarian ? "Letiltva" : "Disabled")}
+          </strong>
+        </div>
         <div class="dictation-detail">
           <span>{isHungarian ? "Billentyűzetes bevitel" : "Keyboard output"}</span>
           <strong>{backendLabel}</strong>
