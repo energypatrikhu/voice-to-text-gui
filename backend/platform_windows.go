@@ -480,7 +480,6 @@ func (p *windowsPlatform) RefreshSpeechModels() {
 		if err := p.prepareSpeechAssets(false); err != nil {
 			p.service.log("Speech model refresh failed: "+err.Error(), "Error", false)
 		}
-		p.service.emitSpeechEngineStatus()
 	}()
 }
 
