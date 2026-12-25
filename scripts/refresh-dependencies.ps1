@@ -184,10 +184,24 @@ export default defineConfig({
                 $appCss = '@import "tailwindcss";' + [Environment]::NewLine + $appCss
             }
         }
+        # The upgrader leaves an @config reference when a JavaScript config
+        # contains plugins it cannot translate. We remove that reference and
+        # carry forward the project's custom animation tokens in CSS instead.
+        $appCss = [regex]::Replace(
+            $appCss,
+            '(?m)^[ \t]*@config[ \t]+["''][^"'']*tailwind\.config\.(?:cjs|js)["''];[ \t]*\r?\n',
+            ''
+        )
         if ($appCss -notmatch '--animate-rotate') {
             $theme = @'
 @theme {
+  --animate-resetScale: 1000ms resetScale calc(250ms + (var(--reval-delay) * 100ms)) forwards;
   --animate-rotate: 1000ms rotate forwards infinite linear;
+
+  @keyframes resetScale {
+    from { transform: scale(0); }
+    to { transform: scale(1); }
+  }
 
   @keyframes rotate {
     from { transform: rotate(0deg); }
