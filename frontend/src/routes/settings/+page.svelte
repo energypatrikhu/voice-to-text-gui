@@ -111,11 +111,11 @@
       <a href="#output">03 · {$translations.settings.output.this.name}</a>
       <a href="#feedback">04 · {$translations.settings.feedback.this.name}</a>
       <a href="#recognition">05 · {$translations.settings.speechRecognition.this.name}</a>
-      <a href="#windows">07 · {$translations.settings.windowAllowList.this.name}</a>
-      <a href="#commands">08 · {$translations.settings.commands.this.name}</a>
-      <a href="#macros">09 · {$translations.settings.macros.this.name}</a>
-      <a href="#others">10 · {$translations.settings.others.this.name}</a>
-      <a href="#updates">11 · { $config.feedback.language === "hu" ? "Frissítések" : "Updates" }</a>
+      <a href="#windows">06 · {$translations.settings.windowAllowList.this.name}</a>
+      <a href="#commands">07 · {$translations.settings.commands.this.name}</a>
+      <a href="#macros">08 · {$translations.settings.macros.this.name}</a>
+      <a href="#others">09 · {$translations.settings.others.this.name}</a>
+      <a href="#updates">10 · { $config.feedback.language === "hu" ? "Frissítések" : "Updates" }</a>
     </nav>
       <div class="settings-content">
     <Section id="logs">
