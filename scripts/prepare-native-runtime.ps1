@@ -359,7 +359,8 @@ Show-PinnedHuggingFaceModelUpdateStatus $whisperModelRepository $whisperModelRev
 
 Ensure-WhisperRuntime
 
-foreach ($requiredPath in @(    $whisperArchivePath,
+foreach ($requiredPath in @(
+    $whisperArchivePath,
     $whisperVersionPath
 )) {
     if (-not (Test-Path -LiteralPath $requiredPath -PathType Leaf)) {
