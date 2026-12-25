@@ -499,7 +499,13 @@ func (p *windowsPlatform) SpeechEngineStatus() SpeechEngineStatus {
 	config := p.service.configSnapshot()
 	feedback := nestedMap(config, "feedback")
 	status.SynthesisEnabled = boolValue(nestedMap(feedback, "speech")["enabled"])
-	status.SynthesisVoice = stringValue(feedback["language"])
+	language := strings.ToLower(stringValue(feedback["language"]))
+	switch {
+	case strings.HasPrefix(language, "en"):
+		status.SynthesisVoice = "en_US-libritts_r-medium"
+	default:
+		status.SynthesisVoice = "hu_HU-berta-medium"
+	}
 	return status
 }
 
