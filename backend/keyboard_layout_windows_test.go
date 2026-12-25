@@ -20,12 +20,12 @@ func hasKeyboardModifier(modifiers []winput.Key, want winput.Key) bool {
 }
 
 func TestMapKeyboardRuneUsesScanCodeAndShift(t *testing.T) {
-	got, err := mapKeyboardRune('ű', 0x015B, 0x001A)
+	got, err := mapKeyboardRune('Ű', 0x01DC, 0x002B)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.key != winput.KeyLBr {
-		t.Fatalf("key = %#04x; want %#04x", got.key, winput.KeyLBr)
+	if got.key != winput.KeyBackslash {
+		t.Fatalf("key = %#04x; want %#04x", got.key, winput.KeyBackslash)
 	}
 	if !hasKeyboardModifier(got.modifiers, winput.KeyLeftShift) {
 		t.Fatalf("modifiers = %#v; want Shift", got.modifiers)
@@ -118,6 +118,15 @@ func TestHungarianQWERTZLayout(t *testing.T) {
 		if _, err := keyboardRuneForLayout(r, hkl); err != nil {
 			t.Errorf("Hungarian character %q was not mapped: %v", r, err)
 		}
+	}
+
+	uppercaseU, err := keyboardRuneForLayout('Ű', hkl)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if uppercaseU.key != winput.KeyBackslash ||
+		!hasKeyboardModifier(uppercaseU.modifiers, winput.KeyLeftShift) {
+		t.Fatalf("Hungarian Ű should use Shift + backslash-position key: %#v", uppercaseU)
 	}
 
 	lower, err := keyboardRuneForLayout('á', hkl)
