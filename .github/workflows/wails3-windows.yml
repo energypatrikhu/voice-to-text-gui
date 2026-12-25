@@ -3,7 +3,7 @@ name: Wails 3 Windows
 on:
   push:
     branches:
-      - wails3-port
+      - main
     tags:
       - "v*"
   pull_request:
@@ -181,7 +181,7 @@ jobs:
 
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ github.ref_name }}
           body_path: bin/release-notes.md
