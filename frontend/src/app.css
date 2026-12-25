@@ -168,6 +168,48 @@ input:-webkit-autofill, textarea:-webkit-autofill, select:-webkit-autofill {
   border-bottom-color: var(--accent);
   color: #fff;
 }
+.nav-update-button {
+  display: inline-flex;
+  align-items: center;
+  align-self: center;
+  gap: 7px;
+  min-height: 31px;
+  margin-left: 12px;
+  padding: 0 11px;
+  border: 1px solid rgba(129, 140, 248, .55);
+  border-radius: 6px;
+  background: rgba(129, 140, 248, .16);
+  color: #dfe2ff;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.nav-update-button:hover {
+  border-color: var(--accent-hover);
+  background: rgba(129, 140, 248, .25);
+}
+.nav-update-indicator {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 3px rgba(129, 140, 248, .13);
+}
+.nav-update-version {
+  color: #fff;
+  font-size: 11px;
+  font-weight: 500;
+}
+.nav-update-progress {
+  align-self: center;
+  margin-left: 12px;
+  color: var(--warning);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
 .header-runtime {
   display: inline-flex;
   align-items: center;
@@ -541,6 +583,14 @@ button.rounded-lg { border-radius: 6px; }
   .settings-section-heading p { max-width: 600px; }
 }
 @media (max-width: 480px) {
+  .nav-update-button {
+    min-height: 29px;
+    margin-left: 5px;
+    padding: 0 8px;
+    font-size: 11px;
+  }
+  .nav-update-version { display: none; }
+  .nav-update-progress { margin-left: 5px; font-size: 11px; }
   .brand-icon { width: 26px; height: 26px; }
   .brand-copy strong { font-size: 14px; }
   .primary-nav a { padding: 0 7px; font-size: 13px; }
