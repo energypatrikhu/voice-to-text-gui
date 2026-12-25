@@ -1,7 +1,5 @@
 param(
-    [string] $WhisperVersion,
-    [string] $InterceptionVersion,
-    [string] $InterceptionSha256
+    [string] $WhisperVersion
 )
 
 $ErrorActionPreference = "Stop"
@@ -11,23 +9,15 @@ $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $cacheRoot = Join-Path $repoRoot "backend/cache/native/windows/amd64"
 
 $defaultWhisperVersion = "v1.9.6"
-$defaultInterceptionVersion = "v1.0.1"
 $sherpaOnnxVersion = "v1.13.8"
 $sherpaModelsRelease = "tts-models"
 $sherpaModelsCommit = "38ad05bdf8163e31275288d4e9945508d34cbf25"
 $whisperModelRepository = "sarpba/whisper-hu-large-v3-turbo-finetuned-GGML"
 $whisperModelRevision = "329967f"
 
-$interceptionArchivePath = Join-Path $cacheRoot "interception-runtime.zip"
-$interceptionVersionPath = Join-Path $cacheRoot "interception-version.txt"
-$interceptionInstallerPath = Join-Path $cacheRoot "install-interception.exe"
-
 $whisperArchivePath = Join-Path $cacheRoot "whisper-runtime.zip"
 $whisperVersionPath = Join-Path $cacheRoot "whisper-runtime-version.txt"
 
-$interceptionKnownArchiveHashes = @{
-    "v1.0.1" = "AD038963D6413055765128B0B931F6E765147C9916DBA79E65D872B261F9AF10"
-}
 $utf8NoBom = New-Object System.Text.UTF8Encoding -ArgumentList $false
 
 $whisperKnownArchiveHashes = @{
@@ -49,10 +39,6 @@ function Resolve-VersionSelector([string] $Value, [string] $EnvironmentValue, [s
 }
 
 $WhisperVersion = Resolve-VersionSelector $WhisperVersion $env:WHISPER_VERSION $defaultWhisperVersion
-$InterceptionVersion = Resolve-VersionSelector $InterceptionVersion $env:INTERCEPTION_VERSION $defaultInterceptionVersion
-if ([string]::IsNullOrWhiteSpace($InterceptionSha256)) {
-    $InterceptionSha256 = $env:INTERCEPTION_SHA256
-}
 
 function Get-Sha256([string] $Path) {
     $algorithm = [System.Security.Cryptography.SHA256]::Create()
@@ -306,89 +292,6 @@ function Download-VerifiedAsset($Asset, [string] $Destination, [string] $Expecte
     }
 }
 
-function Copy-ZipEntryToFile($Entry, [string] $Destination) {
-    $input = $null
-    $output = $null
-    try {
-        $input = $Entry.Open()
-        $output = [System.IO.File]::Open(
-            $Destination,
-            [System.IO.FileMode]::Create,
-            [System.IO.FileAccess]::Write,
-            [System.IO.FileShare]::None
-        )
-        $input.CopyTo($output)
-    }
-    finally {
-        if ($null -ne $output) {
-            $output.Dispose()
-        }
-        if ($null -ne $input) {
-            $input.Dispose()
-        }
-    }
-}
-
-function Ensure-InterceptionAssets {
-    $versionTag = $InterceptionVersion.Trim()
-    if (-not $versionTag.StartsWith("v", [System.StringComparison]::OrdinalIgnoreCase)) {
-        $versionTag = "v$versionTag"
-    }
-
-    if ($interceptionKnownArchiveHashes.ContainsKey($versionTag)) {
-        $release = New-PinnedGitHubReleaseAsset "oblitum" "Interception" $versionTag "Interception.zip"
-        Write-Host "[PINNED ASSET] Using the direct Interception $versionTag release URL; SHA-256 verification is enabled."
-    }
-    else {
-        $release = Get-GitHubRelease "oblitum" "Interception" $InterceptionVersion
-    }
-
-    $asset = Get-ReleaseAsset $release "Interception.zip"
-    $fallbackHash = $null
-    if ($interceptionKnownArchiveHashes.ContainsKey($release.tag_name)) {
-        $fallbackHash = $interceptionKnownArchiveHashes[$release.tag_name]
-    }
-    $expectedHash = Get-ReleaseAssetSha256 $release $asset $InterceptionSha256 $fallbackHash
-    $version = "oblitum/Interception@$($release.tag_name)"
-
-    Download-VerifiedAsset $asset $interceptionArchivePath $expectedHash
-
-    Add-Type -AssemblyName System.IO.Compression
-    Add-Type -AssemblyName System.IO.Compression.FileSystem
-    $archive = [System.IO.Compression.ZipFile]::OpenRead($interceptionArchivePath)
-    $temporaryInstaller = $interceptionInstallerPath + ".tmp"
-    try {
-        # The Interception C API is compiled into the executable from the
-        # vendored upstream source. Extract only its matching driver installer.
-        $installerEntryPattern = '(?i)(^|/)command line installer/install-interception\.exe$'
-        $installerEntries = @(
-            $archive.Entries | Where-Object {
-                $_.FullName.Replace("\\", "/") -match $installerEntryPattern
-            }
-        )
-        if ($installerEntries.Count -ne 1) {
-            $installerCandidates = @(
-                $archive.Entries | Where-Object {
-                    [System.IO.Path]::GetFileName($_.FullName) -ieq "install-interception.exe"
-                } | ForEach-Object { $_.FullName }
-            )
-            throw "Interception $($release.tag_name) must contain exactly one command line installer. Installer candidates: $($installerCandidates -join '; ')"
-        }
-        if ($installerEntries[0].Length -le 0 -or $installerEntries[0].Length -gt 32MB) {
-            throw "The Interception $($release.tag_name) command line installer has an invalid size: $($installerEntries[0].Length) bytes."
-        }
-
-        Copy-ZipEntryToFile $installerEntries[0] $temporaryInstaller
-        Move-Item -LiteralPath $temporaryInstaller -Destination $interceptionInstallerPath -Force
-        [System.IO.File]::WriteAllText($interceptionVersionPath, $version, $utf8NoBom)
-        Write-Host "Cached verified Interception $($release.tag_name) command-line driver installer."
-    }
-    finally {
-        $archive.Dispose()
-        Remove-Item -LiteralPath $temporaryInstaller -Force -ErrorAction SilentlyContinue
-    }
-}
-
 function Test-WhisperRuntimeArchive([string] $Path) {
     Add-Type -AssemblyName System.IO.Compression
     Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -447,22 +350,16 @@ function Ensure-WhisperRuntime {
 }
 
 New-Item -ItemType Directory -Force -Path $cacheRoot | Out-Null
-Remove-Item -LiteralPath (Join-Path $cacheRoot "interception.dll") -Force -ErrorAction SilentlyContinue
 
 # Check pinned versions during build/runtime preparation, never in the app.
 Show-PinnedReleaseUpdateStatus "li-ruijie" "whisper-cpp-win-vulkan" $WhisperVersion
-Show-PinnedReleaseUpdateStatus "oblitum" "Interception" $InterceptionVersion
 Write-Host "[COMPATIBILITY PIN] k2-fsa/sherpa-onnx remains at $sherpaOnnxVersion because the bundled Piper VITS voices still require the v1.13.8 espeak-ng data_dir API." -ForegroundColor DarkCyan
 Show-PinnedGitTagUpdateStatus "k2-fsa" "sherpa-onnx" $sherpaModelsRelease $sherpaModelsCommit
 Show-PinnedHuggingFaceModelUpdateStatus $whisperModelRepository $whisperModelRevision
 
-Ensure-InterceptionAssets
 Ensure-WhisperRuntime
 
-foreach ($requiredPath in @(
-    $interceptionInstallerPath,
-    $interceptionVersionPath,
-    $whisperArchivePath,
+foreach ($requiredPath in @(    $whisperArchivePath,
     $whisperVersionPath
 )) {
     if (-not (Test-Path -LiteralPath $requiredPath -PathType Leaf)) {
@@ -470,4 +367,4 @@ foreach ($requiredPath in @(
     }
 }
 
-Write-Host "Native runtime cache is ready (Interception $((Get-Content -LiteralPath $interceptionVersionPath -Raw).Trim()); Whisper $((Get-Content -LiteralPath $whisperVersionPath -Raw).Trim()))."
+Write-Host "Whisper runtime cache is ready ($((Get-Content -LiteralPath $whisperVersionPath -Raw).Trim()))."
