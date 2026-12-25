@@ -49,9 +49,9 @@ tasks:
       - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/prepare-native-runtime.ps1
 
   prepare-interception-runtime:
-    desc: Build the pinned Interception DLL required by winput and cache its driver installer
+    desc: Download and cache the pinned official Interception DLL and driver installer
     cmds:
-      - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/with-clang.ps1 -Command "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/prepare-interception-runtime.ps1"
+      - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/prepare-interception-runtime.ps1
 
   build:
     desc: Build the Windows amd64 Wails application with prebuilt Whisper and Sherpa-ONNX speech engines

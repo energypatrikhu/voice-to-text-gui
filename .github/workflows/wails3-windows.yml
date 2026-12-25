@@ -40,7 +40,7 @@ jobs:
       - name: Validate Windows PowerShell 5.1 syntax
         shell: powershell
         run: |
-          foreach ($script in @("./scripts/prepare-native-runtime.ps1", "./scripts/prepare-interception-runtime.ps1", "./scripts/with-clang.ps1")) {
+          foreach ($script in @("./scripts/prepare-native-runtime.ps1", "./scripts/prepare-interception-runtime.ps1")) {
             $tokens = $null
             $parseErrors = $null
             [System.Management.Automation.Language.Parser]::ParseFile(
@@ -71,24 +71,24 @@ jobs:
 
       - name: Prepare Interception runtime (Windows PowerShell 5.1)
         shell: powershell
-        run: ./scripts/with-clang.ps1 -Command "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/prepare-interception-runtime.ps1" 
+        run: ./scripts/prepare-interception-runtime.ps1
 
       - name: Verify native runtime caches under PowerShell 7
         shell: pwsh
         run: |
           ./scripts/prepare-native-runtime.ps1
-          ./scripts/with-clang.ps1 -Command "pwsh -NoProfile -File ./scripts/prepare-interception-runtime.ps1" 
+          ./scripts/prepare-interception-runtime.ps1
 
       - name: Verify exact release pin selectors (PowerShell 7)
         shell: pwsh
         run: |
           ./scripts/prepare-native-runtime.ps1 -WhisperVersion v1.9.6
-          ./scripts/with-clang.ps1 -Command "pwsh -NoProfile -File ./scripts/prepare-interception-runtime.ps1 -Version v1.0.1"
+          ./scripts/prepare-interception-runtime.ps1 -Version v1.0.1
 
       - name: Download Go dependencies
         run: go mod download
 
-      - name: Verify the winput runtime DLL was generated
+      - name: Verify the official winput runtime DLL was downloaded
         shell: powershell
         run: |
           $runtime = "./backend/cache/native/windows/amd64"

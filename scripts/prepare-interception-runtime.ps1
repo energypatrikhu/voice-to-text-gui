@@ -77,7 +77,7 @@ try {
         if ($matches.Count -ne 1 -or $matches[0].Length -le 0 -or $matches[0].Length -gt 32MB) { throw "Interception $tag must contain exactly one valid command-line installer." }
         $input = $matches[0].Open()
         $output = [System.IO.File]::Open($temporaryInstaller, [System.IO.FileMode]::Create, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
-        try { $input.CopyTo($output) } finally { $output.Dispose(); $input.Dispose() }
+        try { $entryStream.CopyTo($output) } finally { $output.Dispose(); $input.Dispose() }
         Move-Item -LiteralPath $temporaryInstaller -Destination $installerPath -Force
     }
     finally { $archive.Dispose(); Remove-Item -LiteralPath $temporaryInstaller -Force -ErrorAction SilentlyContinue }
