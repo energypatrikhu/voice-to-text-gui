@@ -99,7 +99,7 @@ jobs:
       - name: Verify Interception embeds only the driver installer (no DLL)
         shell: powershell
         run: |
-          $embeddedFiles = ./scripts/with-cgo.ps1 -Command "go list -f '{{join .EmbedFiles \"\n\"}}' ./backend"
+          $embeddedFiles = ./scripts/with-cgo.ps1 -Command "go list -f '{{.EmbedFiles}}' ./backend"
           if ($LASTEXITCODE -ne 0) {
             throw "Could not inspect embedded backend assets."
           }
