@@ -9,7 +9,6 @@
   import { eConsole } from "#stores/console.js";
 
   let isHungarian = $derived($config.feedback.language === "hu");
-  let shortcut = $derived($config.input.keyboardShortcuts?.[0]?.shortcut?.join(" + ") ?? "—");
   let backendLabel = $derived(
     $config.others.keyboardBackend === "interception"
       ? $translations.settings.others.keyboardBackend.interception
@@ -25,27 +24,37 @@
       <div class="dictation-panel-heading">
         <div>
           <h2>{isHungarian ? "Diktálás" : "Dictation"}</h2>
-          <p class="panel-description">
-            {$config.input.holdToActivate
-              ? (isHungarian ? "Tartsd lenyomva a gyorsbillentyűt a beszéd rögzítéséhez." : "Hold the shortcut to record speech.")
-              : (isHungarian ? "Nyomd meg a gyorsbillentyűt a diktálás indításához." : "Press the shortcut to start dictation.")}
-          </p>
         </div>
-        <div class="shortcut-display" aria-label={isHungarian ? "Aktiváló gyorsbillentyű" : "Activation shortcut"}>
-          {#each shortcut.split(" + ") as key}
-            <kbd>{key}</kbd>
+        <div class="shortcut-list" aria-label={isHungarian ? "Gyorsbillentyűk" : "Shortcuts"}>
+          {#each $config.input.keyboardShortcuts ?? [] as entry, index}
+            <div class="shortcut-item">
+              <span class="shortcut-number">{index + 1}</span>
+              <div class="shortcut-display">
+                {#each entry.shortcut ?? [] as key}
+                  <kbd>{key}</kbd>
+                {:else}
+                  <span>—</span>
+                {/each}
+              </div>
+            </div>
+          {:else}
+            <span class="shortcut-empty">—</span>
           {/each}
         </div>
       </div>
 
       <div class="dictation-details">
         <div class="dictation-detail">
-          <span>{isHungarian ? "Felismerési nyelv" : "Recognition language"}</span>
-          <strong>Hungarian (hu-HU)</strong>
-        </div>
-        <div class="dictation-detail">
           <span>{isHungarian ? "Billentyűzetes bevitel" : "Keyboard output"}</span>
           <strong>{backendLabel}</strong>
+        </div>
+        <div class="dictation-detail">
+          <span>{isHungarian ? "Ablakengedélylista állapota" : "Window whitelist status"}</span>
+          <strong>
+            {$config.windowAllowList.enabled
+              ? (isHungarian ? "Engedélyezve · " + $config.windowAllowList.windows.length + " ablak" : "Enabled · " + $config.windowAllowList.windows.length + " windows")
+              : (isHungarian ? "Letiltva" : "Disabled")}
+          </strong>
         </div>
         <div class="dictation-detail">
           <span>{isHungarian ? "Működés" : "Mode"}</span>
