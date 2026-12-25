@@ -1,9 +1,7 @@
 param(
     [Parameter(Mandatory = $true)]
     [ValidateSet("major", "minor", "patch")]
-    [string]$Bump,
-
-    [string]$Notes
+    [string]$Bump
 )
 
 $ErrorActionPreference = "Stop"
@@ -23,6 +21,7 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 $latest = $null
+$previousTag = $null
 foreach ($tag in (git tag --list "v*" --sort=-v:refname)) {
     if ($tag -match '^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$') {
         $latest = @{
@@ -30,6 +29,7 @@ foreach ($tag in (git tag --list "v*" --sort=-v:refname)) {
             Minor = [int]$Matches[2]
             Patch = [int]$Matches[3]
         }
+        $previousTag = $tag
         break
     }
 }
@@ -50,29 +50,42 @@ if (git tag --list $tagName) {
     throw "Tag $tagName already exists."
 }
 
-if ([string]::IsNullOrWhiteSpace($Notes)) {
-    Write-Host "Enter the release description (Markdown is supported)."
-    Write-Host "Add bullet points or paragraphs; submit an empty line to finish."
-    $noteLines = [System.Collections.Generic.List[string]]::new()
-    while ($true) {
-        $line = Read-Host
-        if ([string]::IsNullOrWhiteSpace($line)) {
-            break
-        }
-        $noteLines.Add($line)
-    }
-    $Notes = $noteLines -join [Environment]::NewLine
+if ($null -ne $previousTag) {
+    $range = "$previousTag..HEAD"
+    $heading = "## Changes since $previousTag"
+}
+else {
+    $range = "HEAD"
+    $heading = "## Changes"
 }
 
-if ([string]::IsNullOrWhiteSpace($Notes)) {
-    throw "A non-empty release description is required. No branch or tag was pushed."
+$changes = @(git log --no-merges --no-decorate --format="- %s (%h)" $range)
+if ($LASTEXITCODE -ne 0) {
+    throw "Could not generate the change list from Git history."
 }
+
+$changes = @($changes | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+if ($changes.Count -eq 0) {
+    throw "There are no commits since the previous release. No release was created."
+}
+
+$notes = @(
+    $heading
+    ""
+    $changes
+) -join [Environment]::NewLine
+
+Write-Host ""
+Write-Host "Release: $tagName"
+Write-Host "Generated release description:"
+Write-Host $notes
+Write-Host ""
 
 $notesPath = [System.IO.Path]::GetTempFileName()
 try {
     [System.IO.File]::WriteAllText(
         $notesPath,
-        $Notes.Trim() + [Environment]::NewLine,
+        $notes + [Environment]::NewLine,
         [System.Text.UTF8Encoding]::new($false)
     )
 
@@ -95,4 +108,4 @@ finally {
     Remove-Item -LiteralPath $notesPath -Force -ErrorAction SilentlyContinue
 }
 
-Write-Host "Pushed $tagName with release notes. GitHub Actions will build and publish the portable update."
+Write-Host "Pushed $tagName with automatically generated release notes. GitHub Actions will build and publish the portable update."
