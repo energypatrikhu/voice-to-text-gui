@@ -75,22 +75,28 @@
       </div>
 
       <div class="dictation-details">
-        <div class="dictation-detail">
-          <span>{isHungarian ? "Beszédfelismerő motor" : "Speech recognition engine"}</span>
-          <strong>
-            {speechStatus.recognitionEngine} · {speechStatus.recognitionReady
-              ? (isHungarian ? "Működik" : "Ready")
-              : (isHungarian ? "Nem működik" : "Not ready")}
+        <div class="dictation-detail engine-detail">
+          <span>{isHungarian ? "Beszédfelismerés" : "Speech recognition"}</span>
+          <strong class="engine-value">
+            <span class="engine-name">{speechStatus.recognitionEngine}</span>
+            <span class="engine-state {speechStatus.recognitionReady ? 'ready' : 'not-ready'}">
+              <i></i>{speechStatus.recognitionReady
+                ? (isHungarian ? "Működik" : "Ready")
+                : (isHungarian ? "Nem áll készen" : "Not ready")}
+            </span>
           </strong>
         </div>
-        <div class="dictation-detail">
+        <div class="dictation-detail engine-detail">
           <span>{isHungarian ? "Beszédszintézis" : "Speech synthesis"}</span>
-          <strong>
-            {speechStatus.synthesisEngine} · {speechStatus.synthesisEnabled
-              ? (speechStatus.synthesisReady
-                ? (isHungarian ? "Kész" : "Ready")
-                : (isHungarian ? "Nem áll készen" : "Not ready"))
-              : (isHungarian ? "Letiltva" : "Disabled")}
+          <strong class="engine-value">
+            <span class="engine-name">{speechStatus.synthesisEngine}</span>
+            <span class="engine-state {speechStatus.synthesisEnabled ? (speechStatus.synthesisReady ? 'ready' : 'not-ready') : 'disabled'}">
+              <i></i>{speechStatus.synthesisEnabled
+                ? (speechStatus.synthesisReady
+                  ? (isHungarian ? "Kész" : "Ready")
+                  : (isHungarian ? "Nem áll készen" : "Not ready"))
+                : (isHungarian ? "Letiltva" : "Disabled")}
+            </span>
           </strong>
         </div>
         <div class="dictation-detail">
