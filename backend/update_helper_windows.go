@@ -377,7 +377,6 @@ func replaceRunningExecutable(target, source, algo string, expectedDigest []byte
 		if restoreErr := os.Rename(aside, target); restoreErr != nil {
 			return fmt.Errorf("launch updated application: %v; restore previous executable: %w", err, restoreErr)
 		}
-		_ = launchUpdatedApplication(target, "")
 		return fmt.Errorf("launch updated application: %w", err)
 	}
 	return nil
