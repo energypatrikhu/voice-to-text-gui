@@ -179,11 +179,14 @@ try {
         $svelteFiles = @($sourceFiles | Where-Object { $_.Extension -eq ".svelte" })
         $unresolvedSvelteTasks = @(
             foreach ($file in $svelteFiles) {
-                Select-String -LiteralPath $file.FullName -Pattern '["'']\$app/stores["'']|@migration-task' -AllMatches -ErrorAction SilentlyContinue
+                $fileContent = [System.IO.File]::ReadAllText($file.FullName)
+                if ($fileContent.Contains('$app/stores') -or $fileContent.Contains('@migration-task')) {
+                    $file.FullName
+                }
             }
         )
         if ($unresolvedSvelteTasks.Count -gt 0) {
-            throw "SvelteKit migration left unresolved app-store imports or migration-task comments: $($unresolvedSvelteTasks -join '; ')"
+            throw "SvelteKit migration left unresolved app-store imports or migration-task comments in: $($unresolvedSvelteTasks -join '; ')"
         }
 
         $migrationTasksPath = Join-Path $frontendRoot "MIGRATION_TASKS.md"
@@ -194,8 +197,27 @@ try {
                 'Copy page.url before mutating it',
                 'CORS for static assets in development is handled by Vite'
             )
-            $taskHeadings = [regex]::Matches($migrationTasks, '(?m)^### (.+)
-                Select-String -LiteralPath $file.FullName -Pattern '["'']\$(components|stores|types|libs)/' -AllMatches -ErrorAction SilentlyContinue
+            $taskHeadings = [regex]::Matches($migrationTasks, '(?m)^### (.+)$')
+            foreach ($heading in $taskHeadings) {
+                $taskName = $heading.Groups[1].Value.Replace([string][char]96, '').Trim()
+                if ($knownTasks -notcontains $taskName) {
+                    throw "SvelteKit generated an unreviewed migration task: $taskName"
+                }
+            }
+
+            # The page.url finding is read-only in this app; the CORS finding is
+            # irrelevant because Vite serves the frontend and its assets on one origin.
+            Remove-Item -LiteralPath $migrationTasksPath -Force
+        }
+
+        $remainingAliases = @(
+            foreach ($file in $sourceFiles) {
+                $fileContent = [System.IO.File]::ReadAllText($file.FullName)
+                foreach ($legacyAlias in @('$components/', '$stores/', '$types/', '$libs/')) {
+                    if ($fileContent.Contains($legacyAlias)) {
+                        "$($file.FullName): $legacyAlias"
+                    }
+                }
             }
         )
         if ($remainingAliases.Count -gt 0) {
