@@ -158,6 +158,33 @@ func TestReplaceGameChatPrefix(t *testing.T) {
 	}
 }
 
+func TestReplaceGameChatPrefixUsesCustomMappings(t *testing.T) {
+	mappings := []any{map[string]any{"prefix": "/custom", "phrases": []any{"hello there", "hello"}}}
+	tests := []struct { name, text string; mtaMode bool; want string }{
+		{name: "custom phrase", text: "hello there friend", want: "/custom friend"},
+		{name: "case insensitive", text: "HELLO THERE friend", want: "/custom friend"},
+		{name: "longest phrase wins", text: "hello there friend", want: "/custom friend"},
+		{name: "console mode", text: "hello there friend", mtaMode: true, want: "custom friend"},
+		{name: "unmatched text remains unchanged", text: "unmatched phrase", want: "unmatched phrase"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			got := replaceGameChatPrefixWithMappings(test.text, test.mtaMode, mappings)
+			if got != test.want { t.Fatalf("replaceGameChatPrefixWithMappings() = %q, want %q", got, test.want) }
+		})
+	}
+}
+
+func TestDefaultGameChatPrefixMappingsAreConfigurable(t *testing.T) {
+	config := defaultConfig()
+	replacers := nestedMap(config, "replacers")
+	mappings, ok := replacers["gameChatPrefixMappings"].([]any)
+	if !ok || len(mappings) == 0 { t.Fatal("default game chat prefix mappings are missing") }
+	normalizeGameChatPrefixMappings(config)
+	got := replaceGameChatPrefixWithMappings("esemény történt", false, nestedMap(config, "replacers")["gameChatPrefixMappings"])
+	if want := "/do történt"; got != want { t.Fatalf("default configurable mapping = %q, want %q", got, want) }
+}
+
 func TestSplitText(t *testing.T) {
 	input := strings.Repeat("a", 86) + " " + strings.Repeat("ő🙂", 60)
 	parts := splitText(input, 90)

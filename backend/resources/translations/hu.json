@@ -395,8 +395,16 @@
 				"description": "Helyettesítő beállítások"
 			},
 			"gameChatPrefixes": {
-				"name": "Játék chat előtagok SeeMTA számára",
-				"description": "SeeMTA játékban szöveg helyettesítők használata"
+				"name": "Játék chat előtagok MTA:SA számára",
+				"description": "Felismert játékbeli chat kifejezések cseréje egyéni parancsokra."
+			},
+			"gameChatPrefixMappings": {
+				"name": "Egyéni chat előtag-hozzárendelések",
+				"description": "Szerkeszd a parancsokat és a hozzájuk tartozó felismert kifejezéseket. A kifejezéseket vesszővel válaszd el.",
+				"prefix": "Chat parancs",
+				"phrases": "Felismert kifejezések (vesszővel elválasztva)",
+				"add": "Hozzárendelés hozzáadása",
+				"remove": "Eltávolítás"
 			}
 		},
 		"windowAllowList": {

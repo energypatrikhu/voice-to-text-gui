@@ -8,6 +8,7 @@
   import Select from "#components/Modal/Select.svelte";
   import KeyboardShortcuts from "#components/Settings/KeyboardShortcuts.svelte";
   import Macros from "#components/Settings/Macros.svelte";
+  import GameChatPrefixes from "#components/Settings/GameChatPrefixes.svelte";
   import Section from "#components/Settings/Section.svelte";
   import SubSection from "#components/Settings/SubSection.svelte";
   import WordsPhrasesWindows from "#components/Settings/WordsPhrasesWindows.svelte";
@@ -17,12 +18,26 @@
   import translations from "#stores/translations.js";
   import { callDesktop, invokeDesktop } from "#libs/backend.js";
   import type { KeyboardBackendStatus } from "#types/App.js";
+  import { updateStatus } from "#stores/update.js";
 
   type KeyboardBackend = "winapi" | "interception";
 
   let installingBackend = $state<"interception" | null>(null);
   let selectingBackend = $state<KeyboardBackend | null>(null);
   let backendInstallError = $state("");
+  let updateActionError = $state("");
+
+  async function checkForUpdates() {
+    updateActionError = "";
+    try { await callDesktop("CheckForUpdates"); }
+    catch (error) { updateActionError = error instanceof Error ? error.message : String(error); }
+  }
+
+  async function installUpdate() {
+    updateActionError = "";
+    try { await callDesktop("InstallUpdate"); }
+    catch (error) { updateActionError = error instanceof Error ? error.message : String(error); }
+  }
 
   async function selectKeyboardBackend(backend: KeyboardBackend) {
     if (selectingBackend !== null || installingBackend !== null) return;
@@ -936,6 +951,15 @@
           {/snippet}
         </SubSection>
 
+        <SubSection wide>
+          {#snippet title()}
+            <span>{$translations.settings.replacers.gameChatPrefixMappings.name}</span>
+          {/snippet}
+          {#snippet content()}
+            <GameChatPrefixes bind:mappings={$config.replacers.gameChatPrefixMappings} />
+          {/snippet}
+        </SubSection>
+
         <SubSection>
           {#snippet title()}
 <span
@@ -969,8 +993,8 @@
           {#snippet description()}
             <span>
               { $config.feedback.language === "hu"
-                ? "Automatikus frissítések keresése és telepítése a GitHub kiadásokból."
-                : "Automatically check for and install updates from GitHub Releases." }
+                ? "Automatikus frissítéskeresés a GitHub kiadásokból. A telepítés csak külön gombnyomásra indul."
+                : "Automatically check GitHub Releases. Updates are installed only when you explicitly start them." }
             </span>
           {/snippet}
           {#snippet content()}
@@ -994,7 +1018,7 @@
                   <span>{ $config.feedback.language === "hu" ? "Automatikus keresés" : "Automatic checks" }</span>
                 {/snippet}
                 {#snippet description()}
-                  <span>{ $config.feedback.language === "hu" ? "Rendszeres háttérben történő frissítéskeresés és telepítés." : "Periodically check for and install updates in the background." }</span>
+                  <span>{ $config.feedback.language === "hu" ? "Rendszeres háttérben történő frissítéskeresés. A letöltés és telepítés nem automatikus." : "Periodically check for updates in the background. Downloads and installation are never automatic." }</span>
                 {/snippet}
                 {#snippet content()}
                   <Select bind:value={$config.update.autoCheck}>
@@ -1032,9 +1056,27 @@
               </SubSection>
               <SubSection>
                 {#snippet content()}
-                  <Button onclick={() => invokeDesktop("CheckForUpdates")}>
-                    { $config.feedback.language === "hu" ? "Frissítések keresése most" : "Check for updates now" }
-                  </Button>
+                  <div class="flex flex-wrap items-center gap-3">
+                    <Button type="button" disabled={$updateStatus.state === "checking" || $updateStatus.state === "downloading"} loading={$updateStatus.state === "checking"} onclick={checkForUpdates}>
+                      { $config.feedback.language === "hu" ? "Frissítések keresése most" : "Check for updates now" }
+                    </Button>
+                    {#if $updateStatus.state === "available"}
+                      <Button type="button" onclick={installUpdate}>
+                        { $config.feedback.language === "hu" ? "Frissítés telepítése (" + $updateStatus.version + ")" : "Install update (" + $updateStatus.version + ")" }
+                      </Button>
+                    {:else if $updateStatus.state === "checking"}
+                      <span class="text-sm text-neutral-400">{ $config.feedback.language === "hu" ? "Frissítések keresése..." : "Checking for updates..." }</span>
+                    {:else if $updateStatus.state === "downloading"}
+                      <span class="text-sm text-neutral-400">{ $config.feedback.language === "hu" ? "Frissítés letöltése..." : "Downloading update..." }</span>
+                    {:else if $updateStatus.state === "ready"}
+                      <span class="text-sm text-neutral-400">{ $config.feedback.language === "hu" ? "A frissítés telepítésre kész." : "The update is ready to apply." }</span>
+                    {:else if $updateStatus.state === "up-to-date"}
+                      <span class="text-sm text-neutral-400">{ $config.feedback.language === "hu" ? "Az alkalmazás naprakész." : "The application is up to date." }</span>
+                    {/if}
+                  </div>
+                  {#if $updateStatus.state === "error" || updateActionError}
+                    <p class="mt-2 text-sm text-red-400">{updateActionError || $updateStatus.error}</p>
+                  {/if}
                 {/snippet}
               </SubSection>
             </div>

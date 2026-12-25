@@ -16,6 +16,7 @@
   import type { KeyboardBackendStatus } from "#types/App.js";
   import type { ConfigOptions } from "#types/ConfigOptions.js";
   import type { Translations } from "#types/Translations.js";
+  import { updateStatus } from "#stores/update.js";
   import "../app.css";
 
   let { children }: { children: Snippet } = $props();
@@ -64,7 +65,14 @@
       event.stopImmediatePropagation();
     }, true);
 
+    Events.On("app:update-status", (event) => {
+      const status = event.data as { state?: string; version?: string; error?: string };
+      $updateStatus = { ...$updateStatus, state: (status.state as typeof $updateStatus.state) ?? "idle", version: status.version ?? "", error: status.error ?? "", written: 0, total: 0 };
+      updateProgress = { stage: status.state ?? "", version: status.version ?? "", written: 0, total: 0, error: status.error ?? "" };
+    });
+
     Events.On("wails:updater:check-started", () => {
+      $updateStatus = { ...$updateStatus, state: "checking", error: "" };
       updateProgress = { stage: "checking", version: "", written: 0, total: 0, error: "" };
     });
     Events.On("wails:updater:update-available", (event) => {
@@ -77,6 +85,7 @@
     Events.On("wails:updater:download-progress", (event) => {
       const progress = event.data as { written?: number; total?: number };
       updateProgress = { ...updateProgress, stage: "downloading", written: progress.written ?? 0, total: progress.total ?? 0 };
+      $updateStatus = { ...$updateStatus, state: "downloading", written: progress.written ?? 0, total: progress.total ?? 0 };
     });
     Events.On("wails:updater:verifying", () => {
       updateProgress = { ...updateProgress, stage: "verifying" };
@@ -86,13 +95,16 @@
     });
     Events.On("wails:updater:update-ready", () => {
       updateProgress = { ...updateProgress, stage: "ready" };
+      $updateStatus = { ...$updateStatus, state: "ready" };
     });
     Events.On("wails:updater:no-update", () => {
       updateProgress = { ...updateProgress, stage: "up-to-date" };
+      $updateStatus = { ...$updateStatus, state: "up-to-date" };
     });
     Events.On("wails:updater:error", (event) => {
       const info = event.data as { message?: string };
       updateProgress = { ...updateProgress, stage: "error", error: info.message ?? "Update failed" };
+      $updateStatus = { ...$updateStatus, state: "error", error: info.message ?? "Update failed" };
     });
 
     Events.On("app:log", (event) => {

@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"runtime/debug"
 	"strconv"
 	"strings"
@@ -79,6 +80,7 @@ type DesktopService struct {
 	updateSchedulerStop chan struct{}
 	updateSchedulerOnce sync.Once
 	updateSchedulerStopOnce sync.Once
+	pendingUpdateVersion string
 	mu                      sync.RWMutex
 	initializeMu            sync.Mutex
 
@@ -136,51 +138,79 @@ func (s *DesktopService) CheckForUpdates() error {
 	s.mu.RLock()
 	updaterEnabled := s.updaterEnabled
 	s.mu.RUnlock()
-	if !updaterEnabled {
-		return errors.New("updates are unavailable in development builds")
-	}
+	if !updaterEnabled { return errors.New("updates are unavailable in development builds") }
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 		defer cancel()
-		if err := s.performUpdate(ctx, true); err != nil {
-			s.log("Update failed: "+err.Error(), "Warning", false)
+		if err := s.checkForUpdate(ctx); err != nil { s.log("Update check failed: "+err.Error(), "Warning", false) }
+	}()
+	return nil
+}
+
+// checkForUpdate only queries GitHub. It never downloads, installs, or restarts.
+func (s *DesktopService) checkForUpdate(ctx context.Context) error {
+	if !s.updateCheckMu.TryLock() { return errors.New("another update operation is already in progress") }
+	defer s.updateCheckMu.Unlock()
+	s.mu.RLock()
+	app := s.app
+	updaterEnabled := s.updaterEnabled
+	s.mu.RUnlock()
+	if app == nil || !updaterEnabled { return errors.New("updater is not available") }
+	s.mu.Lock()
+	s.pendingUpdateVersion = ""
+	s.mu.Unlock()
+	s.emitUpdateStatus("checking", "", "")
+	release, err := app.Updater.Check(ctx)
+	if err != nil {
+		s.emitUpdateStatus("error", "", err.Error())
+		return fmt.Errorf("check GitHub Releases: %w", err)
+	}
+	if release == nil {
+		s.emitUpdateStatus("up-to-date", "", "")
+		s.log("The application is up to date.", "Info", false)
+		return nil
+	}
+	s.mu.Lock()
+	s.pendingUpdateVersion = release.Version
+	s.mu.Unlock()
+	s.emitUpdateStatus("available", release.Version, "")
+	s.log("Update "+release.Version+" is available.", "Info", false)
+	return nil
+}
+
+// InstallUpdate starts installation only after an explicit frontend action.
+func (s *DesktopService) InstallUpdate() error {
+	s.mu.RLock()
+	version := s.pendingUpdateVersion
+	app := s.app
+	updaterEnabled := s.updaterEnabled
+	s.mu.RUnlock()
+	if !updaterEnabled || app == nil { return errors.New("updater is not available") }
+	if version == "" { return errors.New("there is no available update to install") }
+	if !s.updateCheckMu.TryLock() { return errors.New("another update operation is already in progress") }
+	go func() {
+		defer s.updateCheckMu.Unlock()
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+		defer cancel()
+		s.emitUpdateStatus("downloading", version, "")
+		s.log("Downloading update "+version+".", "Info", false)
+		if err := app.Updater.DownloadAndInstall(ctx); err != nil {
+			s.emitUpdateStatus("error", version, err.Error())
+			s.log("Update download failed: "+err.Error(), "Warning", false)
+			return
+		}
+		s.emitUpdateStatus("ready", version, "")
+		s.log("Update "+version+" is ready; restarting the application.", "Info", false)
+		if err := app.Updater.Restart(ctx); err != nil {
+			s.emitUpdateStatus("error", version, err.Error())
+			s.log("Could not restart to apply the update: "+err.Error(), "Warning", false)
 		}
 	}()
 	return nil
 }
 
-func (s *DesktopService) performUpdate(ctx context.Context, restartWhenReady bool) error {
-	if !s.updateCheckMu.TryLock() {
-		return nil
-	}
-	defer s.updateCheckMu.Unlock()
-
-	s.mu.RLock()
-	app := s.app
-	updaterEnabled := s.updaterEnabled
-	s.mu.RUnlock()
-	if app == nil || !updaterEnabled {
-		return errors.New("updater is not available")
-	}
-
-	release, err := app.Updater.Check(ctx)
-	if err != nil {
-		return fmt.Errorf("check GitHub Releases: %w", err)
-	}
-	if release == nil {
-		s.log("The application is up to date.", "Info", false)
-		return nil
-	}
-
-	s.log("Update "+release.Version+" is available; downloading it.", "Info", false)
-	if err := app.Updater.DownloadAndInstall(ctx); err != nil {
-		return fmt.Errorf("download and stage update: %w", err)
-	}
-	s.log("Update "+release.Version+" is ready.", "Info", false)
-	if restartWhenReady {
-		return app.Updater.Restart(ctx)
-	}
-	return nil
+func (s *DesktopService) emitUpdateStatus(state, version, message string) {
+	s.emit("app:update-status", map[string]any{"state": state, "version": version, "error": message})
 }
 
 func (s *DesktopService) startUpdateScheduler() {
@@ -225,7 +255,7 @@ func (s *DesktopService) runUpdateScheduler() {
 		select {
 		case <-timer.C:
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
-			if err := s.performUpdate(ctx, true); err != nil {
+			if err := s.checkForUpdate(ctx); err != nil {
 				s.log("Automatic update check failed: "+err.Error(), "Warning", false)
 			}
 			cancel()
@@ -294,7 +324,7 @@ func defaultConfig() map[string]any {
 		"speechRecognition": map[string]any{
 			"customWordsAndPhrases": []any{},
 		},
-		"replacers": map[string]any{"gameChatPrefixes": false},
+		"replacers": map[string]any{"gameChatPrefixes": false, "gameChatPrefixMappings": defaultGameChatPrefixMappings()},
 		"windowAllowList": map[string]any{"enabled": false, "windows": []any{}},
 		"macros": map[string]any{"enabled": true},
 		"commands": map[string]any{"enabled": true, "prefix": "!", "splitter": ":"},
@@ -339,6 +369,7 @@ func (s *DesktopService) loadState() {
 		delete(nestedMap(s.config, "replacers"), "punctuationMarks")
 	}
 	normalizeKeyboardTimingConfig(s.config)
+	normalizeGameChatPrefixMappings(s.config)
 	normalizeUpdateConfig(s.config)
 	output := nestedMap(s.config, "output")
 	output["textMode"] = normalizeTextInputMode(output["textMode"])
@@ -719,11 +750,9 @@ func (s *DesktopService) Initialize() (BootstrapData, error) {
 		updaterEnabled := s.updaterEnabled
 		s.mu.RUnlock()
 		if updaterEnabled && boolValue(update["checkOnStartup"]) {
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
-			if err := s.performUpdate(ctx, true); err != nil {
+			if err := s.CheckForUpdates(); err != nil {
 				s.log("Startup update check failed: "+err.Error(), "Warning", false)
 			}
-			cancel()
 		}
 		s.startUpdateScheduler()
 	}
@@ -863,6 +892,7 @@ func (s *DesktopService) updateConfig(value any) error {
 	delete(speechRecognition, "language")
 	s.config["speechRecognition"] = speechRecognition
 	normalizeKeyboardTimingConfig(s.config)
+	normalizeGameChatPrefixMappings(s.config)
 	normalizeUpdateConfig(s.config)
 	output := nestedMap(s.config, "output")
 	output["textMode"] = normalizeTextInputMode(output["textMode"])
@@ -1133,7 +1163,7 @@ func prepareTranscriptOutput(transcript, outputPrefix string, config map[string]
 	others := nestedMap(config, "others")
 	mtaMode := boolValue(others["mtaConsoleInputMode"])
 	if boolValue(nestedMap(config, "replacers")["gameChatPrefixes"]) {
-		transcript = replaceGameChatPrefix(transcript, mtaMode)
+		transcript = replaceGameChatPrefixWithMappings(transcript, mtaMode, nestedMap(config, "replacers")["gameChatPrefixMappings"])
 	}
 	return formatTranscriptForMTA(transcript, mtaMode), false
 }
@@ -1163,37 +1193,78 @@ func formatTranscriptForMTA(text string, mtaMode bool) string {
 }
 
 
-func replaceGameChatPrefix(text string, mtaMode bool) string {
-	mapping := []struct {
-		prefix string
-		words  []string
-	}{
-		{"/r", []string{"rádió chat", "voki toki", "rádió"}},
-		{"/b", []string{"ócsai chat", "oké chat", "külső chat", "bécset", "pécsett"}},
-		{"/s", []string{"kiabáló chat", "ordító chat", "kiáltás chat", "felszólító chat"}},
-		{"/me", []string{"tevékenység", "cselekedet", "tett", "cselekvés", "me"}},
-		{"/do", []string{"történés", "eset", "esemény", "do"}},
-		{"/szint", []string{"szint"}},
-		{"/handsup", []string{"kezek fel"}},
-		{"/fallfront", []string{"hasra", "hasalás"}},
-		{"/fall", []string{"fekvés"}},
+func defaultGameChatPrefixMappings() []any {
+	return []any{
+		map[string]any{"prefix": "/r", "phrases": []any{"rádió chat", "voki toki", "rádió"}},
+		map[string]any{"prefix": "/b", "phrases": []any{"ócsai chat", "oké chat", "külső chat", "bécset", "pécsett"}},
+		map[string]any{"prefix": "/s", "phrases": []any{"kiabáló chat", "ordító chat", "kiáltás chat", "felszólító chat"}},
+		map[string]any{"prefix": "/me", "phrases": []any{"tevékenység", "cselekedet", "tett", "cselekvés", "me"}},
+		map[string]any{"prefix": "/do", "phrases": []any{"történés", "eset", "esemény", "do"}},
+		map[string]any{"prefix": "/szint", "phrases": []any{"szint"}},
+		map[string]any{"prefix": "/handsup", "phrases": []any{"kezek fel"}},
+		map[string]any{"prefix": "/fallfront", "phrases": []any{"hasra", "hasalás"}},
+		map[string]any{"prefix": "/fall", "phrases": []any{"fekvés"}},
 	}
+}
+
+func normalizeGameChatPrefixMappings(config map[string]any) {
+	replacers := nestedMap(config, "replacers")
+	raw, exists := replacers["gameChatPrefixMappings"]
+	if !exists || raw == nil { raw = defaultGameChatPrefixMappings() }
+	mappings, ok := raw.([]any)
+	if !ok { mappings = defaultGameChatPrefixMappings() }
+	normalized := make([]any, 0, len(mappings))
+	for _, rawMapping := range mappings {
+		mapping, ok := rawMapping.(map[string]any)
+		if !ok { continue }
+		prefix := strings.TrimSpace(stringValue(mapping["prefix"]))
+		rawPhrases, ok := mapping["phrases"].([]any)
+		if !ok { continue }
+		phrases := make([]any, 0, len(rawPhrases))
+		for _, rawPhrase := range rawPhrases {
+			phrase, ok := rawPhrase.(string)
+			if !ok { continue }
+			phrase = strings.TrimSpace(phrase)
+			if phrase != "" { phrases = append(phrases, phrase) }
+		}
+		normalized = append(normalized, map[string]any{"prefix": prefix, "phrases": phrases})
+	}
+	replacers["gameChatPrefixMappings"] = normalized
+	config["replacers"] = replacers
+}
+
+func replaceGameChatPrefix(text string, mtaMode bool) string {
+	return replaceGameChatPrefixWithMappings(text, mtaMode, defaultGameChatPrefixMappings())
+}
+
+func replaceGameChatPrefixWithMappings(text string, mtaMode bool, rawMappings any) string {
+	type phraseMatch struct { prefix, phrase string }
+	matches := make([]phraseMatch, 0)
+	mappings, _ := rawMappings.([]any)
+	for _, rawMapping := range mappings {
+		mapping, ok := rawMapping.(map[string]any)
+		if !ok { continue }
+		prefix := strings.TrimSpace(stringValue(mapping["prefix"]))
+		phrases, _ := mapping["phrases"].([]any)
+		if prefix == "" { continue }
+		for _, rawPhrase := range phrases {
+			phrase, ok := rawPhrase.(string)
+			if !ok { continue }
+			phrase = strings.TrimSpace(phrase)
+			if phrase != "" { matches = append(matches, phraseMatch{prefix: prefix, phrase: phrase}) }
+		}
+	}
+	sort.SliceStable(matches, func(i, j int) bool { return len(matches[i].phrase) > len(matches[j].phrase) })
 	lower := strings.ToLower(text)
-	for _, item := range mapping {
-		for _, word := range item.words {
-			if strings.HasPrefix(lower, word+" ") {
-				prefix := item.prefix
-				if mtaMode {
-					prefix = strings.TrimPrefix(prefix, "/")
-				}
-				return prefix + text[len(word):]
-			}
+	for _, item := range matches {
+		if strings.HasPrefix(lower, strings.ToLower(item.phrase)+" ") {
+			prefix := item.prefix
+			if mtaMode { prefix = strings.TrimPrefix(prefix, "/") }
+			return prefix + text[len(item.phrase):]
 		}
 	}
 	if mtaMode {
-		if strings.HasPrefix(text, "/") {
-			return strings.TrimPrefix(text, "/")
-		}
+		if strings.HasPrefix(text, "/") { return strings.TrimPrefix(text, "/") }
 		return "say " + text
 	}
 	return text

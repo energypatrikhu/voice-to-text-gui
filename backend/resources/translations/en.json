@@ -395,8 +395,16 @@
 				"description": "Replacer settings"
 			},
 			"gameChatPrefixes": {
-				"name": "Game chat prefixes for SeeMTA",
-				"description": "Use of text replacers in the SeeMTA game"
+				"name": "Game chat prefixes for MTA:SA",
+				"description": "Replace recognized in-game chat phrases with configured commands."
+			},
+			"gameChatPrefixMappings": {
+				"name": "Custom game chat mappings",
+				"description": "Edit chat commands and their recognized phrases. Separate multiple phrases with commas.",
+				"prefix": "Chat command",
+				"phrases": "Recognized phrases (comma-separated)",
+				"add": "Add mapping",
+				"remove": "Remove"
 			}
 		},
 		"windowAllowList": {

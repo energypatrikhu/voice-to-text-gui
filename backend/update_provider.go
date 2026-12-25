@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"regexp"
+	"strings"
 	"sync"
 
 	"github.com/wailsapp/wails/v3/pkg/updater"
@@ -15,6 +16,18 @@ var releaseVersionPattern = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*
 
 func isReleaseVersion(version string) bool {
 	return releaseVersionPattern.MatchString(version)
+}
+
+func matchVoiceToTextReleaseAsset(request updater.CheckRequest, assets []github.ReleaseAsset) int {
+	if request.Platform != "windows" || request.Arch != "amd64" {
+		return -1
+	}
+	for index, asset := range assets {
+		if strings.EqualFold(asset.Name, "voice-to-text.exe") {
+			return index
+		}
+	}
+	return -1
 }
 
 type configurableGitHubProvider struct {
@@ -50,6 +63,7 @@ func (p *configurableGitHubProvider) Check(ctx context.Context, request updater.
 		Repository:    p.repository,
 		Prerelease:    p.prerelease,
 		ChecksumAsset: p.checksumAsset,
+		AssetMatcher:  matchVoiceToTextReleaseAsset,
 	})
 	if err != nil {
 		return nil, err

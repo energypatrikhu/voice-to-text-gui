@@ -13,7 +13,8 @@ export type DesktopMethod =
   | "SubmitText"
   | "SelectAudioFile"
   | "PlayTest"
-  | "CheckForUpdates";
+  | "CheckForUpdates"
+  | "InstallUpdate";
 
 export function callDesktop<T>(
   method:
@@ -21,7 +22,9 @@ export function callDesktop<T>(
     | "GetKeyboardBackendStatus"
     | "SelectKeyboardBackend"
     | "InstallKeyboardBackendDriver"
-    | "ListAvailableWindows",
+    | "ListAvailableWindows"
+    | "CheckForUpdates"
+    | "InstallUpdate",
   ...args: Array<unknown>
 ): Promise<T> {
   return Call.ByName(`main.DesktopService.${method}`, ...args) as Promise<T>;

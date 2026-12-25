@@ -211,6 +211,14 @@ export interface OutputTextMode extends Prefix {
 export interface Replacers {
   this: Prefix;
   gameChatPrefixes: Prefix;
+  gameChatPrefixMappings: {
+    name: string;
+    description: string;
+    prefix: string;
+    phrases: string;
+    add: string;
+    remove: string;
+  };
 }
 
 export interface SettingsSpeechRecognition {

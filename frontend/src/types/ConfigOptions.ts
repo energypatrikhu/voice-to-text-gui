@@ -1,5 +1,10 @@
 import type { KeyboardShortcut } from "#types/KeyboardShortcut.js";
 
+export interface GameChatPrefixMapping {
+  prefix: string;
+  phrases: Array<string>;
+}
+
 export interface ConfigOptions {
   logs: {
     debug: boolean;
@@ -40,6 +45,7 @@ export interface ConfigOptions {
   };
   replacers: {
     gameChatPrefixes: boolean;
+    gameChatPrefixMappings: Array<GameChatPrefixMapping>;
   };
   windowAllowList: {
     enabled: boolean;
