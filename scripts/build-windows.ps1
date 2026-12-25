@@ -9,9 +9,18 @@ if ($env:GITHUB_REF -match '^refs/tags/v(.+)$') {
     $version = $Matches[1]
 }
 else {
-    $tag = git describe --tags --exact-match HEAD 2>$null
-    if ($LASTEXITCODE -eq 0 -and $tag -match '^v(.+)$') {
-        $version = $Matches[1]
+    # "git describe --exact-match" exits with an error when HEAD is not tagged.
+    # Enumerating tags pointing at HEAD avoids that expected-error path in Windows PowerShell 5.1.
+    $tags = @(git tag --points-at HEAD)
+    if ($LASTEXITCODE -ne 0) {
+        throw "Could not read Git tags for the current commit."
+    }
+
+    foreach ($tag in $tags) {
+        if ($tag -match '^v(.+)$') {
+            $version = $Matches[1]
+            break
+        }
     }
 }
 
