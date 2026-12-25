@@ -36,15 +36,23 @@ tasks:
       - wails3 generate icons -input build/appicon.png -windowsfilename build/windows/icon.ico -macfilename ""
 
   native-runtime:
-    desc: Prepare pinned native runtime releases; use exact version overrides when needed
+    desc: Prepare all pinned native runtime assets
+    deps:
+      - prepare-whisper-runtime
+      - task: update-interception
+        vars: { MODE: PrepareRuntime }
+
+  prepare-whisper-runtime:
+    desc: Prepare the pinned Whisper runtime and model metadata
     cmds:
       - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/prepare-native-runtime.ps1
 
   update-interception:
-    desc: Update vendored Interception C sources and pinned driver installer from the latest stable upstream release
-    deps: [native-runtime]
+    desc: Update vendored Interception sources and pins to the latest stable upstream release
+    vars:
+      MODE: '{{.MODE | default "Update"}}'
     cmds:
-      - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/update-interception.ps1
+      - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/update-interception.ps1 -Mode "{{.MODE}}"
 
   build:
     desc: Build the Windows amd64 Wails application with prebuilt Whisper and Sherpa-ONNX speech engines
