@@ -40,8 +40,9 @@ type AvailableWindow struct {
 }
 
 type SpeechEngineStatus struct {
-	RecognitionEngine string `json:"recognitionEngine"`
-	RecognitionReady  bool   `json:"recognitionReady"`
+	RecognitionEngine  string `json:"recognitionEngine"`
+	RecognitionBackend string `json:"recognitionBackend"`
+	RecognitionReady   bool   `json:"recognitionReady"`
 	SynthesisEngine   string `json:"synthesisEngine"`
 	SynthesisEnabled  bool   `json:"synthesisEnabled"`
 	SynthesisReady    bool   `json:"synthesisReady"`
