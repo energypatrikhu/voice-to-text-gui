@@ -2,24 +2,8 @@ name: Wails 3 Windows
 
 on:
   push:
-    branches:
-      - main
     tags:
       - "v*"
-  pull_request:
-    branches:
-      - main
-    paths:
-      - "**/*.go"
-      - "go.mod"
-      - "go.sum"
-      - "frontend/**"
-      - "backend/**"
-      - "build/**"
-      - "scripts/**"
-      - "Taskfile.yml"
-      - ".github/workflows/wails3-windows.yml"
-  workflow_dispatch:
 
 permissions:
   contents: write
