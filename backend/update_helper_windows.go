@@ -458,27 +458,66 @@ func updateApplicationEnvironment(cleanupOld string) []string {
 func cleanupPreviousUpdateArtifacts() {
 	aside := strings.TrimSpace(os.Getenv(updateCleanupOldEnv))
 	_ = os.Unsetenv(updateCleanupOldEnv)
-	if aside == "" {
-		return
+
+	if aside != "" {
+		executable, err := os.Executable()
+		if err == nil {
+			expectedPrefix := strings.ToLower(filepath.Base(executable) + ".old.")
+			if strings.EqualFold(filepath.Dir(aside), filepath.Dir(executable)) &&
+				strings.HasPrefix(strings.ToLower(filepath.Base(aside)), expectedPrefix) {
+				go func() {
+					for attempt := 0; attempt < 80; attempt++ {
+						err := os.Remove(aside)
+						if err == nil || os.IsNotExist(err) {
+							return
+						}
+						time.Sleep(250 * time.Millisecond)
+					}
+				}()
+			}
+		}
+	}
+
+	cleanupStaleUpdateArtifacts()
+}
+
+func cleanupStaleUpdateArtifacts() {
+	const staleAfter = time.Hour
+
+	tempRoot := strings.TrimSpace(os.Getenv("TEMP"))
+	if tempRoot == "" {
+		tempRoot = os.TempDir()
+	}
+	if entries, err := os.ReadDir(tempRoot); err == nil {
+		for _, entry := range entries {
+			if !entry.IsDir() || !strings.HasPrefix(strings.ToLower(entry.Name()), "voice-to-text-update-") {
+				continue
+			}
+			info, err := entry.Info()
+			if err != nil || time.Since(info.ModTime()) < staleAfter {
+				continue
+			}
+			_ = os.RemoveAll(filepath.Join(tempRoot, entry.Name()))
+		}
 	}
 
 	executable, err := os.Executable()
 	if err != nil {
 		return
 	}
-	expectedPrefix := strings.ToLower(filepath.Base(executable) + ".old.")
-	if !strings.EqualFold(filepath.Dir(aside), filepath.Dir(executable)) ||
-		!strings.HasPrefix(strings.ToLower(filepath.Base(aside)), expectedPrefix) {
+	asidePrefix := strings.ToLower(filepath.Base(executable) + ".old.")
+	entries, err := os.ReadDir(filepath.Dir(executable))
+	if err != nil {
 		return
 	}
-
-	go func() {
-		for attempt := 0; attempt < 80; attempt++ {
-			err := os.Remove(aside)
-			if err == nil || os.IsNotExist(err) {
-				return
-			}
-			time.Sleep(250 * time.Millisecond)
+	for _, entry := range entries {
+		if !strings.HasPrefix(strings.ToLower(entry.Name()), asidePrefix) {
+			continue
 		}
-	}()
+		info, err := entry.Info()
+		if err != nil || time.Since(info.ModTime()) < staleAfter {
+			continue
+		}
+		_ = os.Remove(filepath.Join(filepath.Dir(executable), entry.Name()))
+	}
 }
