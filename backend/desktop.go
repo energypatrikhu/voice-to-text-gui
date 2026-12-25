@@ -922,33 +922,42 @@ func (s *DesktopService) handleTextInput(input string) {
 	s.executeCommand(input, false)
 }
 
-func (s *DesktopService) processTranscript(transcript, outputPrefix string) {
-	transcript = strings.TrimSpace(transcript)
-	if transcript == "" {
-		return
-	}
-	s.log(fmt.Sprintf("Recognized speech: %q", transcript), "Info", false)
-	config := s.configSnapshot()
-
+func prepareTranscriptOutput(transcript, outputPrefix string, config map[string]any) (string, bool) {
 	if boolValue(nestedMap(config, "replacers")["punctuationMarks"]) {
 		transcript = replacePunctuation(transcript)
-	}
-	if boolValue(nestedMap(config, "replacers")["gameChatPrefixes"]) {
-		transcript = replaceGameChatPrefix(transcript, boolValue(nestedMap(config, "others")["mtaConsoleInputMode"]))
 	}
 	if outputPrefix != "" {
 		transcript = strings.TrimSpace(outputPrefix + " " + transcript)
 	}
 
-	others := nestedMap(config, "others")
-	transcript = normalizeTranscriptOutput(transcript, boolValue(others["mtaConsoleInputMode"]))
-
+	// Resolve app commands before MTA chat-prefix rewriting. In particular,
+	// ordinary MTA speech gets a "say " prefix, but that prefix must never
+	// become part of a macro name supplied through an output shortcut.
 	commands := nestedMap(config, "commands")
 	prefix := stringValue(commands["prefix"])
 	if prefix == "" {
 		prefix = "!"
 	}
 	if boolValue(commands["enabled"]) && strings.HasPrefix(transcript, prefix) {
+		return transcript, true
+	}
+
+	others := nestedMap(config, "others")
+	mtaMode := boolValue(others["mtaConsoleInputMode"])
+	if boolValue(nestedMap(config, "replacers")["gameChatPrefixes"]) {
+		transcript = replaceGameChatPrefix(transcript, mtaMode)
+	}
+	return normalizeTranscriptOutput(transcript, mtaMode), false
+}
+
+func (s *DesktopService) processTranscript(transcript, outputPrefix string) {
+	transcript = strings.TrimSpace(transcript)
+	if transcript == "" {
+		return
+	}
+	s.log(fmt.Sprintf("Recognized speech: %q", transcript), "Info", false)
+	transcript, isCommand := prepareTranscriptOutput(transcript, outputPrefix, s.configSnapshot())
+	if isCommand {
 		s.executeCommand(transcript, true)
 		return
 	}
