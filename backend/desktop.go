@@ -1162,8 +1162,13 @@ func prepareTranscriptOutput(transcript, outputPrefix string, config map[string]
 
 	others := nestedMap(config, "others")
 	mtaMode := boolValue(others["mtaConsoleInputMode"])
-	if boolValue(nestedMap(config, "replacers")["gameChatPrefixes"]) {
-		transcript = replaceGameChatPrefixWithMappings(transcript, mtaMode, nestedMap(config, "replacers")["gameChatPrefixMappings"])
+	replacers := nestedMap(config, "replacers")
+	if boolValue(replacers["gameChatPrefixes"]) {
+		transcript = replaceGameChatPrefixWithMappings(transcript, mtaMode, replacers["gameChatPrefixMappings"])
+	} else if mtaMode {
+		// Console mode must still turn ordinary speech into an MTA "say"
+		// command even when optional game-chat phrase replacement is disabled.
+		transcript = replaceGameChatPrefixWithMappings(transcript, true, []any{})
 	}
 	return formatTranscriptForMTA(transcript, mtaMode), false
 }
