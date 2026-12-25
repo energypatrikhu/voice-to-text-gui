@@ -52,7 +52,7 @@ try {
         Invoke-Checked "npx" @("--yes", "sv", "migrate", "sveltekit-3", "--tasks", "all", "--confirm", "--no-git-check")
 
         # Migrate removed $app/stores usages to the Svelte 5 $app/state API.
-        Invoke-Checked "npx" @("--yes", "sv", "migrate", "app-state", "--no-git-check")
+        Invoke-Checked "npx" @("--yes", "sv", "migrate", "app-state", "--confirm", "--no-git-check")
 
         # Wails framework and runtime must always use the exact same release.
         Invoke-Checked "bun" @("add", "--exact", "@wailsio/runtime@$wailsRuntimeVersion")
