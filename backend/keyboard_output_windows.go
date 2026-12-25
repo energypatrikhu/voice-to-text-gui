@@ -70,7 +70,7 @@ func (p *windowsPlatform) TypeText(text string) error {
 		defer finishSynthetic()
 		// winput owns key mapping and HID timing. The optional interval is
 		// the inter-character gap; per-key hold time remains library-defined.
-		return target.Type(text, typingDelay)
+		return typeInterceptionText(target, text, typingDelay)
 	case "winapi":
 		if textMode == "pasted" {
 			return p.pasteTextWinAPI(text, inputDelay)
@@ -100,11 +100,11 @@ func (p *windowsPlatform) SendKey(key string) error {
 		// For printable characters let winput.Type apply its own Shift mapping.
 		// Special keys use the library's typed Key constants.
 		if key == " " {
-			return target.Type(key)
+			return typeInterceptionText(target, key, 0)
 		}
 		trimmed := strings.TrimSpace(key)
 		if len([]rune(trimmed)) == 1 {
-			return target.Type(trimmed)
+			return typeInterceptionText(target, trimmed, 0)
 		}
 		mapped, ok := interceptionKeyForName(trimmed)
 		if !ok {
