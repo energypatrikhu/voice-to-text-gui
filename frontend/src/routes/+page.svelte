@@ -10,9 +10,12 @@
   import { onMount } from "svelte";
   import { Events } from "@wailsio/runtime";
   import { callDesktop } from "#libs/backend.js";
+  import app from "#stores/app.js";
+  import { updateStatus } from "#stores/update.js";
 
   type SpeechEngineStatus = {
     recognitionEngine: string;
+    recognitionBackend: string;
     recognitionReady: boolean;
     synthesisEngine: string;
     synthesisEnabled: boolean;
@@ -22,6 +25,7 @@
 
   let speechStatus = $state<SpeechEngineStatus>({
     recognitionEngine: "whisper.cpp",
+    recognitionBackend: "",
     recognitionReady: false,
     synthesisEngine: "Piper (Sherpa-ONNX)",
     synthesisEnabled: false,
@@ -79,6 +83,9 @@
           <span>{isHungarian ? "Beszédfelismerés" : "Speech recognition"}</span>
           <strong class="engine-value">
             <span class="engine-name">{speechStatus.recognitionEngine}</span>
+            {#if speechStatus.recognitionBackend}
+              <span class="engine-voice">{speechStatus.recognitionBackend}</span>
+            {/if}
             <span class="engine-state {speechStatus.recognitionReady ? 'ready' : 'not-ready'}">
               <i></i>{speechStatus.recognitionReady
                 ? (isHungarian ? "Működik" : "Ready")
@@ -113,6 +120,29 @@
               ? (isHungarian ? "Engedélyezve · " + $config.windowAllowList.windows.length + " ablak" : "Enabled · " + $config.windowAllowList.windows.length + " windows")
               : (isHungarian ? "Letiltva" : "Disabled")}
           </strong>
+        </div>
+        <div class="dictation-detail">
+          <span>{isHungarian ? "Alkalmazásfrissítések" : "Application updates"}</span>
+          <strong>{($app.appVersion ? "v" + $app.appVersion : "—")}</strong>
+          <span class="update-home-status">
+            {$updateStatus.state === "checking"
+              ? (isHungarian ? "Frissítések keresése…" : "Checking for updates…")
+              : $updateStatus.state === "available"
+                ? (isHungarian ? "Frissítés érhető el · v" + $updateStatus.version : "Update available · v" + $updateStatus.version)
+                : $updateStatus.state === "up-to-date"
+                  ? (isHungarian ? "Naprakész" : "Up to date")
+                  : $updateStatus.state === "downloading"
+                    ? (isHungarian ? "Frissítés letöltése…" : "Downloading update…")
+                    : $updateStatus.state === "ready"
+                      ? (isHungarian ? "Frissítés kész · újraindítás…" : "Update ready · restarting…")
+                      : $updateStatus.state === "error"
+                        ? (isHungarian ? "Frissítésellenőrzés sikertelen" : "Update check failed")
+                        : $app.mode === "development"
+                          ? (isHungarian ? "Fejlesztői módban nem érhető el" : "Unavailable in development")
+                          : (!$config.update.checkOnStartup && !$config.update.autoCheck)
+                            ? (isHungarian ? "Még nincs ellenőrizve" : "Not checked")
+                            : (isHungarian ? "Ellenőrzésre vár" : "Waiting for check")}
+          </span>
         </div>
         <div class="dictation-detail">
           <span>{isHungarian ? "Működés" : "Mode"}</span>
