@@ -33,7 +33,7 @@ tasks:
     generates:
       - build/windows/icon.ico
     cmds:
-      - wails3 generate icons -input build/appicon.png -windowsfilename build/windows/icon.ico -macfilename ""
+      - wails3 generate icons -input build/appicon.png -windowsfilename build/windows/icon.ico -macfilename=
 
   native-runtime:
     desc: Prepare all pinned native runtime assets
