@@ -60,7 +60,8 @@ try {
             "postcss",
             "postcss-advanced-variables",
             "postcss-calc",
-            "tailwindcss-all"
+            "tailwindcss-all",
+            "svelte-preprocess"
         )
         $removePackages = @()
         foreach ($name in $obsoletePackages) {
